@@ -39,6 +39,7 @@ constexpr std::size_t kMaximumBenchmarkRepeats = 25;
 constexpr std::size_t kDefaultBenchmarkThreads = 1;
 constexpr std::size_t kMaximumBenchmarkThreads = 64;
 constexpr std::size_t kMaximumLatencySamples = 1024;
+constexpr std::size_t kChurnLiveSetSize = 16;
 constexpr std::array<std::size_t, 16> kBenchmarkSizes{
     16, 32, 48, 64, 80, 96, 112, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 65536};
 
@@ -55,7 +56,7 @@ void print_usage(std::ostream& output) {
               "  memguard inspect REPORT.json\n"
               "  memguard report --format json|sarif\n"
               "  memguard run [--profile PROFILE|--config FILE] -- PROGRAM [ARGS...]\n"
-              "  memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT]\n";
+              "  memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn]\n";
 }
 
 class JsonReportParser final {
@@ -632,6 +633,141 @@ bool measure_memguard_allocator(const std::size_t iterations, const std::size_t 
     return succeeded && shutdown_succeeded;
 }
 
+void* churn_allocate(const bool use_memguard, const std::size_t size) noexcept {
+    if (!use_memguard) return std::malloc(size);
+    memguard::alloc::Error error{};
+    return memguard::alloc::allocate(size, 16, false, &error);
+}
+
+bool churn_free(const bool use_memguard, void* const pointer) noexcept {
+    if (pointer == nullptr) return true;
+    if (!use_memguard) {
+        std::free(pointer);
+        return true;
+    }
+    memguard::alloc::Error error{};
+    return memguard::alloc::deallocate(pointer, &error);
+}
+
+bool measure_churn_allocator(const bool use_memguard, const std::size_t iterations,
+                             const std::size_t thread_count, std::uint64_t* const elapsed_ns,
+                             std::vector<std::uint64_t>* const latency_samples) {
+    if (use_memguard) {
+        memguard::policy::RuntimeConfig config{};
+        memguard::policy::ConfigError config_error{};
+        constexpr std::string_view benchmark_config =
+            "schema_version = 1\n[runtime]\nprofile = \"performance\"\n"
+            "[diagnostics]\nenabled = false\nallocation_tracking = false\n";
+        if (!memguard::policy::parse_config(benchmark_config, &config, &config_error)) return false;
+        memguard::alloc::Error error{};
+        if (!memguard::alloc::initialize(config, &error)) return false;
+    }
+
+    const std::size_t live_set_size = std::min(iterations, kChurnLiveSetSize);
+    const std::size_t stride = std::max<std::size_t>(
+        1, (iterations + kMaximumLatencySamples - 1) / kMaximumLatencySamples);
+    std::vector<std::vector<std::uint64_t>> samples_by_thread(thread_count);
+    for (auto& samples : samples_by_thread) samples.reserve(std::min(iterations, kMaximumLatencySamples));
+
+    std::atomic<std::size_t> ready_workers{0};
+    std::atomic<std::size_t> completed_workers{0};
+    std::atomic<bool> begin{false};
+    std::atomic<bool> drain{false};
+    std::atomic<bool> cancelled{false};
+    std::atomic<bool> succeeded{true};
+    std::vector<std::thread> workers;
+    workers.reserve(thread_count);
+    try {
+        for (std::size_t thread_index = 0; thread_index < thread_count; ++thread_index) {
+            workers.emplace_back([&, thread_index] {
+                std::array<void*, kChurnLiveSetSize> live{};
+                bool worker_succeeded = true;
+                for (std::size_t slot = 0; slot < live_set_size; ++slot) {
+                    const std::size_t size =
+                        kBenchmarkSizes[(slot + thread_index) % kBenchmarkSizes.size()];
+                    live[slot] = churn_allocate(use_memguard, size);
+                    if (live[slot] == nullptr) {
+                        worker_succeeded = false;
+                        succeeded.store(false, std::memory_order_relaxed);
+                        break;
+                    }
+                    auto* const memory = static_cast<volatile unsigned char*>(live[slot]);
+                    memory[0] = static_cast<unsigned char>(slot + thread_index);
+                    memory[size - 1] = static_cast<unsigned char>((slot + thread_index) >> 8);
+                }
+                ready_workers.fetch_add(1, std::memory_order_release);
+                while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
+                if (worker_succeeded && succeeded.load(std::memory_order_relaxed) &&
+                    !cancelled.load(std::memory_order_acquire)) {
+                    for (std::size_t index = 0; index < iterations; ++index) {
+                        const std::size_t slot = index % live_set_size;
+                        const bool sample = index % stride == 0;
+                        const auto operation_start = sample ? std::chrono::steady_clock::now()
+                                                            : std::chrono::steady_clock::time_point{};
+                        if (!churn_free(use_memguard, live[slot])) {
+                            succeeded.store(false, std::memory_order_relaxed);
+                            worker_succeeded = false;
+                            break;
+                        }
+                        live[slot] = nullptr;
+                        const std::size_t size =
+                            kBenchmarkSizes[(index + thread_index) % kBenchmarkSizes.size()];
+                        live[slot] = churn_allocate(use_memguard, size);
+                        if (live[slot] == nullptr) {
+                            succeeded.store(false, std::memory_order_relaxed);
+                            worker_succeeded = false;
+                            break;
+                        }
+                        auto* const memory = static_cast<volatile unsigned char*>(live[slot]);
+                        memory[0] = static_cast<unsigned char>(index + thread_index);
+                        memory[size - 1] = static_cast<unsigned char>((index + thread_index) >> 8);
+                        if (sample) samples_by_thread[thread_index].push_back(static_cast<std::uint64_t>(
+                            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::chrono::steady_clock::now() - operation_start).count()));
+                    }
+                }
+                completed_workers.fetch_add(1, std::memory_order_release);
+                while (!drain.load(std::memory_order_acquire)) std::this_thread::yield();
+                for (auto* const allocation : live) {
+                    if (!churn_free(use_memguard, allocation)) {
+                        succeeded.store(false, std::memory_order_relaxed);
+                    }
+                }
+            });
+        }
+    } catch (...) {
+        cancelled.store(true, std::memory_order_release);
+        begin.store(true, std::memory_order_release);
+        drain.store(true, std::memory_order_release);
+        for (auto& thread : workers) thread.join();
+        if (use_memguard) {
+            memguard::alloc::Error error{};
+            static_cast<void>(memguard::alloc::shutdown(&error));
+        }
+        return false;
+    }
+
+    while (ready_workers.load(std::memory_order_acquire) != thread_count) std::this_thread::yield();
+    const auto start = std::chrono::steady_clock::now();
+    begin.store(true, std::memory_order_release);
+    while (completed_workers.load(std::memory_order_acquire) != thread_count) std::this_thread::yield();
+    const auto finish = std::chrono::steady_clock::now();
+    *elapsed_ns = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(finish - start).count());
+    drain.store(true, std::memory_order_release);
+    for (auto& thread : workers) thread.join();
+    for (const auto& samples : samples_by_thread) {
+        latency_samples->insert(latency_samples->end(), samples.begin(), samples.end());
+    }
+
+    bool shutdown_succeeded = true;
+    if (use_memguard) {
+        memguard::alloc::Error error{};
+        shutdown_succeeded = memguard::alloc::shutdown(&error);
+    }
+    return succeeded.load(std::memory_order_relaxed) && shutdown_succeeded;
+}
+
 std::uint64_t percentile(std::vector<std::uint64_t> samples, const std::size_t numerator) {
     std::sort(samples.begin(), samples.end());
     const std::size_t rank = (samples.size() * numerator + 99) / 100;
@@ -639,7 +775,7 @@ std::uint64_t percentile(std::vector<std::uint64_t> samples, const std::size_t n
 }
 
 int run_benchmark(const std::size_t iterations, const std::size_t repeats,
-                  const std::size_t thread_count) {
+                  const std::size_t thread_count, const bool churn) {
     std::vector<std::uint64_t> system_latencies;
     std::vector<std::uint64_t> memguard_latencies;
     std::vector<std::uint64_t> system_elapsed;
@@ -649,11 +785,19 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
     for (std::size_t run = 0; run < repeats; ++run) {
         std::uint64_t system_ns = 0;
         std::uint64_t memguard_ns = 0;
+        const auto measure_system = [&] {
+            return churn
+                ? measure_churn_allocator(false, iterations, thread_count, &system_ns, &system_latencies)
+                : measure_system_allocator(iterations, thread_count, &system_ns, &system_latencies);
+        };
+        const auto measure_memguard = [&] {
+            return churn
+                ? measure_churn_allocator(true, iterations, thread_count, &memguard_ns, &memguard_latencies)
+                : measure_memguard_allocator(iterations, thread_count, &memguard_ns, &memguard_latencies);
+        };
         const bool measured = run % 2 == 0
-            ? measure_system_allocator(iterations, thread_count, &system_ns, &system_latencies) &&
-                  measure_memguard_allocator(iterations, thread_count, &memguard_ns, &memguard_latencies)
-            : measure_memguard_allocator(iterations, thread_count, &memguard_ns, &memguard_latencies) &&
-                  measure_system_allocator(iterations, thread_count, &system_ns, &system_latencies);
+            ? measure_system() && measure_memguard()
+            : measure_memguard() && measure_system();
         if (!measured) {
             std::cerr << "benchmark: an allocation or runtime operation failed\n";
             return 1;
@@ -696,12 +840,16 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
               << "\"build_type\":\"" << build_type() << "\","
               << "\"hardware\":{\"logical_processors\":"
               << std::thread::hardware_concurrency() << "},"
-              << "\"workload\":{\"iterations\":" << iterations
+              << "\"workload\":{\"operation\":\""
+              << (churn ? "live-set-churn" : "allocate-write-free")
+              << "\",\"live_set_allocations_per_thread\":"
+              << (churn ? std::min(iterations, kChurnLiveSetSize) : 0)
+              << ",\"iterations\":" << iterations
               << ",\"iterations_per_thread\":" << iterations << ",\"threads\":" << thread_count
               << ",\"total_operations_per_run\":"
               << iterations * thread_count << ",\"repeats\":" << repeats
-              << ",\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536],"
-              << "\"operation\":\"allocate-write-free\"},\"results\":[";
+              << ",\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536]},"
+              << "\"results\":[";
     print_result("system_malloc", system_elapsed, system_latencies);
     std::cout << ',';
     print_result("memguard", memguard_elapsed, memguard_latencies);
@@ -716,10 +864,21 @@ int benchmark_command(const int argc, char** const argv) {
     bool have_iterations = false;
     bool have_repeats = false;
     bool have_threads = false;
+    bool have_workload = false;
+    bool churn = false;
     for (int index = 2; index < argc; index += 2) {
         if (index + 1 >= argc) break;
         const std::string_view option(argv[index]);
         const std::string_view value(argv[index + 1]);
+        if (option == "--workload") {
+            if (have_workload || (value != "pair" && value != "churn")) {
+                std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn]\n";
+                return 2;
+            }
+            churn = value == "churn";
+            have_workload = true;
+            continue;
+        }
         std::size_t parsed_value = 0;
         const auto parsed = std::from_chars(value.data(), value.data() + value.size(), parsed_value);
         if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() || parsed_value == 0) {
@@ -736,15 +895,15 @@ int benchmark_command(const int argc, char** const argv) {
             thread_count = parsed_value;
             have_threads = true;
         } else {
-            std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT]\n";
+            std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn]\n";
             return 2;
         }
     }
     if (argc % 2 != 0) {
-        std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT]\n";
+        std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn]\n";
         return 2;
     }
-    return run_benchmark(iterations, repeats, thread_count);
+    return run_benchmark(iterations, repeats, thread_count, churn);
 }
 
 const char* platform_name() noexcept {

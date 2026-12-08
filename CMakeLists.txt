@@ -245,6 +245,9 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_test(NAME memguard.cli.benchmark_invalid_threads
         COMMAND memguard_cli benchmark --threads 65)
     set_tests_properties(memguard.cli.benchmark_invalid_threads PROPERTIES WILL_FAIL TRUE)
+    add_test(NAME memguard.cli.benchmark_invalid_workload
+        COMMAND memguard_cli benchmark --workload unsupported)
+    set_tests_properties(memguard.cli.benchmark_invalid_workload PROPERTIES WILL_FAIL TRUE)
     add_test(NAME memguard.cli.inspect_report
         COMMAND memguard_cli inspect ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/reports/sample.json)
     add_test(NAME memguard.cli.inspect_invalid
