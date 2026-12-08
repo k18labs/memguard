@@ -74,9 +74,10 @@ GitHub Actions run `48138940808` passed on both Linux x64 and Windows x64, inclu
 
 Files: `src/alloc/`, `src/guard/`, `src/quarantine/`, `src/policy/`, public core headers, `tests/correctness/`, `tests/concurrency/`, `tests/protection/`.
 
-- [ ] Implement size classes/slabs, medium spans, large virtual mappings, standard alignment, calloc, realloc, release, allocation budgets, and ownership validation.
-- [ ] Implement selective guarded allocations, checked redzones, secure clearing, and independently bounded quarantine according to the four profiles.
-- [ ] Test lifecycle, invalid/double free while tracked, overflow, failed realloc preservation, concurrency, guards, redzones, and resource exhaustion.
+- [x] Add fixed-capacity 64 KiB slabs for unguarded requests through 2 KiB and alignment through 64 bytes; keep guarded, larger, and over-aligned requests on dedicated mappings. Classes and thresholds are provisional.
+- [ ] Add medium-object spans with bounded splitting/coalescing and empirically select thresholds.
+- [x] Implement selective guarded allocations, checked redzones, secure clearing, and bounded quarantine; slab quarantine retains blocks logically without page-protecting shared pages.
+- [ ] Complete lifecycle, invalid/double free while tracked, overflow, failed realloc preservation, concurrency, guards, redzones, and resource-exhaustion coverage.
 - [ ] Commit and push the verified allocator increments.
 
 ### Task 4: Versioned configuration and runtime
@@ -86,7 +87,7 @@ Files: `configs/`, `schemas/`, `src/policy/`, `src/runtime/`, `tests/unit/config
 - [x] Implement TOML schema version 1 parsing, profile defaults, bounded limits, and rejection of all unknown keys, including when runtime `strict=false`.
 - [ ] Define precedence between API options, file config, and profile defaults; the parser currently applies profile defaults and then explicit file values.
 - [ ] Enforce mandatory protection initialization failures and report optional protection degradation.
-- [x] Test the documented config, defaults for every profile, malformed/unsupported schema, duplicate/unknown keys, invalid types, limits, compatibility rules, comments, strings, and privacy defaults.
+- [x] Test the documented config, defaults for every profile, malformed/unsupported schema, duplicate/unknown keys, invalid types, limits, compatibility rules, comments, strings, privacy defaults, and direct typed-config enum/schema validation.
 - [ ] Test initialization failures and protection degradation after the runtime coordinator exists.
 - [ ] Commit and push.
 
@@ -127,7 +128,7 @@ Files: `src/cli/`, `examples/`, `benchmarks/`, `docs/api/`, `docs/platform/`.
 - [x] Verify CLI success/error cases and package its early command set; CTest covers success, invalid schema, and downstream static/shared linking.
 - [ ] Verify sample applications and future report/benchmark/run commands; commit and push.
 
-Progress note: schema-v1 report summary inspection and a deterministic allocation/free comparison command are implemented and covered by CLI tests. The explicit application launcher, sample applications, and richer profiling modes remain open.
+Progress note: schema-v1 report summary inspection, bounded JSON/SARIF output, and a deterministic allocation/free comparison command are implemented and covered by CLI tests. The standalone `report` command currently reports only events in its own fresh process; config-backed report persistence, an explicit application launcher, sample applications, and richer profiling modes remain open.
 
 ### Task 8: CI, packaging, security documentation, and release gates
 

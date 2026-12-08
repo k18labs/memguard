@@ -19,6 +19,8 @@ The public C header is [`include/memguard/memguard.h`](../../include/memguard/me
 
 `mg_last_error` is thread local. It describes the most recent C API call on that thread. Null config/statistics handles are rejected by operations that require them; destroying a null handle is allowed.
 
+`mg_stats_small_slab_count` reports the number of active small-object slab mappings. Current slabs hold fixed 64 KiB regions for unguarded requests through 2 KiB with alignment through 64 bytes; size classes are provisional. Guarded and other requests use dedicated mappings until medium spans are implemented.
+
 ## Reports
 
 `mg_flush_reports` writes `memguard-report.json` or `memguard-report.sarif` under the configured output directory. Report writes are bounded by `max_report_bytes`. Events drained by a failed report write are counted as lost and included in the next successful report's loss fields.

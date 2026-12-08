@@ -34,6 +34,11 @@ bool MetadataStore::insert(const AllocationRecord& input) noexcept {
     }
 
     std::lock_guard<std::mutex> lock(mutex_);
+    std::size_t next_active_bytes = 0;
+    if (active_allocation_count_ == std::numeric_limits<std::size_t>::max() ||
+        !core::checked_add(active_requested_bytes_, input.requested_size, &next_active_bytes)) {
+        return false;
+    }
     const std::size_t start = hash_pointer(input.user_pointer);
     std::size_t reusable_slot = kMaximumRecords;
 
@@ -46,7 +51,13 @@ bool MetadataStore::insert(const AllocationRecord& input) noexcept {
             auto next = input;
             next.generation = 1;
             next.lifecycle = LifecycleState::allocated;
+            if (records_[target].lifecycle == LifecycleState::reusable) {
+                if (reusable_record_count_ == 0) return false;
+                --reusable_record_count_;
+            }
             records_[target] = next;
+            ++active_allocation_count_;
+            active_requested_bytes_ = next_active_bytes;
             return true;
         }
 
@@ -58,7 +69,11 @@ bool MetadataStore::insert(const AllocationRecord& input) noexcept {
             auto next = input;
             next.generation = record.generation + 1;
             next.lifecycle = LifecycleState::allocated;
+            if (reusable_record_count_ == 0) return false;
+            --reusable_record_count_;
             record = next;
+            ++active_allocation_count_;
+            active_requested_bytes_ = next_active_bytes;
             return true;
         }
 
@@ -74,7 +89,11 @@ bool MetadataStore::insert(const AllocationRecord& input) noexcept {
     auto next = input;
     next.generation = 1;
     next.lifecycle = LifecycleState::allocated;
+    if (reusable_record_count_ == 0) return false;
+    --reusable_record_count_;
     records_[reusable_slot] = next;
+    ++active_allocation_count_;
+    active_requested_bytes_ = next_active_bytes;
     return true;
 }
 
@@ -116,6 +135,10 @@ bool MetadataStore::mark_released(void* const user_pointer) noexcept {
     if (index == kMaximumRecords || records_[index].lifecycle != LifecycleState::allocated) {
         return false;
     }
+    if (active_allocation_count_ == 0 ||
+        records_[index].requested_size > active_requested_bytes_) return false;
+    --active_allocation_count_;
+    active_requested_bytes_ -= records_[index].requested_size;
     records_[index].lifecycle = LifecycleState::released;
     return true;
 }
@@ -135,10 +158,12 @@ bool MetadataStore::mark_reusable(void* const user_pointer) noexcept {
     const std::size_t index = find_slot(user_pointer);
     if (index == kMaximumRecords ||
         (records_[index].lifecycle != LifecycleState::released &&
-         records_[index].lifecycle != LifecycleState::quarantined)) {
+         records_[index].lifecycle != LifecycleState::quarantined) ||
+        reusable_record_count_ == std::numeric_limits<std::size_t>::max()) {
         return false;
     }
     records_[index].lifecycle = LifecycleState::reusable;
+    ++reusable_record_count_;
     return true;
 }
 
@@ -148,18 +173,8 @@ bool MetadataStore::statistics(MetadataStatistics* const result) const noexcept 
     }
 
     std::lock_guard<std::mutex> lock(mutex_);
-    MetadataStatistics current{0, 0, 0, kMaximumRecords};
-    for (const auto& record : records_) {
-        if (record.lifecycle == LifecycleState::allocated) {
-            ++current.active_allocation_count;
-            if (!core::checked_add(current.active_requested_bytes, record.requested_size,
-                                   &current.active_requested_bytes)) {
-                return false;
-            }
-        } else if (record.lifecycle == LifecycleState::reusable) {
-            ++current.reusable_record_count;
-        }
-    }
+    MetadataStatistics current{active_allocation_count_, active_requested_bytes_,
+                               reusable_record_count_, kMaximumRecords};
     *result = current;
     return true;
 }

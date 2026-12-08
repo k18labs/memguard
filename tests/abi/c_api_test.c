@@ -67,6 +67,7 @@ int main(void) {
     assert(mg_get_stats(stats) == MG_STATUS_OK);
     assert(mg_stats_live_allocations(stats) == 0);
     assert(mg_stats_live_bytes(stats) == 0);
+    assert(mg_stats_small_slab_count(stats) > 0);
     assert(mg_validate_heap() == MG_STATUS_OK);
     assert(mg_flush_reports() == MG_STATUS_IO_ERROR);
     assert(mg_get_stats(stats) == MG_STATUS_OK);

@@ -1,4 +1,5 @@
 #include "memguard/alloc/allocator.hpp"
+#include "memguard/alloc/slab_pool.hpp"
 
 #include "memguard/core/checked_math.hpp"
 #include "memguard/meta/metadata_store.hpp"
@@ -23,6 +24,11 @@ constexpr unsigned char kRedzonePattern = 0xfa;
 
 struct AllocationSlot {
     platform::VirtualRegion region;
+    AllocationToken slab_token{};
+    void* backing_base{nullptr};
+    void* mapping_base{nullptr};
+    std::size_t mapping_size{0};
+    bool slab_backed{false};
     void* user_pointer{nullptr};
     std::size_t requested_size{0};
     std::size_t alignment{0};
@@ -43,6 +49,7 @@ struct AllocatorState {
     std::mutex mutex;
     std::optional<policy::RuntimeConfig> config;
     std::array<AllocationSlot, meta::kMaximumRecords> slots{};
+    SlabPool slabs;
     std::array<std::size_t, meta::kMaximumRecords> free_slots{};
     std::size_t free_slot_count{meta::kMaximumRecords};
     std::array<QuarantineEntry, kMaximumQuarantineEntries> quarantine{};
@@ -123,7 +130,7 @@ bool check_redzones(const AllocationSlot& slot) noexcept {
     if (slot.redzone_size == 0) {
         return true;
     }
-    const auto* const base = static_cast<const unsigned char*>(slot.region.data());
+    const auto* const base = static_cast<const unsigned char*>(slot.backing_base);
     if (base == nullptr || slot.payload_offset < slot.redzone_size) {
         return false;
     }
@@ -146,7 +153,7 @@ void set_redzones(AllocationSlot& slot) noexcept {
     if (slot.redzone_size == 0) {
         return;
     }
-    auto* const base = static_cast<unsigned char*>(slot.region.data());
+    auto* const base = static_cast<unsigned char*>(slot.backing_base);
     std::memset(base + slot.payload_offset - slot.redzone_size,
                 kRedzonePattern, slot.redzone_size);
     std::memset(base + slot.payload_offset + slot.requested_size,
@@ -163,6 +170,11 @@ void secure_clear(void* const pointer, const std::size_t bytes) noexcept {
 
 void return_slot(AllocatorState& runtime, const std::size_t owner_index) noexcept {
     auto& slot = runtime.slots[owner_index];
+    slot.slab_token = AllocationToken{};
+    slot.backing_base = nullptr;
+    slot.mapping_base = nullptr;
+    slot.mapping_size = 0;
+    slot.slab_backed = false;
     slot.user_pointer = nullptr;
     slot.requested_size = 0;
     slot.alignment = 0;
@@ -184,10 +196,13 @@ bool release_slot(AllocatorState& runtime,
         return false;
     }
     auto& slot = runtime.slots[owner_index];
-    if (!slot.leased || slot.user_pointer != expected_pointer ||
-        !platform::release(&slot.region)) {
+    if (!slot.leased || slot.user_pointer != expected_pointer) {
         return false;
     }
+    const bool released = slot.slab_backed
+        ? runtime.slabs.release(slot.slab_token)
+        : platform::release(&slot.region);
+    if (!released) return false;
     if (!meta::global_metadata_store().mark_reusable(slot.user_pointer)) {
         emit(runtime, trace::EventType::METADATA_CORRUPTION,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
@@ -273,13 +288,9 @@ void* allocate_locked(AllocatorState& runtime,
     const std::size_t redzone_size = runtime.config->redzones ? kRedzoneBytes : 0;
     std::size_t redzone_pair = 0;
     std::size_t required_bytes = 0;
-    std::size_t accessible_bytes = 0;
-    std::size_t guard_bytes = 0;
-    std::size_t reserved_bytes = 0;
     if (!core::checked_multiply(redzone_size, 2, &redzone_pair) ||
         !core::checked_add(size, alignment - 1, &required_bytes) ||
-        !core::checked_add(required_bytes, redzone_pair, &required_bytes) ||
-        !round_up_to_page(required_bytes, capabilities.page_size, &accessible_bytes)) {
+        !core::checked_add(required_bytes, redzone_pair, &required_bytes)) {
         count_failure(runtime);
         set_error(error, Error::invalid_argument);
         return nullptr;
@@ -301,38 +312,66 @@ void* allocate_locked(AllocatorState& runtime,
     }
     ++runtime.guard_sequence;
 
-    const std::size_t accessible_offset = guarded ? capabilities.page_size : 0;
-    if (guarded &&
-        (!core::checked_multiply(capabilities.page_size, 2, &guard_bytes) ||
-         !core::checked_add(accessible_bytes, guard_bytes, &reserved_bytes))) {
-        count_failure(runtime);
-        set_error(error, Error::invalid_argument);
-        return nullptr;
-    }
-    if (!guarded) {
-        reserved_bytes = accessible_bytes;
-    }
-
     const std::size_t owner_index = runtime.free_slots[--runtime.free_slot_count];
     auto& slot = runtime.slots[owner_index];
-    if (!platform::reserve(reserved_bytes, &slot.region)) {
-        runtime.free_slots[runtime.free_slot_count++] = owner_index;
-        count_failure(runtime);
-        set_error(error, Error::out_of_memory);
-        return nullptr;
-    }
-    if (!platform::commit(slot.region, accessible_offset, accessible_bytes)) {
-        if (platform::release(&slot.region)) {
-            runtime.free_slots[runtime.free_slot_count++] = owner_index;
-        } else {
-            slot.leased = true;
+    bool slab_backed = false;
+    AllocationToken slab_token{};
+    void* backing_base = nullptr;
+    void* mapping_base = nullptr;
+    std::size_t mapping_size = 0;
+    std::size_t accessible_offset = 0;
+    std::size_t accessible_bytes = 0;
+    if (!guarded && alignment <= 64 && required_bytes <= SlabPool::kClassStrides.back()) {
+        if (void* const block = runtime.slabs.allocate(required_bytes, &slab_token);
+            block != nullptr) {
+            slab_backed = true;
+            backing_base = block;
+            mapping_base = static_cast<std::byte*>(block) - slab_token.block_offset;
+            mapping_size = SlabPool::kSlabBytes;
+            accessible_bytes = slab_token.capacity;
         }
-        count_failure(runtime);
-        set_error(error, Error::resource_failure);
-        return nullptr;
     }
 
-    const auto base_address = reinterpret_cast<std::uintptr_t>(slot.region.data());
+    if (!slab_backed) {
+        if (!round_up_to_page(required_bytes, capabilities.page_size, &accessible_bytes)) {
+            runtime.free_slots[runtime.free_slot_count++] = owner_index;
+            count_failure(runtime);
+            set_error(error, Error::invalid_argument);
+            return nullptr;
+        }
+        std::size_t guard_bytes = 0;
+        std::size_t reserved_bytes = accessible_bytes;
+        accessible_offset = guarded ? capabilities.page_size : 0;
+        if (guarded &&
+            (!core::checked_multiply(capabilities.page_size, 2, &guard_bytes) ||
+             !core::checked_add(accessible_bytes, guard_bytes, &reserved_bytes))) {
+            runtime.free_slots[runtime.free_slot_count++] = owner_index;
+            count_failure(runtime);
+            set_error(error, Error::invalid_argument);
+            return nullptr;
+        }
+        if (!platform::reserve(reserved_bytes, &slot.region)) {
+            runtime.free_slots[runtime.free_slot_count++] = owner_index;
+            count_failure(runtime);
+            set_error(error, Error::out_of_memory);
+            return nullptr;
+        }
+        if (!platform::commit(slot.region, accessible_offset, accessible_bytes)) {
+            if (platform::release(&slot.region)) {
+                runtime.free_slots[runtime.free_slot_count++] = owner_index;
+            } else {
+                slot.leased = true;
+            }
+            count_failure(runtime);
+            set_error(error, Error::resource_failure);
+            return nullptr;
+        }
+        backing_base = slot.region.data();
+        mapping_base = slot.region.data();
+        mapping_size = slot.region.size();
+    }
+
+    const auto base_address = reinterpret_cast<std::uintptr_t>(backing_base);
     std::size_t first_payload_address = 0;
     std::size_t aligned_candidate = 0;
     std::size_t absolute_payload_address = 0;
@@ -343,7 +382,8 @@ void* allocate_locked(AllocatorState& runtime,
                            &first_payload_address) ||
         !core::checked_add(first_payload_address, redzone_size, &first_payload_address) ||
         !core::checked_add(first_payload_address, alignment - 1, &aligned_candidate)) {
-        static_cast<void>(platform::release(&slot.region));
+        if (slab_backed) static_cast<void>(runtime.slabs.release(slab_token));
+        else static_cast<void>(platform::release(&slot.region));
         runtime.free_slots[runtime.free_slot_count++] = owner_index;
         count_failure(runtime);
         set_error(error, Error::invalid_argument);
@@ -351,7 +391,8 @@ void* allocate_locked(AllocatorState& runtime,
     }
     absolute_payload_address = aligned_candidate & ~(alignment - 1);
     if (absolute_payload_address < base_address) {
-        static_cast<void>(platform::release(&slot.region));
+        if (slab_backed) static_cast<void>(runtime.slabs.release(slab_token));
+        else static_cast<void>(platform::release(&slot.region));
         runtime.free_slots[runtime.free_slot_count++] = owner_index;
         count_failure(runtime);
         set_error(error, Error::invalid_argument);
@@ -362,7 +403,8 @@ void* allocate_locked(AllocatorState& runtime,
         !core::checked_add(payload_offset, size, &payload_end) ||
         payload_offset < accessible_offset + redzone_size || payload_end > accessible_end ||
         redzone_size > accessible_end - payload_end) {
-        static_cast<void>(platform::release(&slot.region));
+        if (slab_backed) static_cast<void>(runtime.slabs.release(slab_token));
+        else static_cast<void>(platform::release(&slot.region));
         runtime.free_slots[runtime.free_slot_count++] = owner_index;
         count_failure(runtime);
         set_error(error, Error::invalid_argument);
@@ -370,6 +412,11 @@ void* allocate_locked(AllocatorState& runtime,
     }
 
     slot.user_pointer = reinterpret_cast<void*>(absolute_payload_address);
+    slot.slab_token = slab_token;
+    slot.backing_base = backing_base;
+    slot.mapping_base = mapping_base;
+    slot.mapping_size = mapping_size;
+    slot.slab_backed = slab_backed;
     slot.requested_size = size;
     slot.alignment = alignment;
     slot.payload_offset = payload_offset;
@@ -381,15 +428,20 @@ void* allocate_locked(AllocatorState& runtime,
 
     meta::AllocationRecord record{};
     record.user_pointer = slot.user_pointer;
-    record.mapping_base = slot.region.data();
-    record.mapping_size = slot.region.size();
+    record.mapping_base = slot.mapping_base;
+    record.mapping_size = slot.mapping_size;
     record.requested_size = size;
     record.alignment = alignment;
     record.owner_index = owner_index;
     record.lifecycle = meta::LifecycleState::allocated;
     if (!metadata.insert(record)) {
-        if (platform::release(&slot.region)) {
+        const bool released = slot.slab_backed
+            ? runtime.slabs.release(slot.slab_token)
+            : platform::release(&slot.region);
+        if (released) {
             return_slot(runtime, owner_index);
+        } else {
+            slot.leased = true;
         }
         count_failure(runtime);
         set_error(error, Error::out_of_memory);
@@ -448,8 +500,8 @@ bool deallocate_locked(AllocatorState& runtime,
     }
     auto& slot = runtime.slots[record.owner_index];
     if (!slot.leased || slot.user_pointer != pointer ||
-        slot.region.data() != record.mapping_base ||
-        slot.region.size() != record.mapping_size || !check_redzones(slot)) {
+        slot.mapping_base != record.mapping_base ||
+        slot.mapping_size != record.mapping_size || !check_redzones(slot)) {
         emit(runtime, trace::EventType::MEMORY_FAULT,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
              trace::EventAction::terminate, record.generation, record.requested_size);
@@ -457,7 +509,8 @@ bool deallocate_locked(AllocatorState& runtime,
         return false;
     }
 
-    const std::size_t retained_bytes = slot.region.size();
+    const std::size_t retained_bytes = slot.slab_backed
+        ? slot.slab_token.capacity : slot.region.size();
     const bool can_quarantine = runtime.config->quarantine &&
         runtime.config->quarantine_max_bytes != 0 &&
         retained_bytes <= runtime.config->quarantine_max_bytes;
@@ -487,7 +540,7 @@ bool deallocate_locked(AllocatorState& runtime,
         return false;
     }
 
-    if (can_quarantine) {
+    if (can_quarantine && !slot.slab_backed) {
         if (!platform::protect(slot.region, slot.accessible_offset, slot.accessible_size,
                                platform::PageAccess::no_access)) {
             emit(runtime, trace::EventType::PROTECTION_DEGRADED,
@@ -513,6 +566,23 @@ bool deallocate_locked(AllocatorState& runtime,
                  trace::EventAction::record, record.generation, record.requested_size);
             return true;
         }
+    } else if (can_quarantine) {
+        if (!metadata.mark_quarantined(pointer)) {
+            emit(runtime, trace::EventType::METADATA_CORRUPTION,
+                 trace::EventSeverity::critical, trace::EventConfidence::confirmed,
+                 trace::EventAction::terminate, record.generation);
+            set_error(error, Error::metadata_corruption);
+            return false;
+        }
+        const std::size_t tail =
+            (runtime.quarantine_start + runtime.quarantine_count) % runtime.quarantine.size();
+        runtime.quarantine[tail] = QuarantineEntry{record.owner_index, retained_bytes};
+        ++runtime.quarantine_count;
+        runtime.quarantine_bytes += retained_bytes;
+        emit(runtime, trace::EventType::FREE,
+             trace::EventSeverity::info, trace::EventConfidence::confirmed,
+             trace::EventAction::record, record.generation, record.requested_size);
+        return true;
     } else if (runtime.config->quarantine) {
         emit(runtime, trace::EventType::PROTECTION_DEGRADED,
              trace::EventSeverity::warning, trace::EventConfidence::confirmed,
@@ -573,8 +643,8 @@ bool validate_record(const meta::AllocationRecord& record, void* const context_p
     }
     const auto& slot = context.runtime->slots[record.owner_index];
     if (!slot.leased || slot.user_pointer != record.user_pointer ||
-        slot.region.data() != record.mapping_base ||
-        slot.region.size() != record.mapping_size) {
+        slot.mapping_base != record.mapping_base ||
+        slot.mapping_size != record.mapping_size) {
         context.valid = false;
         context.error = Error::metadata_corruption;
         return false;
@@ -654,6 +724,10 @@ bool shutdown(Error* const error) noexcept {
         return false;
     }
     if (!flush_quarantine_locked(runtime)) {
+        set_error(error, Error::resource_failure);
+        return false;
+    }
+    if (!runtime.slabs.clear()) {
         set_error(error, Error::resource_failure);
         return false;
     }
@@ -768,7 +842,8 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
                          runtime.failed_allocations,
                          runtime.quarantine_bytes,
                          guarded_count,
-                         runtime.events.dropped_count()};
+                         runtime.events.dropped_count(),
+                         runtime.slabs.slab_count()};
     return true;
 }
 

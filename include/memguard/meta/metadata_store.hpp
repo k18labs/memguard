@@ -61,6 +61,9 @@ private:
 
     mutable std::mutex mutex_;
     std::array<AllocationRecord, kMaximumRecords> records_{};
+    std::size_t active_allocation_count_{0};
+    std::size_t active_requested_bytes_{0};
+    std::size_t reusable_record_count_{0};
 };
 
 [[nodiscard]] MetadataStore& global_metadata_store() noexcept;

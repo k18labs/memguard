@@ -53,6 +53,10 @@ void test_lifecycle_transitions() {
     auto* pointer = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x100000));
     auto allocation = record_for(pointer);
     expect(store.insert(allocation), "valid allocation metadata can be inserted");
+    memguard::meta::MetadataStatistics stats{};
+    expect(store.statistics(&stats) && stats.active_allocation_count == 1 &&
+               stats.active_requested_bytes == 64,
+           "allocation counters include inserted live bytes");
 
     AllocationRecord found{};
     expect(store.find(pointer, &found), "inserted allocation can be found");
@@ -64,12 +68,20 @@ void test_lifecycle_transitions() {
     expect(!store.visit_records(nullptr, nullptr), "record visitor must not be null");
     expect(!store.insert(allocation), "duplicate live pointer cannot be inserted");
     expect(store.mark_released(pointer), "allocated record can be released");
+    expect(store.statistics(&stats) && stats.active_allocation_count == 0 &&
+               stats.active_requested_bytes == 0,
+           "release removes allocation from active counters");
     expect(!store.mark_released(pointer), "released record cannot be released twice");
     expect(store.mark_quarantined(pointer), "released record can be quarantined");
     expect(store.mark_reusable(pointer), "quarantined record can be made reusable");
+    expect(store.statistics(&stats) && stats.reusable_record_count == 1,
+           "reusable transition increments reusable counter");
 
     auto next_allocation = record_for(pointer);
     expect(store.insert(next_allocation), "reusable address can be allocated again");
+    expect(store.statistics(&stats) && stats.active_allocation_count == 1 &&
+               stats.active_requested_bytes == 64 && stats.reusable_record_count == 0,
+           "reallocation moves cached counters from reusable to active");
     expect(store.find(pointer, &found) && found.generation == 2,
            "reused address receives a new generation");
     expect(!store.find(nullptr, &found), "null pointers are not tracked");

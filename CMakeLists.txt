@@ -13,6 +13,7 @@ option(MEMGUARD_BUILD_SHARED "Build a shared memguard core library" ON)
 add_library(memguard_core STATIC
     src/core/checked_math.cpp
     src/alloc/allocator.cpp
+    src/alloc/slab_pool.cpp
     src/abi/c_api.cpp
     src/meta/metadata_store.cpp
     src/policy/config.cpp
@@ -37,6 +38,7 @@ if(MEMGUARD_BUILD_SHARED)
     add_library(memguard_shared SHARED
         src/core/checked_math.cpp
         src/alloc/allocator.cpp
+        src/alloc/slab_pool.cpp
         src/abi/c_api.cpp
         src/meta/metadata_store.cpp
         src/policy/config.cpp
@@ -111,6 +113,10 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_executable(memguard_allocator_test tests/correctness/allocator_test.cpp)
     target_link_libraries(memguard_allocator_test PRIVATE memguard::core)
     add_test(NAME memguard.allocator COMMAND memguard_allocator_test)
+
+    add_executable(memguard_slab_pool_test tests/unit/alloc/slab_pool_test.cpp)
+    target_link_libraries(memguard_slab_pool_test PRIVATE memguard::core)
+    add_test(NAME memguard.slab_pool COMMAND memguard_slab_pool_test)
 
     add_executable(memguard_json_report_test tests/diagnostics/json_report_test.cpp)
     target_link_libraries(memguard_json_report_test PRIVATE memguard::core)

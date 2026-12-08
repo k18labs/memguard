@@ -98,6 +98,50 @@ void test_errors_and_event_reporting() {
     expect(memguard::alloc::shutdown(&error), "empty runtime shuts down");
 }
 
+void test_allocator_routes_small_requests_to_shared_slabs() {
+    using namespace memguard;
+    policy::RuntimeConfig config{};
+    config.profile = policy::Profile::performance;
+    config.guard_pages = policy::GuardPageMode::off;
+    config.redzones = false;
+    config.quarantine = false;
+    config.quarantine_max_bytes = 0;
+    config.stack_traces = policy::StackTraceMode::off;
+    alloc::Error error{};
+    expect(alloc::initialize(config, &error), "performance runtime initializes for slab routing");
+    void* first = alloc::allocate(16, 16, false, &error);
+    void* second = alloc::allocate(24, 16, false, &error);
+    expect(first != nullptr && second != nullptr, "small allocations use slab classes");
+    expect(first != second, "simultaneous small allocations have distinct addresses");
+    alloc::Statistics stats{};
+    expect(alloc::get_statistics(&stats, &error) && stats.small_slab_count == 1,
+           "small allocations share one backing slab");
+    expect(alloc::deallocate(first, &error) && alloc::deallocate(second, &error),
+           "slab allocations can be released");
+    expect(alloc::shutdown(&error), "slab mappings release at runtime shutdown");
+}
+
+void test_slab_quarantine_is_logical_and_block_sized() {
+    using namespace memguard;
+    alloc::Error error{};
+    expect(alloc::initialize(policy::RuntimeConfig{}, &error),
+           "balanced runtime initializes for slab quarantine");
+    void* guarded = alloc::allocate(8, 16, false, &error);
+    void* first_slab_block = alloc::allocate(8, 16, false, &error);
+    void* second_slab_block = alloc::allocate(8, 16, false, &error);
+    expect(guarded != nullptr && first_slab_block != nullptr && second_slab_block != nullptr,
+           "guarded and slab backed allocations succeed");
+    expect(alloc::deallocate(first_slab_block, &error) &&
+               alloc::deallocate(second_slab_block, &error),
+           "slab blocks enter quarantine without protecting their shared pages");
+    alloc::Statistics stats{};
+    expect(alloc::get_statistics(&stats, &error) && stats.quarantined_bytes == 128,
+           "slab quarantine accounts for block capacity instead of the whole slab");
+    expect(alloc::validate_heap(&error), "other allocations remain valid while slab blocks quarantine");
+    expect(alloc::deallocate(guarded, &error), "guarded mapping can be freed alongside slab blocks");
+    expect(alloc::shutdown(&error), "shutdown flushes mapping and slab quarantine");
+}
+
 void test_quarantine_and_redzone_detection() {
     using memguard::alloc::Error;
     using memguard::policy::RuntimeConfig;
@@ -187,6 +231,8 @@ void test_concurrent_allocation_lifecycle() {
 int main() {
     test_allocate_resize_free_and_statistics();
     test_errors_and_event_reporting();
+    test_allocator_routes_small_requests_to_shared_slabs();
+    test_slab_quarantine_is_logical_and_block_sized();
     test_quarantine_and_redzone_detection();
     test_byte_limit_and_failed_realloc_preservation();
     test_concurrent_allocation_lifecycle();
