@@ -128,9 +128,9 @@ Files: `src/cli/`, `examples/`, `benchmarks/`, `docs/api/`, `docs/platform/`.
 - [x] Implement `version`, `capabilities`, `doctor`, and `config validate`; tests confirm the CLI reports allocator/runtime protections as not implemented.
 - [ ] Implement report inspection/formatting, benchmark, and explicitly linked application launch commands.
 - [ ] Preserve child exit status and distinguish launcher errors; reject unsupported integration instead of implying arbitrary binary protection.
-- [ ] Add runnable C/C++ examples and reproducible allocator comparison output with workload/compiler/OS/configuration metadata.
+- [x] Add runnable C ABI and C++ RAII examples; the benchmark remains a deterministic small-allocation comparison that prints workload/compiler/OS/configuration metadata.
 - [x] Verify CLI success/error cases and package its early command set; CTest covers success, invalid schema, and downstream static/shared linking.
-- [ ] Verify sample applications and future report/benchmark/run commands; commit and push.
+- [ ] Verify future report/benchmark/run commands; the new C and C++ samples are built and run by CTest.
 
 Progress note: `inspect` now validates bounded JSON syntax, the schema-v1 root and event fields, duplicate keys, UTF-8, nesting depth, and the 1 MiB file limit. Bounded JSON/SARIF output and a deterministic allocation/free comparison command are covered by CLI tests. The standalone `report` command currently reports only events in its own fresh process; config-backed report persistence, an explicit application launcher, sample applications, and richer profiling modes remain open.
 

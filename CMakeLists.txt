@@ -9,6 +9,7 @@ find_package(Threads REQUIRED)
 
 option(MEMGUARD_BUILD_TESTS "Build memguard's test suite" ${BUILD_TESTING})
 option(MEMGUARD_BUILD_SHARED "Build a shared memguard core library" ON)
+option(MEMGUARD_BUILD_EXAMPLES "Build the C and C++ integration examples" ON)
 
 add_library(memguard_core STATIC
     src/core/checked_math.cpp
@@ -79,6 +80,15 @@ target_link_libraries(memguard_cli PRIVATE memguard::core)
 target_compile_definitions(memguard_cli PRIVATE MEMGUARD_VERSION="${PROJECT_VERSION}")
 install(TARGETS memguard_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
+if(MEMGUARD_BUILD_EXAMPLES)
+    add_executable(memguard_c_example examples/c_api.c)
+    target_link_libraries(memguard_c_example PRIVATE memguard::core)
+
+    add_executable(memguard_cpp_example examples/cpp_raii.cpp)
+    target_compile_features(memguard_cpp_example PRIVATE cxx_std_20)
+    target_link_libraries(memguard_cpp_example PRIVATE memguard::core)
+endif()
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(memguard_core PRIVATE -Wall -Wextra -Wpedantic)
     if(MEMGUARD_BUILD_SHARED)
@@ -141,6 +151,11 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_executable(memguard_cpp_wrapper_test tests/compatibility/cpp_wrapper_test.cpp)
     target_link_libraries(memguard_cpp_wrapper_test PRIVATE memguard::core)
     add_test(NAME memguard.cpp_wrapper COMMAND memguard_cpp_wrapper_test)
+
+    if(MEMGUARD_BUILD_EXAMPLES)
+        add_test(NAME memguard.example.c COMMAND memguard_c_example)
+        add_test(NAME memguard.example.cpp COMMAND memguard_cpp_example)
+    endif()
 
     add_test(NAME memguard.cli.version COMMAND memguard_cli version)
     add_test(NAME memguard.cli.help COMMAND memguard_cli help)
