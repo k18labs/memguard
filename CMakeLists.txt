@@ -122,6 +122,10 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     target_link_libraries(memguard_config_test PRIVATE memguard::core)
     add_test(NAME memguard.config COMMAND memguard_config_test)
 
+    add_executable(memguard_config_fuzz_smoke_test tests/fuzz/config_parser_smoke_test.cpp)
+    target_link_libraries(memguard_config_fuzz_smoke_test PRIVATE memguard::core)
+    add_test(NAME memguard.config_fuzz_smoke COMMAND memguard_config_fuzz_smoke_test)
+
     add_executable(memguard_allocator_test tests/correctness/allocator_test.cpp)
     target_link_libraries(memguard_allocator_test PRIVATE memguard::core)
     add_test(NAME memguard.allocator COMMAND memguard_allocator_test)
