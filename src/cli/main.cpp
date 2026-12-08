@@ -6,6 +6,7 @@
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -13,7 +14,9 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <string>
 #include <string_view>
+#include <utility>
 
 #ifndef MEMGUARD_VERSION
 #define MEMGUARD_VERSION "0.1.0"
@@ -22,6 +25,7 @@
 namespace {
 
 constexpr std::size_t kMaximumConfigBytes = 64 * 1024;
+constexpr std::size_t kMaximumReportBytes = 1024 * 1024;
 constexpr std::size_t kDefaultBenchmarkIterations = 5000;
 constexpr std::size_t kMaximumBenchmarkIterations = 1'000'000;
 
@@ -35,7 +39,207 @@ void print_usage(std::ostream& output) {
               "  memguard capabilities\n"
               "  memguard doctor\n"
               "  memguard config validate FILE\n"
+              "  memguard inspect REPORT.json\n"
               "  memguard benchmark [--iterations COUNT]\n";
+}
+
+bool json_unsigned_field(const std::string_view json,
+                         const std::string_view key,
+                         std::uint64_t* const value) {
+    if (value == nullptr) return false;
+    std::string key_token;
+    key_token.reserve(key.size() + 2);
+    key_token.push_back('"');
+    key_token.append(key);
+    key_token.push_back('"');
+    const auto key_position = json.find(key_token);
+    if (key_position == std::string_view::npos) return false;
+    auto position = json.find(':', key_position + key_token.size());
+    if (position == std::string_view::npos) return false;
+    ++position;
+    while (position < json.size() && std::isspace(static_cast<unsigned char>(json[position]))) {
+        ++position;
+    }
+    const auto parsed = std::from_chars(json.data() + position,
+                                        json.data() + json.size(), *value);
+    if (parsed.ec != std::errc{} || parsed.ptr == json.data() + position) return false;
+    auto end = parsed.ptr;
+    while (end < json.data() + json.size() &&
+           std::isspace(static_cast<unsigned char>(*end))) {
+        ++end;
+    }
+    return end == json.data() + json.size() || *end == ',' || *end == '}' || *end == ']';
+}
+
+bool json_string_field(const std::string_view json,
+                       const std::string_view key,
+                       std::string* const value) {
+    if (value == nullptr) return false;
+    std::string key_token;
+    key_token.reserve(key.size() + 2);
+    key_token.push_back('"');
+    key_token.append(key);
+    key_token.push_back('"');
+    const auto key_position = json.find(key_token);
+    if (key_position == std::string_view::npos) return false;
+    auto position = json.find(':', key_position + key_token.size());
+    if (position == std::string_view::npos) return false;
+    ++position;
+    while (position < json.size() && std::isspace(static_cast<unsigned char>(json[position]))) {
+        ++position;
+    }
+    if (position >= json.size() || json[position++] != '"') return false;
+
+    std::string result;
+    while (position < json.size()) {
+        const char character = json[position++];
+        if (character == '"') {
+            *value = std::move(result);
+            return true;
+        }
+        if (character != '\\') {
+            if (static_cast<unsigned char>(character) < 0x20) return false;
+            result.push_back(character);
+            continue;
+        }
+        if (position >= json.size()) return false;
+        const char escaped = json[position++];
+        switch (escaped) {
+        case '"': result.push_back('"'); break;
+        case '\\': result.push_back('\\'); break;
+        case '/': result.push_back('/'); break;
+        case 'b': result.push_back('?'); break;
+        case 'f': result.push_back('?'); break;
+        case 'n': result.push_back('?'); break;
+        case 'r': result.push_back('?'); break;
+        case 't': result.push_back('?'); break;
+        case 'u':
+            if (position + 4 > json.size()) return false;
+            for (std::size_t digit = 0; digit < 4; ++digit) {
+                const char hex = json[position++];
+                if (!((hex >= '0' && hex <= '9') || (hex >= 'a' && hex <= 'f') ||
+                      (hex >= 'A' && hex <= 'F'))) return false;
+            }
+            result.push_back('?');
+            break;
+        default: return false;
+        }
+    }
+    return false;
+}
+
+bool count_json_array_objects(const std::string_view json,
+                              const std::string_view key,
+                              std::size_t* const count) {
+    if (count == nullptr) return false;
+    const auto key_position = json.find(std::string("\"") + std::string(key) + "\"");
+    if (key_position == std::string_view::npos) return false;
+    auto position = json.find(':', key_position + key.size() + 2);
+    if (position == std::string_view::npos) return false;
+    ++position;
+    while (position < json.size() && std::isspace(static_cast<unsigned char>(json[position]))) {
+        ++position;
+    }
+    if (position >= json.size() || json[position++] != '[') return false;
+    std::size_t objects = 0;
+    bool need_object = false;
+    for (;;) {
+        while (position < json.size() && std::isspace(static_cast<unsigned char>(json[position]))) {
+            ++position;
+        }
+        if (position >= json.size()) return false;
+        if (json[position] == ']') {
+            if (need_object) return false;
+            *count = objects;
+            return true;
+        }
+        if (json[position] == ',') {
+            if (need_object || objects == 0) return false;
+            need_object = true;
+            ++position;
+            continue;
+        }
+        if (json[position] != '{' || (need_object == false && objects != 0)) return false;
+
+        std::size_t object_depth = 0;
+        bool in_string = false;
+        bool escaped = false;
+        for (; position < json.size(); ++position) {
+            const char character = json[position];
+            if (in_string) {
+                if (escaped) escaped = false;
+                else if (character == '\\') escaped = true;
+                else if (character == '"') in_string = false;
+                continue;
+            }
+            if (character == '"') in_string = true;
+            else if (character == '{') ++object_depth;
+            else if (character == '}') {
+                if (object_depth == 0) return false;
+                if (--object_depth == 0) {
+                    ++position;
+                    ++objects;
+                    need_object = false;
+                    break;
+                }
+            }
+        }
+        if (object_depth != 0 || in_string) return false;
+    }
+}
+
+int inspect_report(const char* const path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        std::cerr << "inspect: cannot open report\n";
+        return 1;
+    }
+    std::string buffer(kMaximumReportBytes + 1, '\0');
+    file.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+    const auto bytes_read = file.gcount();
+    if (bytes_read < 0 || static_cast<std::size_t>(bytes_read) > kMaximumReportBytes ||
+        file.bad() || (file.fail() && !file.eof())) {
+        std::cerr << "inspect: report exceeds 1 MiB or could not be read\n";
+        return 1;
+    }
+    std::string_view json(buffer.data(), static_cast<std::size_t>(bytes_read));
+    while (!json.empty() && std::isspace(static_cast<unsigned char>(json.front()))) {
+        json.remove_prefix(1);
+    }
+    while (!json.empty() && std::isspace(static_cast<unsigned char>(json.back()))) {
+        json.remove_suffix(1);
+    }
+    if (json.size() < 2 || json.front() != '{' || json.back() != '}') {
+        std::cerr << "inspect: invalid schema-v1 JSON report\n";
+        return 1;
+    }
+
+    std::uint64_t schema_version = 0;
+    std::uint64_t dropped = 0;
+    std::uint64_t omitted = 0;
+    std::string profile;
+    std::size_t event_count = 0;
+    if (!json_unsigned_field(json, "schema_version", &schema_version) || schema_version != 1 ||
+        !json_string_field(json, "profile", &profile) ||
+        !json_unsigned_field(json, "dropped", &dropped) ||
+        !json_unsigned_field(json, "omitted", &omitted) ||
+        !count_json_array_objects(json, "events", &event_count)) {
+        std::cerr << "inspect: invalid schema-v1 JSON report\n";
+        return 1;
+    }
+    bool safe_profile = !profile.empty();
+    for (const unsigned char character : profile) {
+        safe_profile = safe_profile &&
+            ((character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
+             (character >= '0' && character <= '9') || character == '_' || character == '-' ||
+             character == '.');
+    }
+    std::cout << "memguard report (schema 1)\n"
+              << "profile: " << (safe_profile ? profile : "custom") << '\n'
+              << "events: " << event_count << '\n'
+              << "dropped events: " << dropped << '\n'
+              << "omitted events: " << omitted << '\n';
+    return 0;
 }
 
 const char* compiler_name() noexcept {
@@ -62,11 +266,12 @@ bool measure_system_allocator(const std::size_t iterations, std::uint64_t* const
     const auto start = std::chrono::steady_clock::now();
     for (std::size_t index = 0; index < iterations; ++index) {
         const std::size_t size = 16 + (index % 8) * 16;
-        auto* const memory = static_cast<unsigned char*>(std::malloc(size));
-        if (memory == nullptr) return false;
+        void* const allocation = std::malloc(size);
+        if (allocation == nullptr) return false;
+        auto* const memory = static_cast<volatile unsigned char*>(allocation);
         memory[0] = static_cast<unsigned char>(index);
         memory[size - 1] = static_cast<unsigned char>(index >> 8);
-        std::free(memory);
+        std::free(allocation);
     }
     const auto finish = std::chrono::steady_clock::now();
     *elapsed_ns = static_cast<std::uint64_t>(
@@ -93,15 +298,15 @@ bool measure_memguard_allocator(const std::size_t iterations,
     const auto start = std::chrono::steady_clock::now();
     for (std::size_t index = 0; index < iterations; ++index) {
         const std::size_t size = 16 + (index % 8) * 16;
-        auto* const memory = static_cast<unsigned char*>(
-            memguard::alloc::allocate(size, 16, false, &error));
-        if (memory == nullptr) {
+        void* const allocation = memguard::alloc::allocate(size, 16, false, &error);
+        if (allocation == nullptr) {
             succeeded = false;
             break;
         }
+        auto* const memory = static_cast<volatile unsigned char*>(allocation);
         memory[0] = static_cast<unsigned char>(index);
         memory[size - 1] = static_cast<unsigned char>(index >> 8);
-        if (!memguard::alloc::deallocate(memory, &error)) {
+        if (!memguard::alloc::deallocate(allocation, &error)) {
             succeeded = false;
             break;
         }
@@ -332,6 +537,9 @@ int main(const int argc, char** const argv) {
     }
     if (command == "benchmark") {
         return benchmark_command(argc, argv);
+    }
+    if (command == "inspect" && argc == 3) {
+        return inspect_report(argv[2]);
     }
     if (command == "config" && argc == 4 && std::string_view(argv[2]) == "validate") {
         return validate_config(argv[3]);

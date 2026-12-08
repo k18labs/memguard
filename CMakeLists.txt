@@ -137,6 +137,11 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_test(NAME memguard.cli.benchmark_invalid
         COMMAND memguard_cli benchmark --iterations 0)
     set_tests_properties(memguard.cli.benchmark_invalid PROPERTIES WILL_FAIL TRUE)
+    add_test(NAME memguard.cli.inspect_report
+        COMMAND memguard_cli inspect ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/reports/sample.json)
+    add_test(NAME memguard.cli.inspect_invalid
+        COMMAND memguard_cli inspect ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/reports/invalid.json)
+    set_tests_properties(memguard.cli.inspect_invalid PROPERTIES WILL_FAIL TRUE)
 
     add_test(NAME memguard.package_consumer
         COMMAND ${CMAKE_COMMAND}

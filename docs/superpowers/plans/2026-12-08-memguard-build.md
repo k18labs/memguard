@@ -127,6 +127,8 @@ Files: `src/cli/`, `examples/`, `benchmarks/`, `docs/api/`, `docs/platform/`.
 - [x] Verify CLI success/error cases and package its early command set; CTest covers success, invalid schema, and downstream static/shared linking.
 - [ ] Verify sample applications and future report/benchmark/run commands; commit and push.
 
+Progress note: schema-v1 report summary inspection and a deterministic allocation/free comparison command are implemented and covered by CLI tests. The explicit application launcher, sample applications, and richer profiling modes remain open.
+
 ### Task 8: CI, packaging, security documentation, and release gates
 
 Files: `.github/workflows/`, `packaging/`, `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `LICENSE`, `docs/`.

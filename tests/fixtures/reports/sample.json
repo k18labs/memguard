@@ -1,0 +1,1 @@
+{"schema_version":1,"profile":"balanced","events":[{"event":"INVALID_FREE","severity":"critical","confidence":"confirmed","action":"terminate","timestamp_ns":123,"allocation_id":7,"value0":0,"value1":0}],"event_loss":{"dropped":2,"omitted":1},"diagnostics":{"stack_trace_available":false}}
