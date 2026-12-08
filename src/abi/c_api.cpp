@@ -266,8 +266,12 @@ mg_status_t mg_get_stats(mg_stats_t *s) { try { if (!s) return publish(MG_STATUS
 mg_status_t mg_validate_heap(void) { try { memguard::alloc::Error e{}; if (!memguard::alloc::validate_heap(&e)) return enforce_status(convert(e)); return publish(MG_STATUS_OK); } catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); } }
 mg_status_t mg_flush_reports(void) {
     try {
+        // Serialize the complete snapshot/drain/write transaction with shutdown
+        // so the runtime cannot disappear while this call is persisting events.
+        std::lock_guard<std::mutex> lock(lifecycle_mutex);
+        if (!config_active) return publish(MG_STATUS_NOT_INITIALIZED);
         memguard::policy::RuntimeConfig report_config;
-        { std::lock_guard<std::mutex> lock(lifecycle_mutex); if (!config_active) return publish(MG_STATUS_NOT_INITIALIZED); report_config = active_config; }
+        report_config = active_config;
         std::vector<memguard::trace::Event> events;
         events.reserve(memguard::trace::EventBuffer::kCapacity);
         DrainedEventGuard drained_guard{};
