@@ -1,5 +1,7 @@
 # Security policy
 
+This repository follows the [K18Labs organization security policy](https://github.com/k18labs/.github/blob/main/SECURITY.md). The project-specific notes below supplement that shared reporting and disclosure policy.
+
 ## Scope
 
 memguard is an in-process heap hardening aid for accidental memory errors and supported heap-corruption cases. It is not a process sandbox, a complete memory-safety system, or a boundary against code already executing inside the process.
