@@ -77,6 +77,7 @@ Files: `src/alloc/`, `src/guard/`, `src/quarantine/`, `src/policy/`, public core
 - [x] Add fixed-capacity 64 KiB slabs for unguarded requests through 2 KiB and alignment through 64 bytes; keep guarded, larger, and over-aligned requests on dedicated mappings. Classes and thresholds are provisional.
 - [x] Add fixed-capacity 1 MiB medium spans with bounded free-range splitting/coalescing; thresholds are provisional and still need representative workload measurements.
 - [x] Implement selective guarded allocations, checked redzones, secure clearing, and bounded quarantine; slab quarantine retains blocks logically without page-protecting shared pages.
+- [x] Cover failed oversized realloc preservation, double free detection while quarantined, and retryable busy shutdown when allocations remain live.
 - [ ] Complete lifecycle, invalid/double free while tracked, overflow, failed realloc preservation, concurrency, guards, redzones, and resource-exhaustion coverage.
 - [ ] Commit and push the verified allocator increments.
 

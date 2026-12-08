@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <thread>
 
 namespace {
@@ -217,6 +218,53 @@ void test_byte_limit_and_failed_realloc_preservation() {
     expect(memguard::alloc::shutdown(&error), "limited runtime shuts down after cleanup");
 }
 
+void test_failed_realloc_and_quarantined_double_free() {
+    using namespace memguard;
+    alloc::Error error{};
+    expect(alloc::initialize(policy::RuntimeConfig{}, &error),
+           "runtime initializes for oversized resize and double-free checks");
+    auto* original = static_cast<unsigned char*>(alloc::allocate(32, 16, false, &error));
+    expect(original != nullptr, "allocation for failed resize succeeds");
+    if (original != nullptr) {
+        std::memset(original, 0x6b, 32);
+        expect(alloc::reallocate(original, std::numeric_limits<std::size_t>::max(), &error) == nullptr,
+               "oversized realloc fails without allocating");
+        expect(error == alloc::Error::limit_exceeded,
+               "oversized realloc reports the configured allocation limit");
+        for (std::size_t index = 0; index < 32; ++index) {
+            expect(original[index] == 0x6b, "failed oversized realloc preserves original contents");
+        }
+        expect(alloc::deallocate(original, &error), "original allocation remains releasable");
+        expect(!alloc::deallocate(original, &error),
+               "a pointer retained in quarantine is recognized as a double free");
+        expect(error == alloc::Error::double_free,
+               "quarantined double free has the dedicated error code");
+    }
+    bool found_double_free = false;
+    trace::Event event{};
+    while (alloc::try_read_event(&event)) {
+        found_double_free = found_double_free || event.type == trace::EventType::DOUBLE_FREE;
+    }
+    expect(found_double_free, "quarantined double free emits a diagnostic event");
+    expect(alloc::shutdown(&error), "runtime shuts down after double-free diagnostic");
+}
+
+void test_shutdown_refuses_live_allocations_without_stopping_runtime() {
+    using namespace memguard;
+    alloc::Error error{};
+    expect(alloc::initialize(policy::RuntimeConfig{}, &error),
+           "runtime initializes for live-allocation shutdown check");
+    void* live = alloc::allocate(24, 16, false, &error);
+    expect(live != nullptr, "live allocation is created");
+    expect(!alloc::shutdown(&error), "shutdown refuses to discard a live allocation");
+    expect(error == alloc::Error::busy, "live-allocation shutdown reports busy");
+    alloc::Statistics stats{};
+    expect(alloc::get_statistics(&stats, &error) && stats.live_allocations == 1,
+           "runtime remains active with the live allocation tracked");
+    expect(alloc::deallocate(live, &error), "live allocation can be freed after busy shutdown");
+    expect(alloc::shutdown(&error), "shutdown succeeds after the live allocation is freed");
+}
+
 void test_concurrent_allocation_lifecycle() {
     using memguard::alloc::Error;
     using memguard::policy::RuntimeConfig;
@@ -265,6 +313,8 @@ int main() {
     test_allocator_routes_medium_requests_to_spans();
     test_quarantine_and_redzone_detection();
     test_byte_limit_and_failed_realloc_preservation();
+    test_failed_realloc_and_quarantined_double_free();
+    test_shutdown_refuses_live_allocations_without_stopping_runtime();
     test_concurrent_allocation_lifecycle();
     if (failures != 0) {
         std::cerr << failures << " allocator assertion(s) failed\n";
