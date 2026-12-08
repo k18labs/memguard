@@ -833,6 +833,9 @@ void* reallocate(void* const pointer,
     }
     const auto& old_slot = runtime.slots[record.owner_index];
     if (!check_redzones(old_slot)) {
+        emit(runtime, trace::EventType::MEMORY_FAULT,
+             trace::EventSeverity::critical, trace::EventConfidence::confirmed,
+             trace::EventAction::terminate, record.generation, record.requested_size);
         set_error(error, Error::redzone_corruption);
         return nullptr;
     }
@@ -864,7 +867,9 @@ bool validate_heap(Error* const error) noexcept {
     ValidationContext context{&runtime, true, Error::none};
     if (!meta::global_metadata_store().visit_records(validate_record, &context) ||
         !context.valid) {
-        emit(runtime, trace::EventType::METADATA_CORRUPTION,
+        const auto event_type = context.error == Error::redzone_corruption
+            ? trace::EventType::MEMORY_FAULT : trace::EventType::METADATA_CORRUPTION;
+        emit(runtime, event_type,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
              trace::EventAction::terminate);
         set_error(error, context.error == Error::none ? Error::metadata_corruption : context.error);

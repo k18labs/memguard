@@ -26,6 +26,10 @@ int main(int argc, char **argv) {
                 result = 23;
         } else if (strcmp(argv[index], "--expect-guarded") == 0) {
             if (mg_stats_guarded_allocations(stats) != 1) result = 24;
+        } else if (strcmp(argv[index], "--expect-fatal-redzone") == 0) {
+            ((unsigned char *)allocation)[128] = 0;
+            mg_free(allocation);
+            result = 29;
         } else if (strcmp(argv[index], "--expect-value") == 0 && index + 1 < argc) {
             if (strcmp(argv[++index], "argument with spaces") != 0) result = 28;
         } else if (strcmp(argv[index], "--exit") == 0 && index + 1 < argc) {

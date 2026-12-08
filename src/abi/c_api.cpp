@@ -56,8 +56,16 @@ mg_status_t convert(memguard::alloc::Error e) noexcept {
     return MG_STATUS_RESOURCE_FAILURE;
 }
 mg_status_t publish(mg_status_t s) noexcept { last_status = s; return s; }
+mg_status_t enforce_status(mg_status_t s) noexcept {
+    publish(s);
+    if (s == MG_STATUS_INVALID_POINTER || s == MG_STATUS_DOUBLE_FREE ||
+        s == MG_STATUS_REDZONE_CORRUPTION || s == MG_STATUS_METADATA_CORRUPTION) {
+        std::terminate();
+    }
+    return s;
+}
 void* allocation_result(void* p, memguard::alloc::Error e) noexcept {
-    last_status = convert(e); return p;
+    enforce_status(convert(e)); return p;
 }
 const char* profile_name(memguard::policy::Profile p) noexcept {
     using P = memguard::policy::Profile;
@@ -219,7 +227,7 @@ mg_status_t mg_initialize(const mg_config_t *c) {
     } catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); }
 }
 mg_status_t mg_shutdown(void) {
-    try { std::lock_guard<std::mutex> lock(lifecycle_mutex); memguard::alloc::Error e{}; if (!memguard::alloc::shutdown(&e)) return publish(convert(e)); config_active = false; active_config = {}; return publish(MG_STATUS_OK); }
+    try { std::lock_guard<std::mutex> lock(lifecycle_mutex); memguard::alloc::Error e{}; if (!memguard::alloc::shutdown(&e)) return enforce_status(convert(e)); config_active = false; active_config = {}; return publish(MG_STATUS_OK); }
     catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); }
 }
 void *mg_malloc(size_t n) { try { memguard::alloc::Error e{}; return allocation_result(memguard::alloc::allocate(n, alignof(std::max_align_t), false, &e), e); } catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); return nullptr; } }
@@ -232,11 +240,7 @@ void mg_free(void *p) {
     try {
         if (!p) { publish(MG_STATUS_OK); return; }
         memguard::alloc::Error e{};
-        if (!memguard::alloc::deallocate(p, &e)) {
-            auto s = convert(e); publish(s);
-            if (s == MG_STATUS_INVALID_POINTER || s == MG_STATUS_DOUBLE_FREE || s == MG_STATUS_REDZONE_CORRUPTION || s == MG_STATUS_METADATA_CORRUPTION) std::terminate();
-            return;
-        }
+        if (!memguard::alloc::deallocate(p, &e)) { enforce_status(convert(e)); return; }
         publish(MG_STATUS_OK);
     } catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); std::terminate(); }
 }
@@ -245,8 +249,8 @@ void *mg_aligned_alloc(size_t alignment, size_t n) {
     catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); return nullptr; }
 }
 mg_status_t mg_last_error(void) { return last_status; }
-mg_status_t mg_get_stats(mg_stats_t *s) { try { if (!s) return publish(MG_STATUS_INVALID_ARGUMENT); memguard::alloc::Error e{}; if (!memguard::alloc::get_statistics(&s->value, &e)) return publish(convert(e)); return publish(MG_STATUS_OK); } catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); } }
-mg_status_t mg_validate_heap(void) { try { memguard::alloc::Error e{}; if (!memguard::alloc::validate_heap(&e)) { auto s=convert(e); if (s==MG_STATUS_REDZONE_CORRUPTION || s==MG_STATUS_METADATA_CORRUPTION) std::terminate(); return publish(s); } return publish(MG_STATUS_OK); } catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); } }
+mg_status_t mg_get_stats(mg_stats_t *s) { try { if (!s) return publish(MG_STATUS_INVALID_ARGUMENT); memguard::alloc::Error e{}; if (!memguard::alloc::get_statistics(&s->value, &e)) return enforce_status(convert(e)); return publish(MG_STATUS_OK); } catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); } }
+mg_status_t mg_validate_heap(void) { try { memguard::alloc::Error e{}; if (!memguard::alloc::validate_heap(&e)) return enforce_status(convert(e)); return publish(MG_STATUS_OK); } catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); } }
 mg_status_t mg_flush_reports(void) {
     try {
         memguard::policy::RuntimeConfig report_config;
@@ -260,7 +264,7 @@ mg_status_t mg_flush_reports(void) {
             ++drained_guard.count;
         }
         memguard::alloc::Statistics stats{}; memguard::alloc::Error e{};
-        if (!memguard::alloc::get_statistics(&stats, &e)) return publish(convert(e));
+        if (!memguard::alloc::get_statistics(&stats, &e)) return enforce_status(convert(e));
         std::string report;
         const bool sarif = report_config.report_format == memguard::policy::ReportFormat::sarif;
         const bool built = sarif

@@ -174,6 +174,11 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
             add_test(NAME memguard.cli.run_unlinked
                 COMMAND memguard_cli run -- $<TARGET_FILE:memguard_cli> version)
             set_tests_properties(memguard.cli.run_unlinked PROPERTIES WILL_FAIL TRUE)
+            add_test(NAME memguard.cli.run_critical_corruption
+                COMMAND ${CMAKE_COMMAND}
+                    "-DMEMGUARD_CLI=$<TARGET_FILE:memguard_cli>"
+                    "-DMEMGUARD_FIXTURE=$<TARGET_FILE:memguard_run_fixture>"
+                    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/run_critical_corruption.cmake)
             add_test(NAME memguard.cli.run_exit_status
                 COMMAND ${CMAKE_COMMAND}
                     "-DMEMGUARD_CLI=$<TARGET_FILE:memguard_cli>"
