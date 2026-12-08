@@ -63,11 +63,11 @@ Verification recorded: `cmake --preset debug`, `cmake --build --preset debug --p
 Files: `src/platform/`, `src/meta/`, `include/memguard/core/`, `tests/unit/platform/`, `tests/unit/meta/`.
 
 - [x] Add native page-size, reserve, commit/protect, and release APIs for Windows and Linux.
-- [ ] Add bounded ownership records stored separately from user payloads, synchronized lifecycle transitions, and capability reporting.
-- [x] Test page alignment, invalid ranges, protection changes, resource-size overflow, and release behavior on Windows x64; Linux coverage runs in CI.
+- [x] Add bounded ownership records stored separately from user payloads, synchronized lifecycle transitions, and capability reporting.
+- [x] Test page alignment, invalid ranges, protection changes, resource-size overflow, capacity exhaustion, record reuse, and concurrent lifecycle transitions on Windows x64.
 - [ ] Build and run CTest on Windows and Linux native CI runners; commit and push.
 
-Verification recorded: `cmake --preset debug`, `cmake --build --preset debug --parallel`, and `ctest --preset debug` (2/2 passed) on Windows x64.
+Verification recorded: `cmake --preset debug`, `cmake --build --preset debug --parallel`, and `ctest --preset debug` (3/3 passed) on Windows x64.
 
 ### Task 3: Allocator lifecycle and protection profiles
 

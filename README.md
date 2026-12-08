@@ -2,7 +2,7 @@
 
 Cross-platform heap hardening, allocation management, and runtime diagnostics for native applications.
 
-> **Status:** early development. The design is a specification, not a claim that the listed protections or platforms are already implemented. The current code contains the C++20 build foundation and checked arithmetic only.
+> **Status:** early development. The design is a specification, not a claim that the listed protections or platforms are already implemented. The current code contains checked arithmetic, Windows/Linux virtual-memory primitives, and a bounded ownership metadata index; the production allocator and runtime policy are still under development.
 
 ## Design
 

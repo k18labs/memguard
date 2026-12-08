@@ -1,0 +1,60 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+
+namespace memguard::meta {
+
+inline constexpr std::size_t kMaximumRecords = 16'384;
+
+enum class LifecycleState : std::uint8_t {
+    empty,
+    allocated,
+    released,
+    quarantined,
+    reusable,
+};
+
+struct AllocationRecord {
+    void* user_pointer;
+    void* mapping_base;
+    std::size_t mapping_size;
+    std::size_t requested_size;
+    std::size_t alignment;
+    std::uint64_t generation;
+    LifecycleState lifecycle;
+};
+
+struct MetadataStatistics {
+    std::size_t active_allocation_count;
+    std::size_t active_requested_bytes;
+    std::size_t reusable_record_count;
+    std::size_t capacity;
+};
+
+// A fixed-size ownership index. It never allocates through the process allocator.
+class MetadataStore final {
+public:
+    MetadataStore() = default;
+    MetadataStore(const MetadataStore&) = delete;
+    MetadataStore& operator=(const MetadataStore&) = delete;
+
+    [[nodiscard]] bool insert(const AllocationRecord& record) noexcept;
+    [[nodiscard]] bool find(void* user_pointer, AllocationRecord* record) const noexcept;
+    [[nodiscard]] bool mark_released(void* user_pointer) noexcept;
+    [[nodiscard]] bool mark_quarantined(void* user_pointer) noexcept;
+    [[nodiscard]] bool mark_reusable(void* user_pointer) noexcept;
+    [[nodiscard]] bool statistics(MetadataStatistics* result) const noexcept;
+
+private:
+    [[nodiscard]] std::size_t find_slot(void* user_pointer) const noexcept;
+
+    mutable std::mutex mutex_;
+    std::array<AllocationRecord, kMaximumRecords> records_{};
+};
+
+[[nodiscard]] MetadataStore& global_metadata_store() noexcept;
+
+} // namespace memguard::meta

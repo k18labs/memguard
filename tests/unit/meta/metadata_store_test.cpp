@@ -1,0 +1,166 @@
+#include "memguard/meta/metadata_store.hpp"
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <iostream>
+#include <thread>
+#include <vector>
+
+namespace {
+
+int failures = 0;
+
+void expect(bool condition, const char* message) {
+    if (!condition) {
+        std::cerr << "FAIL: " << message << '\n';
+        ++failures;
+    }
+}
+
+memguard::meta::MetadataStore& transition_store() {
+    static memguard::meta::MetadataStore store;
+    return store;
+}
+
+memguard::meta::MetadataStore& capacity_store() {
+    static memguard::meta::MetadataStore store;
+    return store;
+}
+
+memguard::meta::MetadataStore& concurrency_store() {
+    static memguard::meta::MetadataStore store;
+    return store;
+}
+
+memguard::meta::AllocationRecord record_for(void* pointer) {
+    return memguard::meta::AllocationRecord{
+        pointer, pointer, 4096, 64, 64, 0,
+        memguard::meta::LifecycleState::allocated};
+}
+
+void test_lifecycle_transitions() {
+    using memguard::meta::AllocationRecord;
+    using memguard::meta::LifecycleState;
+    auto& store = transition_store();
+
+    auto* pointer = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x100000));
+    auto allocation = record_for(pointer);
+    expect(store.insert(allocation), "valid allocation metadata can be inserted");
+
+    AllocationRecord found{};
+    expect(store.find(pointer, &found), "inserted allocation can be found");
+    expect(found.requested_size == 64 && found.lifecycle == LifecycleState::allocated,
+           "allocation metadata is retained");
+    expect(!store.insert(allocation), "duplicate live pointer cannot be inserted");
+    expect(store.mark_released(pointer), "allocated record can be released");
+    expect(!store.mark_released(pointer), "released record cannot be released twice");
+    expect(store.mark_quarantined(pointer), "released record can be quarantined");
+    expect(store.mark_reusable(pointer), "quarantined record can be made reusable");
+
+    auto next_allocation = record_for(pointer);
+    expect(store.insert(next_allocation), "reusable address can be allocated again");
+    expect(store.find(pointer, &found) && found.generation == 2,
+           "reused address receives a new generation");
+    expect(!store.find(nullptr, &found), "null pointers are not tracked");
+    expect(!store.find(pointer, nullptr), "find rejects a null output pointer");
+}
+
+void test_invalid_records() {
+    auto& store = transition_store();
+    auto valid = record_for(reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x200000)));
+    auto invalid = valid;
+    invalid.user_pointer = nullptr;
+    expect(!store.insert(invalid), "null user pointers are rejected");
+    invalid = valid;
+    invalid.mapping_base = nullptr;
+    expect(!store.insert(invalid), "null mapping pointers are rejected");
+    invalid = valid;
+    invalid.mapping_size = 0;
+    expect(!store.insert(invalid), "zero-sized mappings are rejected");
+    invalid = valid;
+    invalid.alignment = 0;
+    expect(!store.insert(invalid), "zero alignment is rejected");
+    invalid = valid;
+    invalid.alignment = 3;
+    expect(!store.insert(invalid), "non-power-of-two alignment is rejected");
+}
+
+void test_capacity_and_reuse() {
+    using memguard::meta::AllocationRecord;
+    auto& store = capacity_store();
+    constexpr std::uintptr_t base = 0x10000000;
+    constexpr std::uintptr_t stride = 256;
+
+    for (std::size_t index = 0; index < memguard::meta::kMaximumRecords; ++index) {
+        const auto address = base + index * stride;
+        auto allocation = record_for(reinterpret_cast<void*>(address));
+        if (!store.insert(allocation)) {
+            expect(false, "metadata table accepts records up to its bound");
+            return;
+        }
+    }
+
+    auto* extra_pointer = reinterpret_cast<void*>(base +
+        memguard::meta::kMaximumRecords * stride);
+    auto extra = record_for(extra_pointer);
+    expect(!store.insert(extra), "metadata table rejects records beyond its bound");
+
+    auto* retired_pointer = reinterpret_cast<void*>(base);
+    expect(store.mark_released(retired_pointer), "capacity fixture can release a record");
+    expect(store.mark_reusable(retired_pointer), "capacity fixture can reuse a record");
+    expect(store.insert(extra), "retired metadata slot can be reused");
+
+    AllocationRecord found{};
+    expect(store.find(extra_pointer, &found), "reused metadata slot remains searchable");
+}
+
+void test_concurrent_lifecycle() {
+    constexpr std::size_t thread_count = 8;
+    constexpr std::size_t allocations_per_thread = 512;
+    constexpr std::uintptr_t base = 0x40000000;
+    constexpr std::uintptr_t stride = 256;
+    auto& store = concurrency_store();
+    std::vector<std::thread> workers;
+    std::atomic<int> worker_failures{0};
+
+    for (std::size_t thread_index = 0; thread_index < thread_count; ++thread_index) {
+        workers.emplace_back([&, thread_index] {
+            const std::uintptr_t thread_base =
+                base + thread_index * allocations_per_thread * stride;
+            for (std::size_t index = 0; index < allocations_per_thread; ++index) {
+                auto* pointer = reinterpret_cast<void*>(thread_base + index * stride);
+                auto allocation = record_for(pointer);
+                if (!store.insert(allocation) || !store.mark_released(pointer) ||
+                    !store.mark_reusable(pointer)) {
+                    worker_failures.fetch_add(1, std::memory_order_relaxed);
+                }
+            }
+        });
+    }
+    for (auto& worker : workers) {
+        worker.join();
+    }
+
+    expect(worker_failures.load(std::memory_order_relaxed) == 0,
+           "concurrent allocation lifecycle transitions are synchronized");
+    memguard::meta::MetadataStatistics stats{};
+    expect(store.statistics(&stats), "concurrent metadata statistics are available");
+    expect(stats.active_allocation_count == 0,
+           "concurrent released allocations are not left active");
+}
+
+} // namespace
+
+int main() {
+    test_lifecycle_transitions();
+    test_invalid_records();
+    test_capacity_and_reuse();
+    test_concurrent_lifecycle();
+    if (failures != 0) {
+        std::cerr << failures << " metadata assertion(s) failed\n";
+        return 1;
+    }
+    std::cout << "metadata store tests passed\n";
+    return 0;
+}
