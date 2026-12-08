@@ -35,6 +35,8 @@ constexpr std::size_t kMaximumBenchmarkIterations = 1'000'000;
 constexpr std::size_t kDefaultBenchmarkRepeats = 5;
 constexpr std::size_t kMaximumBenchmarkRepeats = 25;
 constexpr std::size_t kMaximumLatencySamples = 1024;
+constexpr std::array<std::size_t, 16> kBenchmarkSizes{
+    16, 32, 48, 64, 80, 96, 112, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 65536};
 
 const char* platform_name() noexcept;
 const char* architecture_name() noexcept;
@@ -518,7 +520,7 @@ bool measure_system_allocator(const std::size_t iterations, std::uint64_t* const
         1, (iterations + kMaximumLatencySamples - 1) / kMaximumLatencySamples);
     const auto start = std::chrono::steady_clock::now();
     for (std::size_t index = 0; index < iterations; ++index) {
-        const std::size_t size = 16 + (index % 8) * 16;
+        const std::size_t size = kBenchmarkSizes[index % kBenchmarkSizes.size()];
         const bool sample = index % stride == 0;
         const auto operation_start = sample ? std::chrono::steady_clock::now()
                                             : std::chrono::steady_clock::time_point{};
@@ -559,7 +561,7 @@ bool measure_memguard_allocator(const std::size_t iterations,
         1, (iterations + kMaximumLatencySamples - 1) / kMaximumLatencySamples);
     const auto start = std::chrono::steady_clock::now();
     for (std::size_t index = 0; index < iterations; ++index) {
-        const std::size_t size = 16 + (index % 8) * 16;
+        const std::size_t size = kBenchmarkSizes[index % kBenchmarkSizes.size()];
         const bool sample = index % stride == 0;
         const auto operation_start = sample ? std::chrono::steady_clock::now()
                                             : std::chrono::steady_clock::time_point{};
@@ -647,7 +649,7 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats) {
               << "\"compiler\":\"" << compiler_name() << "\","
               << "\"build_type\":\"" << build_type() << "\","
               << "\"workload\":{\"iterations\":" << iterations << ",\"repeats\":" << repeats
-              << ",\"sizes_bytes\":[16,32,48,64,80,96,112,128],"
+              << ",\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536],"
               << "\"operation\":\"allocate-write-free\"},\"results\":[";
     print_result("system_malloc", system_elapsed, system_latencies);
     std::cout << ',';
