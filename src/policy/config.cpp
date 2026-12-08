@@ -754,4 +754,18 @@ bool parse_config(const std::string_view toml,
     }
 }
 
+bool validate_config(const RuntimeConfig& config, ConfigError* const error) noexcept {
+    clear_error(error);
+    try {
+        if (compatible(config)) {
+            return true;
+        }
+        set_error(error, 0, "configuration has incompatible values or exceeds a limit");
+        return false;
+    } catch (...) {
+        set_error(error, 0, "configuration validation failed");
+        return false;
+    }
+}
+
 } // namespace memguard::policy

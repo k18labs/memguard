@@ -1,0 +1,169 @@
+#include "memguard/memguard.h"
+
+#include "memguard/alloc/allocator.hpp"
+#include "memguard/policy/config.hpp"
+#include "memguard/report/json_report.hpp"
+
+#include <array>
+#include <cstdlib>
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <mutex>
+#include <new>
+#include <string>
+#include <string_view>
+#include <vector>
+
+struct mg_config { memguard::policy::RuntimeConfig value; };
+struct mg_stats { memguard::alloc::Statistics value{}; };
+
+namespace {
+thread_local mg_status_t last_status = MG_STATUS_OK;
+memguard::policy::RuntimeConfig active_config{};
+bool config_active = false;
+std::mutex lifecycle_mutex;
+
+mg_status_t convert(memguard::alloc::Error e) noexcept {
+    using E = memguard::alloc::Error;
+    switch (e) {
+    case E::none: return MG_STATUS_OK;
+    case E::invalid_argument: return MG_STATUS_INVALID_ARGUMENT;
+    case E::not_initialized: return MG_STATUS_NOT_INITIALIZED;
+    case E::already_initialized: return MG_STATUS_ALREADY_INITIALIZED;
+    case E::out_of_memory: return MG_STATUS_OUT_OF_MEMORY;
+    case E::limit_exceeded: return MG_STATUS_LIMIT_EXCEEDED;
+    case E::invalid_pointer: return MG_STATUS_INVALID_POINTER;
+    case E::double_free: return MG_STATUS_DOUBLE_FREE;
+    case E::redzone_corruption: return MG_STATUS_REDZONE_CORRUPTION;
+    case E::metadata_corruption: return MG_STATUS_METADATA_CORRUPTION;
+    case E::resource_failure: return MG_STATUS_RESOURCE_FAILURE;
+    case E::busy: return MG_STATUS_BUSY;
+    }
+    return MG_STATUS_RESOURCE_FAILURE;
+}
+mg_status_t publish(mg_status_t s) noexcept { last_status = s; return s; }
+void* allocation_result(void* p, memguard::alloc::Error e) noexcept {
+    last_status = convert(e); return p;
+}
+const char* profile_name(memguard::policy::Profile p) noexcept {
+    using P = memguard::policy::Profile;
+    switch (p) {
+    case P::performance: return "performance";
+    case P::balanced: return "balanced";
+    case P::hardened: return "hardened";
+    case P::diagnostic: return "diagnostic";
+    }
+    return "balanced";
+}
+bool map_profile(mg_profile_t p, memguard::policy::Profile* out) noexcept {
+    if (!out) return false;
+    switch (p) {
+    case MG_PROFILE_PERFORMANCE: *out = memguard::policy::Profile::performance; return true;
+    case MG_PROFILE_BALANCED: *out = memguard::policy::Profile::balanced; return true;
+    case MG_PROFILE_HARDENED: *out = memguard::policy::Profile::hardened; return true;
+    case MG_PROFILE_DIAGNOSTIC: *out = memguard::policy::Profile::diagnostic; return true;
+    }
+    return false;
+}
+}
+
+extern "C" {
+mg_config_t *mg_config_create(void) { try { auto* p = new (std::nothrow) mg_config; publish(p ? MG_STATUS_OK : MG_STATUS_OUT_OF_MEMORY); return p; } catch (...) { publish(MG_STATUS_OUT_OF_MEMORY); return nullptr; } }
+void mg_config_destroy(mg_config_t *p) { try { delete p; publish(MG_STATUS_OK); } catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); } }
+mg_status_t mg_config_set_profile(mg_config_t *c, mg_profile_t p) {
+    try {
+        if (!c) return publish(MG_STATUS_INVALID_ARGUMENT);
+        memguard::policy::Profile profile;
+        if (!map_profile(p, &profile)) return publish(MG_STATUS_INVALID_ARGUMENT);
+        const char* name = profile_name(profile);
+        std::string toml = std::string("schema_version = 1\n[runtime]\nprofile = \"") + name + "\"\n";
+        memguard::policy::RuntimeConfig next;
+        memguard::policy::ConfigError error{};
+        if (!memguard::policy::parse_config(toml, &next, &error)) return publish(MG_STATUS_PARSE_ERROR);
+        c->value = std::move(next);
+        return publish(MG_STATUS_OK);
+    } catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); }
+}
+mg_status_t mg_config_load_toml(mg_config_t *c, const char *toml) {
+    try {
+        if (!c || !toml) return publish(MG_STATUS_INVALID_ARGUMENT);
+        memguard::policy::RuntimeConfig next;
+        memguard::policy::ConfigError error{};
+        if (!memguard::policy::parse_config(toml, &next, &error)) return publish(MG_STATUS_PARSE_ERROR);
+        c->value = std::move(next);
+        return publish(MG_STATUS_OK);
+    } catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); }
+}
+mg_stats_t *mg_stats_create(void) { try { auto* p = new (std::nothrow) mg_stats; publish(p ? MG_STATUS_OK : MG_STATUS_OUT_OF_MEMORY); return p; } catch (...) { publish(MG_STATUS_OUT_OF_MEMORY); return nullptr; } }
+void mg_stats_destroy(mg_stats_t *p) { try { delete p; publish(MG_STATUS_OK); } catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); } }
+#define MG_STAT_ACCESSOR(name, field) uint64_t name(const mg_stats_t* s) { try { if (!s) { publish(MG_STATUS_INVALID_ARGUMENT); return 0; } publish(MG_STATUS_OK); return static_cast<uint64_t>(s->value.field); } catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); return 0; } }
+MG_STAT_ACCESSOR(mg_stats_live_allocations, live_allocations)
+MG_STAT_ACCESSOR(mg_stats_live_bytes, live_bytes)
+MG_STAT_ACCESSOR(mg_stats_peak_live_bytes, peak_live_bytes)
+MG_STAT_ACCESSOR(mg_stats_failed_allocations, failed_allocations)
+MG_STAT_ACCESSOR(mg_stats_quarantined_bytes, quarantined_bytes)
+MG_STAT_ACCESSOR(mg_stats_guarded_allocations, guarded_allocations)
+MG_STAT_ACCESSOR(mg_stats_dropped_events, dropped_events)
+#undef MG_STAT_ACCESSOR
+mg_status_t mg_initialize(const mg_config_t *c) {
+    try {
+        std::lock_guard<std::mutex> lock(lifecycle_mutex);
+        memguard::policy::RuntimeConfig cfg = c ? c->value : memguard::policy::RuntimeConfig{};
+        memguard::alloc::Error e{};
+        if (!memguard::alloc::initialize(cfg, &e)) return publish(convert(e));
+        active_config = std::move(cfg); config_active = true; return publish(MG_STATUS_OK);
+    } catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); }
+}
+mg_status_t mg_shutdown(void) {
+    try { std::lock_guard<std::mutex> lock(lifecycle_mutex); memguard::alloc::Error e{}; if (!memguard::alloc::shutdown(&e)) return publish(convert(e)); config_active = false; active_config = {}; return publish(MG_STATUS_OK); }
+    catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); }
+}
+void *mg_malloc(size_t n) { try { memguard::alloc::Error e{}; return allocation_result(memguard::alloc::allocate(n, alignof(std::max_align_t), false, &e), e); } catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); return nullptr; } }
+void *mg_calloc(size_t n, size_t s) {
+    try { if (s && n > std::numeric_limits<size_t>::max() / s) { publish(MG_STATUS_INVALID_ARGUMENT); return nullptr; } memguard::alloc::Error e{}; return allocation_result(memguard::alloc::allocate(n*s, alignof(std::max_align_t), true, &e), e); }
+    catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); return nullptr; }
+}
+void *mg_realloc(void *p, size_t n) { try { memguard::alloc::Error e{}; return allocation_result(memguard::alloc::reallocate(p, n, &e), e); } catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); return nullptr; } }
+void mg_free(void *p) {
+    try {
+        if (!p) { publish(MG_STATUS_OK); return; }
+        memguard::alloc::Error e{};
+        if (!memguard::alloc::deallocate(p, &e)) {
+            auto s = convert(e); publish(s);
+            if (s == MG_STATUS_INVALID_POINTER || s == MG_STATUS_DOUBLE_FREE || s == MG_STATUS_REDZONE_CORRUPTION || s == MG_STATUS_METADATA_CORRUPTION) std::terminate();
+            return;
+        }
+        publish(MG_STATUS_OK);
+    } catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); std::terminate(); }
+}
+void *mg_aligned_alloc(size_t alignment, size_t n) {
+    try { if (alignment < sizeof(void*) || (alignment & (alignment-1)) != 0 || n % alignment != 0) { publish(MG_STATUS_INVALID_ARGUMENT); return nullptr; } memguard::alloc::Error e{}; return allocation_result(memguard::alloc::allocate(n, alignment, false, &e), e); }
+    catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); return nullptr; }
+}
+mg_status_t mg_last_error(void) { return last_status; }
+mg_status_t mg_get_stats(mg_stats_t *s) { try { if (!s) return publish(MG_STATUS_INVALID_ARGUMENT); memguard::alloc::Error e{}; if (!memguard::alloc::get_statistics(&s->value, &e)) return publish(convert(e)); return publish(MG_STATUS_OK); } catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); } }
+mg_status_t mg_validate_heap(void) { try { memguard::alloc::Error e{}; if (!memguard::alloc::validate_heap(&e)) { auto s=convert(e); if (s==MG_STATUS_REDZONE_CORRUPTION || s==MG_STATUS_METADATA_CORRUPTION) std::terminate(); return publish(s); } return publish(MG_STATUS_OK); } catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); } }
+mg_status_t mg_flush_reports(void) {
+    try {
+        memguard::policy::RuntimeConfig report_config;
+        { std::lock_guard<std::mutex> lock(lifecycle_mutex); if (!config_active) return publish(MG_STATUS_NOT_INITIALIZED); report_config = active_config; }
+        std::vector<memguard::trace::Event> events;
+        events.reserve(memguard::trace::EventBuffer::kCapacity);
+        memguard::trace::Event ev{};
+        while (events.size() < memguard::trace::EventBuffer::kCapacity && memguard::alloc::try_read_event(&ev)) events.push_back(ev);
+        memguard::alloc::Statistics stats{}; memguard::alloc::Error e{};
+        if (!memguard::alloc::get_statistics(&stats, &e)) return publish(convert(e));
+        std::string json;
+        if (!memguard::report::build_json_report(events, profile_name(report_config.profile), stats.dropped_events, static_cast<size_t>(report_config.max_report_bytes), &json)) return publish(MG_STATUS_RESOURCE_FAILURE);
+        const auto path = std::filesystem::path(report_config.report_output) / "memguard-report.json";
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        if (!out || json.size() > report_config.max_report_bytes) return publish(MG_STATUS_IO_ERROR);
+        out.write(json.data(), static_cast<std::streamsize>(json.size()));
+        if (!out) return publish(MG_STATUS_IO_ERROR);
+        return publish(MG_STATUS_OK);
+    } catch (...) { return publish(MG_STATUS_IO_ERROR); }
+}
+}

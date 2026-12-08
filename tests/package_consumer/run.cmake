@@ -44,8 +44,22 @@ if(NOT build_result EQUAL 0)
     message(FATAL_ERROR "package consumer build failed with exit code ${build_result}")
 endif()
 
+set(consumer_executable_dir "${MEMGUARD_CONSUMER_BUILD}")
+if(MEMGUARD_MULTI_CONFIG)
+    set(consumer_executable_dir "${MEMGUARD_CONSUMER_BUILD}/${MEMGUARD_BUILD_CONFIG}")
+endif()
+
 execute_process(
-    COMMAND "${MEMGUARD_CONSUMER_BUILD}/memguard_package_consumer${EXECUTABLE_SUFFIX}"
+    COMMAND "${consumer_executable_dir}/memguard_package_consumer${EXECUTABLE_SUFFIX}"
+    RESULT_VARIABLE run_result
+)
+if(NOT run_result EQUAL 0)
+    message(FATAL_ERROR "package consumer run failed with exit code ${run_result}")
+endif()
+
+execute_process(
+    COMMAND "${consumer_executable_dir}/memguard_shared_package_consumer${EXECUTABLE_SUFFIX}"
+    WORKING_DIRECTORY "${MEMGUARD_INSTALL_DIR}/bin"
     RESULT_VARIABLE run_result
 )
 if(NOT run_result EQUAL 0)

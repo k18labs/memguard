@@ -2,7 +2,7 @@
 
 Cross-platform heap hardening, allocation management, and runtime diagnostics for native applications.
 
-> **Status:** early development. The design is a specification, not a claim that the listed protections or platforms are already implemented. The current code contains checked arithmetic, Windows/Linux virtual-memory primitives, a bounded ownership metadata index, a bounded diagnostic event queue, and a strict schema-v1 configuration parser; the production allocator and runtime policy are still under development.
+> **Status:** early development. The current code includes checked arithmetic, Windows/Linux virtual-memory primitives, bounded ownership metadata and diagnostic event storage, strict schema-v1 configuration validation, an initial guarded allocation runtime, a C ABI, and bounded schema-v1 JSON reports. The allocator currently uses one virtual-memory mapping per allocation; the planned small-object slabs and medium-object spans, C++/Rust adapters, complete CLI/report workflow, and release validation remain in progress. Protection coverage depends on the selected policy and platform capabilities.
 
 ## Design
 
@@ -22,7 +22,7 @@ The static library target is `memguard::core`; the shared library is also built 
 
 ## Current CLI
 
-The early CLI supports `memguard version`, `memguard capabilities`, `memguard doctor`, and `memguard config validate FILE`. `doctor` checks the current Windows/Linux virtual-memory adapter; it does not claim to validate allocator protections.
+The CLI supports `memguard version`, `memguard capabilities`, `memguard doctor`, and `memguard config validate FILE`. `doctor` checks the current Windows/Linux virtual-memory adapter; it does not claim to validate allocator protections. The C API is declared in `memguard/memguard.h`; the C++ allocator API and JSON report builder are available in the `memguard::alloc` and `memguard::report` namespaces while their design requirements are being completed.
 
 ## Platform scope
 

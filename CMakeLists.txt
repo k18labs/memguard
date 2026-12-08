@@ -12,9 +12,12 @@ option(MEMGUARD_BUILD_SHARED "Build a shared memguard core library" ON)
 
 add_library(memguard_core STATIC
     src/core/checked_math.cpp
+    src/alloc/allocator.cpp
+    src/abi/c_api.cpp
     src/meta/metadata_store.cpp
     src/policy/config.cpp
     src/platform/virtual_memory.cpp
+    src/report/json_report.cpp
 )
 add_library(memguard::core ALIAS memguard_core)
 target_compile_features(memguard_core PUBLIC cxx_std_20)
@@ -33,9 +36,12 @@ set_target_properties(memguard_core PROPERTIES
 if(MEMGUARD_BUILD_SHARED)
     add_library(memguard_shared SHARED
         src/core/checked_math.cpp
+        src/alloc/allocator.cpp
+        src/abi/c_api.cpp
         src/meta/metadata_store.cpp
         src/policy/config.cpp
         src/platform/virtual_memory.cpp
+        src/report/json_report.cpp
     )
     add_library(memguard::shared ALIAS memguard_shared)
     target_compile_features(memguard_shared PUBLIC cxx_std_20)
@@ -52,6 +58,10 @@ if(MEMGUARD_BUILD_SHARED)
         VERSION ${PROJECT_VERSION}
         SOVERSION 0
         WINDOWS_EXPORT_ALL_SYMBOLS ON
+    )
+    target_compile_definitions(memguard_shared
+        PRIVATE MEMGUARD_USE_SHARED MEMGUARD_BUILDING_SHARED
+        INTERFACE MEMGUARD_USE_SHARED
     )
     if(WIN32)
         set_target_properties(memguard_shared PROPERTIES PREFIX "")
@@ -97,6 +107,18 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_executable(memguard_config_test tests/unit/config/config_test.cpp)
     target_link_libraries(memguard_config_test PRIVATE memguard::core)
     add_test(NAME memguard.config COMMAND memguard_config_test)
+
+    add_executable(memguard_allocator_test tests/correctness/allocator_test.cpp)
+    target_link_libraries(memguard_allocator_test PRIVATE memguard::core)
+    add_test(NAME memguard.allocator COMMAND memguard_allocator_test)
+
+    add_executable(memguard_json_report_test tests/diagnostics/json_report_test.cpp)
+    target_link_libraries(memguard_json_report_test PRIVATE memguard::core)
+    add_test(NAME memguard.json_report COMMAND memguard_json_report_test)
+
+    add_executable(memguard_c_abi_test tests/abi/c_api_test.c)
+    target_link_libraries(memguard_c_abi_test PRIVATE memguard::core)
+    add_test(NAME memguard.c_abi COMMAND memguard_c_abi_test)
 
     add_test(NAME memguard.cli.version COMMAND memguard_cli version)
     add_test(NAME memguard.cli.help COMMAND memguard_cli help)

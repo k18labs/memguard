@@ -35,7 +35,7 @@ memguard::meta::MetadataStore& concurrency_store() {
 
 memguard::meta::AllocationRecord record_for(void* pointer) {
     return memguard::meta::AllocationRecord{
-        pointer, pointer, 4096, 64, 64, 0,
+        pointer, pointer, 4096, 64, 64, 0, 0,
         memguard::meta::LifecycleState::allocated};
 }
 

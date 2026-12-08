@@ -1,0 +1,156 @@
+#include "memguard/alloc/allocator.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+
+namespace {
+
+int failures = 0;
+
+void expect(bool condition, const char* message) {
+    if (!condition) {
+        std::cerr << "FAIL: " << message << '\n';
+        ++failures;
+    }
+}
+
+void test_allocate_resize_free_and_statistics() {
+    using memguard::alloc::Error;
+    using memguard::alloc::Statistics;
+    using memguard::policy::RuntimeConfig;
+
+    Error error = Error::none;
+    const RuntimeConfig config{};
+    expect(memguard::alloc::initialize(config, &error), "balanced runtime initializes");
+    expect(error == Error::none, "successful initialization clears the error");
+
+    auto* bytes = static_cast<unsigned char*>(
+        memguard::alloc::allocate(16, 16, false, &error));
+    expect(bytes != nullptr, "small allocation succeeds");
+    if (bytes == nullptr) {
+        return;
+    }
+    expect(reinterpret_cast<std::uintptr_t>(bytes) % 16 == 0,
+           "requested alignment is satisfied");
+    for (std::size_t index = 0; index < 16; ++index) {
+        bytes[index] = static_cast<unsigned char>(index + 1);
+    }
+
+    Statistics stats{};
+    expect(memguard::alloc::get_statistics(&stats, &error), "allocation statistics are available");
+    expect(stats.live_allocations == 1 && stats.live_bytes == 16,
+           "statistics account for the live request");
+    expect(memguard::alloc::validate_heap(&error), "heap validates before resize");
+
+    auto* resized = static_cast<unsigned char*>(
+        memguard::alloc::reallocate(bytes, 64, &error));
+    expect(resized != nullptr, "realloc grows the allocation");
+    if (resized != nullptr) {
+        for (std::size_t index = 0; index < 16; ++index) {
+            expect(resized[index] == index + 1, "realloc preserves old contents");
+        }
+        expect(memguard::alloc::deallocate(resized, &error), "resized block can be freed");
+    }
+
+    expect(memguard::alloc::get_statistics(&stats, &error), "post-free statistics are available");
+    expect(stats.live_allocations == 0 && stats.live_bytes == 0,
+           "freed block is no longer live");
+    expect(stats.quarantined_bytes != 0, "balanced profile quarantines released storage");
+    expect(memguard::alloc::shutdown(&error), "shutdown flushes quarantine after all frees");
+    expect(error == Error::none, "successful shutdown clears the error");
+}
+
+void test_errors_and_event_reporting() {
+    using memguard::alloc::Error;
+    using memguard::policy::RuntimeConfig;
+    using memguard::trace::EventType;
+
+    Error error = Error::none;
+    expect(!memguard::alloc::deallocate(reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x12345)),
+                                        &error),
+           "invalid free is reported");
+    expect(error == Error::not_initialized, "free before initialization is rejected");
+
+    expect(memguard::alloc::initialize(RuntimeConfig{}, &error), "runtime initializes again");
+    expect(memguard::alloc::allocate(0, 16, false, &error) == nullptr,
+           "zero-sized allocation is rejected");
+    expect(error == Error::invalid_argument, "zero size reports invalid argument");
+    expect(memguard::alloc::allocate(16, 3, false, &error) == nullptr,
+           "non-power-of-two alignment is rejected");
+
+    expect(!memguard::alloc::deallocate(reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x12345)),
+                                        &error),
+           "invalid pointer is rejected while initialized");
+    expect(error == Error::invalid_pointer, "invalid pointer has a distinct error");
+    memguard::trace::Event event{};
+    bool found_invalid_free = false;
+    while (memguard::alloc::try_read_event(&event)) {
+        found_invalid_free = found_invalid_free || event.type == EventType::INVALID_FREE;
+    }
+    expect(found_invalid_free, "invalid free emits the design event vocabulary");
+    expect(memguard::alloc::shutdown(&error), "empty runtime shuts down");
+}
+
+void test_quarantine_and_redzone_detection() {
+    using memguard::alloc::Error;
+    using memguard::policy::RuntimeConfig;
+
+    RuntimeConfig config{};
+    Error error = Error::none;
+    expect(memguard::alloc::initialize(config, &error), "runtime initializes without quarantine");
+    auto* bytes = static_cast<unsigned char*>(
+        memguard::alloc::allocate(8, alignof(std::max_align_t), false, &error));
+    expect(bytes != nullptr, "redzone fixture allocates");
+    if (bytes != nullptr) {
+        bytes[8] = 0;
+        expect(!memguard::alloc::deallocate(bytes, &error),
+               "redzone overwrite is detected at free");
+        expect(error == Error::redzone_corruption, "redzone corruption is classified");
+        bytes[8] = 0xFA;
+        expect(memguard::alloc::deallocate(bytes, &error),
+               "restoring the checked redzone permits cleanup");
+    }
+    expect(memguard::alloc::shutdown(&error), "runtime shuts down after redzone cleanup");
+}
+
+void test_byte_limit_and_failed_realloc_preservation() {
+    using memguard::alloc::Error;
+    using memguard::policy::RuntimeConfig;
+
+    RuntimeConfig config{};
+    config.max_tracked_bytes = 8;
+    Error error = Error::none;
+    expect(memguard::alloc::initialize(config, &error), "limited runtime initializes");
+    auto* original = static_cast<unsigned char*>(
+        memguard::alloc::allocate(8, 16, false, &error));
+    expect(original != nullptr, "allocation exactly at the byte limit succeeds");
+    if (original != nullptr) {
+        std::memset(original, 0x5a, 8);
+        expect(memguard::alloc::reallocate(original, 9, &error) == nullptr,
+               "realloc beyond the tracked-byte limit fails");
+        expect(error == Error::limit_exceeded, "budget failure is classified");
+        for (std::size_t index = 0; index < 8; ++index) {
+            expect(original[index] == 0x5a, "failed realloc preserves the original block");
+        }
+        expect(memguard::alloc::deallocate(original, &error), "original block remains freeable");
+    }
+    expect(memguard::alloc::shutdown(&error), "limited runtime shuts down after cleanup");
+}
+
+} // namespace
+
+int main() {
+    test_allocate_resize_free_and_statistics();
+    test_errors_and_event_reporting();
+    test_quarantine_and_redzone_detection();
+    test_byte_limit_and_failed_realloc_preservation();
+    if (failures != 0) {
+        std::cerr << failures << " allocator assertion(s) failed\n";
+        return 1;
+    }
+    std::cout << "allocator tests passed\n";
+    return 0;
+}

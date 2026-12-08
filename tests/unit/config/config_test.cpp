@@ -208,6 +208,19 @@ void test_output_is_unchanged_on_failure() {
            "null output is rejected");
 }
 
+void test_direct_config_validation() {
+    using namespace memguard::policy;
+    RuntimeConfig config{};
+    ConfigError error{};
+    expect(validate_config(config, &error), "balanced direct config is valid");
+    config.profile = Profile::performance;
+    expect(!validate_config(config, &error),
+           "direct config rejects values incompatible with its profile");
+    expect(error.message[0] != '\0', "direct config failure reports a reason");
+    expect(validate_config(RuntimeConfig{}, nullptr),
+           "direct config validation accepts a null optional error output");
+}
+
 } // namespace
 
 int main() {
@@ -218,6 +231,7 @@ int main() {
     test_schema_errors();
     test_bounds_and_incompatible_values();
     test_output_is_unchanged_on_failure();
+    test_direct_config_validation();
     if (failures != 0) {
         std::cerr << failures << " configuration assertion(s) failed\n";
         return 1;

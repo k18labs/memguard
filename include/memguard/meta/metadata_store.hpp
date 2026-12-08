@@ -23,6 +23,7 @@ struct AllocationRecord {
     std::size_t mapping_size;
     std::size_t requested_size;
     std::size_t alignment;
+    std::size_t owner_index;
     std::uint64_t generation;
     LifecycleState lifecycle;
 };

@@ -7,6 +7,5 @@ add_executable(memguard_package_consumer main.cpp)
 target_link_libraries(memguard_package_consumer PRIVATE memguard::core)
 target_compile_features(memguard_package_consumer PRIVATE cxx_std_20)
 
-add_executable(memguard_shared_package_consumer main.cpp)
+add_executable(memguard_shared_package_consumer shared_main.c)
 target_link_libraries(memguard_shared_package_consumer PRIVATE memguard::shared)
-target_compile_features(memguard_shared_package_consumer PRIVATE cxx_std_20)

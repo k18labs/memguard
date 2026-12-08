@@ -66,4 +66,7 @@ struct ConfigError {
                                 RuntimeConfig* result,
                                 ConfigError* error) noexcept;
 
+[[nodiscard]] bool validate_config(const RuntimeConfig& config,
+                                   ConfigError* error) noexcept;
+
 } // namespace memguard::policy
