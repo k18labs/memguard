@@ -30,6 +30,10 @@ int main(int argc, char **argv) {
             ((unsigned char *)allocation)[128] = 0;
             mg_free(allocation);
             result = 29;
+        } else if (strcmp(argv[index], "--expect-fatal-realloc") == 0) {
+            ((unsigned char *)allocation)[128] = 0;
+            (void)mg_realloc(allocation, 256);
+            result = 30;
         } else if (strcmp(argv[index], "--expect-value") == 0 && index + 1 < argc) {
             if (strcmp(argv[++index], "argument with spaces") != 0) result = 28;
         } else if (strcmp(argv[index], "--exit") == 0 && index + 1 < argc) {

@@ -17,7 +17,7 @@ Configuration calls build a complete snapshot rather than layering fields. A new
 - `mg_malloc(0)` and zero-sized `mg_calloc` requests fail with `MG_STATUS_INVALID_ARGUMENT`.
 - `mg_calloc` checks multiplication overflow and zero-initializes successful allocations.
 - `mg_realloc(NULL, n)` acts as allocation. `mg_realloc(p, 0)` releases `p` and returns null. A failed nonzero resize preserves the original allocation and contents.
-- `mg_realloc` on a pointer whose released lifecycle record is still retained returns null and sets `mg_last_error()` to `MG_STATUS_DOUBLE_FREE`. Detection ends if that address has been reused for a later allocation.
+- `mg_realloc` on a pointer whose released lifecycle record is still retained terminates the process as a confirmed double free. Detection ends if that address has been reused for a later allocation.
 - `mg_aligned_alloc` requires a power-of-two alignment at least `sizeof(void*)`, and `size` must be a multiple of the requested alignment.
 - Release every allocation with `mg_free` from the same active memguard runtime.
 - Invalid free, double free, redzone corruption, and metadata corruption terminate the process after recording the C API status where possible.
