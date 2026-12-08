@@ -484,6 +484,8 @@ bool compatible(const RuntimeConfig& config) noexcept {
         config.report_format == ReportFormat::sarif;
     if (config.schema_version != 1 || !valid_profile || !valid_guard_mode ||
         !valid_stack_mode || !valid_report_format || !config.metadata_validation ||
+        config.include_memory_contents || config.include_environment ||
+        config.include_absolute_paths ||
         config.max_tracked_bytes == 0 ||
         config.max_tracked_bytes > kMaximumTrackedBytes ||
         config.quarantine_max_bytes > kMaximumQuarantineBytes ||

@@ -93,6 +93,7 @@ Files: `configs/`, `schemas/`, `src/policy/`, `src/runtime/`, `tests/unit/config
 - [ ] Enforce mandatory protection initialization failures and report optional protection degradation.
 - [x] Test the documented config, defaults for every profile, malformed/unsupported schema, duplicate/unknown keys, invalid types, limits, compatibility rules, comments, strings, privacy defaults, and direct typed-config enum/schema validation.
 - [x] Run a deterministic parser fuzz-smoke across a valid seed's single-byte mutations and truncations plus 2,048 bounded random byte inputs; accepted values are revalidated.
+- [x] Reject schema-v1 requests to include memory contents, environment values, or absolute paths until report sources support them.
 - [ ] Test initialization failures and protection degradation after the runtime coordinator exists.
 - [ ] Commit and push.
 

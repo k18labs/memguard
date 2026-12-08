@@ -194,6 +194,12 @@ void test_bounds_and_incompatible_values() {
             "performance profile cannot enable redzones");
     rejects("schema_version = 1\n[diagnostics]\nenabled=false\n",
             "disabled diagnostics cannot retain enabled tracking or traces");
+    rejects("schema_version = 1\n[privacy]\ninclude_memory_contents=true\n",
+            "unsupported memory-content reporting is rejected");
+    rejects("schema_version = 1\n[privacy]\ninclude_environment=true\n",
+            "unsupported environment reporting is rejected");
+    rejects("schema_version = 1\n[privacy]\ninclude_absolute_paths=true\n",
+            "unsupported absolute-path reporting is rejected");
 }
 
 void test_output_is_unchanged_on_failure() {
@@ -234,6 +240,15 @@ void test_direct_config_validation() {
     config = RuntimeConfig{};
     config.report_format = static_cast<ReportFormat>(255);
     expect(!validate_config(config, &error), "direct config rejects invalid report formats");
+    config = RuntimeConfig{};
+    config.include_memory_contents = true;
+    expect(!validate_config(config, &error), "direct config rejects memory-content reporting");
+    config = RuntimeConfig{};
+    config.include_environment = true;
+    expect(!validate_config(config, &error), "direct config rejects environment reporting");
+    config = RuntimeConfig{};
+    config.include_absolute_paths = true;
+    expect(!validate_config(config, &error), "direct config rejects absolute-path reporting");
 }
 
 } // namespace

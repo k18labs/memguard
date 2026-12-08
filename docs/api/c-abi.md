@@ -28,6 +28,8 @@ Configuration calls build a complete snapshot rather than layering fields. A new
 
 `mg_flush_reports` writes `memguard-report.json` or `memguard-report.sarif` under the configured output directory. Report writes are bounded by `max_report_bytes`. Events drained by a failed report write are counted as lost and included in the next successful report's loss fields.
 
+Schema v1 currently rejects privacy options that request memory contents, environment values, or absolute paths. Reports always omit those data until a reviewed source and serialization path are implemented.
+
 The runtime is currently process global and only one configuration can be active at a time. See the README and DESIGN.md for the protection coverage that is still in development.
 
 With `allocation_tracking = false`, routine `ALLOC`, `FREE`, `REALLOC`, and outstanding-allocation events are omitted. The metadata needed to validate ownership and safely release allocations remains active; invalid-operation and protection events are still reported.
