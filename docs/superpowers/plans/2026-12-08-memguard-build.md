@@ -65,9 +65,10 @@ Files: `src/platform/`, `src/meta/`, `include/memguard/core/`, `tests/unit/platf
 - [x] Add native page-size, reserve, commit/protect, and release APIs for Windows and Linux.
 - [x] Add bounded ownership records stored separately from user payloads, synchronized lifecycle transitions, and capability reporting.
 - [x] Test page alignment, invalid ranges, protection changes, resource-size overflow, capacity exhaustion, record reuse, and concurrent lifecycle transitions on Windows x64.
-- [ ] Build and run CTest on Windows and Linux native CI runners; commit and push.
+- [x] Build and run CTest on Windows and Linux native CI runners; commit and push.
 
 Verification recorded: `cmake --preset debug`, `cmake --build --preset debug --parallel`, and `ctest --preset debug` (3/3 passed) on Windows x64.
+GitHub Actions run `48138940808` passed on both Linux x64 and Windows x64, including configure, build, and test steps.
 
 ### Task 3: Allocator lifecycle and protection profiles
 
@@ -91,9 +92,12 @@ Files: `configs/`, `schemas/`, `src/policy/`, `src/runtime/`, `tests/unit/config
 
 Files: `src/trace/`, `src/report/`, `src/symbol/`, `tests/diagnostics/`, `schemas/`.
 
-- [ ] Add bounded event collection, counters, event-loss accounting, and offline JSON reporting with privacy-safe defaults.
+- [x] Add a fixed-capacity MPMC event ring with loss counting and privacy-safe numeric event records.
+- [ ] Add allocator counters, emit EVENT_LOSS, and produce offline JSON reporting with privacy-safe defaults.
 - [ ] Add SARIF output, confidence/severity/action fields, explicit capability/degradation data, and fault-safe reporting boundaries.
 - [ ] Test full buffers, report byte limits, escaping, loss accounting, privacy exclusions, and failure isolation.
+
+Verification recorded for the event buffer slice: Windows x64 direct C++20 compile/run and integrated `ctest --preset debug` (4/4 passed).
 - [ ] Commit and push.
 
 ### Task 6: Stable C ABI and language adapters

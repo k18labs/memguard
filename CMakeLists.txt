@@ -78,6 +78,10 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_executable(memguard_metadata_test tests/unit/meta/metadata_store_test.cpp)
     target_link_libraries(memguard_metadata_test PRIVATE memguard::core)
     add_test(NAME memguard.metadata_store COMMAND memguard_metadata_test)
+
+    add_executable(memguard_event_buffer_test tests/unit/trace/event_buffer_test.cpp)
+    target_link_libraries(memguard_event_buffer_test PRIVATE memguard::core)
+    add_test(NAME memguard.event_buffer COMMAND memguard_event_buffer_test)
 endif()
 
 install(TARGETS memguard_core
