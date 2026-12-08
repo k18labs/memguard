@@ -67,6 +67,10 @@ if(MEMGUARD_BUILD_SHARED)
         CXX_VISIBILITY_PRESET hidden
         VISIBILITY_INLINES_HIDDEN YES
     )
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_options(memguard_shared PRIVATE
+            "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/abi/memguard.map")
+    endif()
     target_compile_definitions(memguard_shared
         PRIVATE MEMGUARD_USE_SHARED MEMGUARD_BUILDING_SHARED
         INTERFACE MEMGUARD_USE_SHARED
