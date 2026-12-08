@@ -1,10 +1,12 @@
 #include "memguard/alloc/allocator.hpp"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <thread>
 
 namespace {
 
@@ -140,6 +142,44 @@ void test_byte_limit_and_failed_realloc_preservation() {
     expect(memguard::alloc::shutdown(&error), "limited runtime shuts down after cleanup");
 }
 
+void test_concurrent_allocation_lifecycle() {
+    using memguard::alloc::Error;
+    using memguard::policy::RuntimeConfig;
+
+    Error error = Error::none;
+    expect(memguard::alloc::initialize(RuntimeConfig{}, &error),
+           "runtime initializes for concurrent operations");
+    std::atomic<std::size_t> failures_seen{0};
+    std::array<std::thread, 4> workers;
+    for (std::size_t worker = 0; worker < workers.size(); ++worker) {
+        workers[worker] = std::thread([worker, &failures_seen] {
+            for (std::size_t iteration = 0; iteration < 100; ++iteration) {
+                Error local_error = Error::none;
+                auto* bytes = static_cast<unsigned char*>(
+                    memguard::alloc::allocate(24, 16, false, &local_error));
+                if (bytes == nullptr || local_error != Error::none) {
+                    ++failures_seen;
+                    continue;
+                }
+                std::memset(bytes, static_cast<int>(worker + 1), 24);
+                if (!memguard::alloc::validate_heap(&local_error) ||
+                    !memguard::alloc::deallocate(bytes, &local_error)) {
+                    ++failures_seen;
+                }
+            }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+
+    memguard::alloc::Statistics stats{};
+    expect(failures_seen.load() == 0, "concurrent allocate, validate, and free calls succeed");
+    expect(memguard::alloc::get_statistics(&stats, &error),
+           "concurrent lifecycle statistics are available");
+    expect(stats.live_allocations == 0 && stats.live_bytes == 0,
+           "concurrent lifecycle leaves no live allocations");
+    expect(memguard::alloc::shutdown(&error), "concurrent runtime shuts down cleanly");
+}
+
 } // namespace
 
 int main() {
@@ -147,6 +187,7 @@ int main() {
     test_errors_and_event_reporting();
     test_quarantine_and_redzone_detection();
     test_byte_limit_and_failed_realloc_preservation();
+    test_concurrent_allocation_lifecycle();
     if (failures != 0) {
         std::cerr << failures << " allocator assertion(s) failed\n";
         return 1;

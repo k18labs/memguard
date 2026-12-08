@@ -44,6 +44,6 @@ jobs:
         run: ctest --preset debug
       - name: Rust integration
         env:
-          RUSTFLAGS: -L native=out/build/debug
+          RUSTFLAGS: -L native=${{ github.workspace }}/out/build/debug
           LD_LIBRARY_PATH: ${{ github.workspace }}/out/build/debug
         run: cargo test --manifest-path bindings/rust/Cargo.toml
