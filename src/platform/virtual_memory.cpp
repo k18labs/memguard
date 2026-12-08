@@ -3,7 +3,12 @@
 #include "memguard/core/checked_math.hpp"
 
 #include <cstdint>
+#include <atomic>
 #include <utility>
+
+#ifdef MEMGUARD_ENABLE_TEST_HOOKS
+#include "virtual_memory_test_hooks.hpp"
+#endif
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -17,6 +22,21 @@
 
 namespace memguard::platform {
 namespace {
+
+#ifdef MEMGUARD_ENABLE_TEST_HOOKS
+std::atomic<std::size_t> failures[4]{};
+
+bool should_fail(const std::size_t index) noexcept {
+    auto remaining = failures[index].load(std::memory_order_relaxed);
+    while (remaining != 0) {
+        if (failures[index].compare_exchange_weak(remaining, remaining - 1,
+                std::memory_order_relaxed, std::memory_order_relaxed)) return true;
+    }
+    return false;
+}
+#else
+bool should_fail(const std::size_t) noexcept { return false; }
+#endif
 
 bool round_up_to_page(const std::size_t bytes, std::size_t* const rounded) noexcept {
     const std::size_t page_size = memory_capabilities().page_size;
@@ -73,6 +93,7 @@ MemoryCapabilities memory_capabilities() noexcept {
 }
 
 bool reserve(const std::size_t bytes, VirtualRegion* const region) noexcept {
+    if (should_fail(0)) return false;
     if (region == nullptr) {
         return false;
     }
@@ -109,6 +130,7 @@ bool reserve(const std::size_t bytes, VirtualRegion* const region) noexcept {
 bool commit(const VirtualRegion& region,
             const std::size_t offset,
             const std::size_t bytes) noexcept {
+    if (should_fail(1)) return false;
     if (!valid_range(region, offset, bytes)) {
         return false;
     }
@@ -123,6 +145,7 @@ bool protect(const VirtualRegion& region,
              const std::size_t offset,
              const std::size_t bytes,
              const PageAccess access) noexcept {
+    if (should_fail(2)) return false;
     if (!valid_range(region, offset, bytes)) {
         return false;
     }
@@ -163,6 +186,7 @@ bool protect(const VirtualRegion& region,
 }
 
 bool release(VirtualRegion* const region) noexcept {
+    if (should_fail(3)) return false;
     if (region == nullptr || region->base_ == nullptr || region->size_ == 0) {
         return false;
     }
@@ -177,5 +201,18 @@ bool release(VirtualRegion* const region) noexcept {
     }
     return released;
 }
+
+#ifdef MEMGUARD_ENABLE_TEST_HOOKS
+namespace testing {
+void fail_next(const Operation operation, const std::size_t count) noexcept {
+    const auto index = static_cast<std::size_t>(operation);
+    if (index < 4) failures[index].store(count, std::memory_order_relaxed);
+}
+
+void clear_failures() noexcept {
+    for (auto& failure : failures) failure.store(0, std::memory_order_relaxed);
+}
+} // namespace testing
+#endif
 
 } // namespace memguard::platform

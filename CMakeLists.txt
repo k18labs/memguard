@@ -73,6 +73,10 @@ if(MEMGUARD_BUILD_SHARED)
     endif()
 endif()
 
+if(MEMGUARD_BUILD_TESTS)
+    target_compile_definitions(memguard_core PRIVATE MEMGUARD_ENABLE_TEST_HOOKS)
+endif()
+
 add_executable(memguard_cli src/cli/main.cpp src/cli/launcher.cpp)
 set_target_properties(memguard_cli PROPERTIES OUTPUT_NAME memguard)
 target_compile_features(memguard_cli PRIVATE cxx_std_20)
@@ -132,6 +136,7 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_test(NAME memguard.config_fuzz_smoke COMMAND memguard_config_fuzz_smoke_test)
 
     add_executable(memguard_allocator_test tests/correctness/allocator_test.cpp)
+    target_include_directories(memguard_allocator_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/platform)
     target_link_libraries(memguard_allocator_test PRIVATE memguard::core)
     add_test(NAME memguard.allocator COMMAND memguard_allocator_test)
 

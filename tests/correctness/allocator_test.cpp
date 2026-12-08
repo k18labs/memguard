@@ -1,4 +1,5 @@
 #include "memguard/alloc/allocator.hpp"
+#include "virtual_memory_test_hooks.hpp"
 
 #include <algorithm>
 #include <array>
@@ -430,6 +431,52 @@ void test_concurrent_allocation_lifecycle() {
     expect(memguard::alloc::shutdown(&error), "concurrent runtime shuts down cleanly");
 }
 
+void test_virtual_memory_failure_fallbacks() {
+    using memguard::alloc::Error;
+    using memguard::policy::RuntimeConfig;
+    using memguard::platform::testing::Operation;
+    using memguard::platform::testing::clear_failures;
+    using memguard::platform::testing::fail_next;
+
+    Error error{};
+    RuntimeConfig performance{};
+    performance.profile = memguard::policy::Profile::performance;
+    performance.guard_pages = memguard::policy::GuardPageMode::off;
+    performance.redzones = false;
+    performance.quarantine = false;
+    performance.quarantine_max_bytes = 0;
+    performance.stack_traces = memguard::policy::StackTraceMode::off;
+    expect(memguard::alloc::initialize(performance, &error),
+           "runtime initializes for slab reserve fallback");
+    fail_next(Operation::reserve);
+    void* allocation = memguard::alloc::allocate(128, alignof(std::max_align_t), false, &error);
+    expect(allocation != nullptr,
+           "failed slab reservation falls back to a dedicated mapping");
+    if (allocation != nullptr) {
+        expect(memguard::alloc::deallocate(allocation, &error),
+               "fallback allocation can be released");
+    }
+    expect(memguard::alloc::shutdown(&error), "fallback runtime shuts down");
+    clear_failures();
+
+    RuntimeConfig guarded{};
+    guarded.guard_pages = memguard::policy::GuardPageMode::all;
+    expect(memguard::alloc::initialize(guarded, &error),
+           "runtime initializes for dedicated mapping failures");
+    fail_next(Operation::reserve);
+    expect(memguard::alloc::allocate(128, alignof(std::max_align_t), false, &error) == nullptr,
+           "failed guarded reservation rejects allocation");
+    expect(error == Error::out_of_memory, "reserve failure is classified as out of memory");
+
+    fail_next(Operation::commit);
+    expect(memguard::alloc::allocate(128, alignof(std::max_align_t), false, &error) == nullptr,
+           "failed page commit rejects allocation");
+    expect(error == Error::resource_failure, "commit failure is classified as resource failure");
+    clear_failures();
+    expect(memguard::alloc::shutdown(&error),
+           "failed reserve and commit paths leave runtime cleanly stoppable");
+}
+
 } // namespace
 
 int main() {
@@ -446,6 +493,7 @@ int main() {
     test_deterministic_mixed_lifecycle_sequence();
     test_disabled_allocation_tracking_suppresses_routine_events();
     test_concurrent_allocation_lifecycle();
+    test_virtual_memory_failure_fallbacks();
     if (failures != 0) {
         std::cerr << failures << " allocator assertion(s) failed\n";
         return 1;
