@@ -142,6 +142,35 @@ void test_slab_quarantine_is_logical_and_block_sized() {
     expect(alloc::shutdown(&error), "shutdown flushes mapping and slab quarantine");
 }
 
+void test_allocator_routes_medium_requests_to_spans() {
+    using namespace memguard;
+    policy::RuntimeConfig config{};
+    config.profile = policy::Profile::performance;
+    config.guard_pages = policy::GuardPageMode::off;
+    config.redzones = false;
+    config.quarantine = false;
+    config.quarantine_max_bytes = 0;
+    config.stack_traces = policy::StackTraceMode::off;
+    alloc::Error error{};
+    expect(alloc::initialize(config, &error), "performance runtime initializes for span routing");
+    void* first = alloc::allocate(4096, 16, false, &error);
+    void* second = alloc::allocate(8192, 16, false, &error);
+    void* aligned = alloc::allocate(3000, 4096, false, &error);
+    expect(first != nullptr && second != nullptr && aligned != nullptr,
+           "medium allocations use span arenas");
+    expect(reinterpret_cast<std::uintptr_t>(aligned) % 4096 == 0,
+           "medium spans preserve page-sized requested alignment");
+    alloc::Statistics stats{};
+    expect(alloc::get_statistics(&stats, &error) && stats.medium_span_leases == 3,
+           "allocator tracks live medium span allocations");
+    expect(alloc::deallocate(first, &error) && alloc::deallocate(second, &error) &&
+               alloc::deallocate(aligned, &error),
+           "span allocations can be released and coalesced");
+    expect(alloc::get_statistics(&stats, &error) && stats.medium_span_leases == 0,
+           "span allocation count falls after releases");
+    expect(alloc::shutdown(&error), "span arenas release at runtime shutdown");
+}
+
 void test_quarantine_and_redzone_detection() {
     using memguard::alloc::Error;
     using memguard::policy::RuntimeConfig;
@@ -233,6 +262,7 @@ int main() {
     test_errors_and_event_reporting();
     test_allocator_routes_small_requests_to_shared_slabs();
     test_slab_quarantine_is_logical_and_block_sized();
+    test_allocator_routes_medium_requests_to_spans();
     test_quarantine_and_redzone_detection();
     test_byte_limit_and_failed_realloc_preservation();
     test_concurrent_allocation_lifecycle();

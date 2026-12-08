@@ -63,11 +63,15 @@ int main(void) {
     mg_free(a);
     assert(mg_aligned_alloc(3, 64) == NULL);
     assert(mg_last_error() == MG_STATUS_INVALID_ARGUMENT);
+    void *medium = mg_malloc(8192);
+    assert(medium != NULL);
+    mg_free(medium);
 
     assert(mg_get_stats(stats) == MG_STATUS_OK);
     assert(mg_stats_live_allocations(stats) == 0);
     assert(mg_stats_live_bytes(stats) == 0);
     assert(mg_stats_small_slab_count(stats) > 0);
+    assert(mg_stats_medium_span_leases(stats) > 0);
     assert(mg_validate_heap() == MG_STATUS_OK);
     assert(mg_flush_reports() == MG_STATUS_IO_ERROR);
     assert(mg_get_stats(stats) == MG_STATUS_OK);

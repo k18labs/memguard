@@ -17,6 +17,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -46,150 +47,388 @@ void print_usage(std::ostream& output) {
               "  memguard benchmark [--iterations COUNT]\n";
 }
 
-bool json_unsigned_field(const std::string_view json,
-                         const std::string_view key,
-                         std::uint64_t* const value) {
-    if (value == nullptr) return false;
-    std::string key_token;
-    key_token.reserve(key.size() + 2);
-    key_token.push_back('"');
-    key_token.append(key);
-    key_token.push_back('"');
-    const auto key_position = json.find(key_token);
-    if (key_position == std::string_view::npos) return false;
-    auto position = json.find(':', key_position + key_token.size());
-    if (position == std::string_view::npos) return false;
-    ++position;
-    while (position < json.size() && std::isspace(static_cast<unsigned char>(json[position]))) {
-        ++position;
-    }
-    const auto parsed = std::from_chars(json.data() + position,
-                                        json.data() + json.size(), *value);
-    if (parsed.ec != std::errc{} || parsed.ptr == json.data() + position) return false;
-    auto end = parsed.ptr;
-    while (end < json.data() + json.size() &&
-           std::isspace(static_cast<unsigned char>(*end))) {
-        ++end;
-    }
-    return end == json.data() + json.size() || *end == ',' || *end == '}' || *end == ']';
-}
+class JsonReportParser final {
+public:
+    explicit JsonReportParser(const std::string_view input) noexcept : input_(input) {}
 
-bool json_string_field(const std::string_view json,
-                       const std::string_view key,
-                       std::string* const value) {
-    if (value == nullptr) return false;
-    std::string key_token;
-    key_token.reserve(key.size() + 2);
-    key_token.push_back('"');
-    key_token.append(key);
-    key_token.push_back('"');
-    const auto key_position = json.find(key_token);
-    if (key_position == std::string_view::npos) return false;
-    auto position = json.find(':', key_position + key_token.size());
-    if (position == std::string_view::npos) return false;
-    ++position;
-    while (position < json.size() && std::isspace(static_cast<unsigned char>(json[position]))) {
-        ++position;
-    }
-    if (position >= json.size() || json[position++] != '"') return false;
-
-    std::string result;
-    while (position < json.size()) {
-        const char character = json[position++];
-        if (character == '"') {
-            *value = std::move(result);
-            return true;
-        }
-        if (character != '\\') {
-            if (static_cast<unsigned char>(character) < 0x20) return false;
-            result.push_back(character);
-            continue;
-        }
-        if (position >= json.size()) return false;
-        const char escaped = json[position++];
-        switch (escaped) {
-        case '"': result.push_back('"'); break;
-        case '\\': result.push_back('\\'); break;
-        case '/': result.push_back('/'); break;
-        case 'b': result.push_back('?'); break;
-        case 'f': result.push_back('?'); break;
-        case 'n': result.push_back('?'); break;
-        case 'r': result.push_back('?'); break;
-        case 't': result.push_back('?'); break;
-        case 'u':
-            if (position + 4 > json.size()) return false;
-            for (std::size_t digit = 0; digit < 4; ++digit) {
-                const char hex = json[position++];
-                if (!((hex >= '0' && hex <= '9') || (hex >= 'a' && hex <= 'f') ||
-                      (hex >= 'A' && hex <= 'F'))) return false;
+    bool parse(std::uint64_t* schema_version, std::string* profile,
+               std::uint64_t* dropped, std::uint64_t* omitted,
+               std::size_t* event_count) {
+        if (schema_version == nullptr || profile == nullptr || dropped == nullptr ||
+            omitted == nullptr || event_count == nullptr || !consume('{')) return false;
+        bool have_schema = false, have_profile = false, have_events = false,
+             have_loss = false, have_diagnostics = false;
+        std::unordered_set<std::string> keys;
+        skip_space();
+        if (consume('}')) return false;
+        for (;;) {
+            std::string key;
+            if (!parse_string(&key) || !add_key(keys, key) || !consume(':')) return false;
+            if (key == "schema_version") {
+                if (!parse_uint64(schema_version)) return false;
+                have_schema = true;
+            } else if (key == "profile") {
+                if (!parse_string(profile)) return false;
+                have_profile = true;
+            } else if (key == "events") {
+                if (!parse_events(event_count)) return false;
+                have_events = true;
+            } else if (key == "event_loss") {
+                if (!parse_event_loss(dropped, omitted)) return false;
+                have_loss = true;
+            } else if (key == "diagnostics") {
+                if (!parse_diagnostics()) return false;
+                have_diagnostics = true;
+            } else {
+                JsonKind ignored{};
+                if (!parse_value(&ignored, 1)) return false;
             }
-            result.push_back('?');
-            break;
-        default: return false;
+            skip_space();
+            if (consume('}')) break;
+            if (!consume(',')) return false;
         }
+        skip_space();
+        return position_ == input_.size() && have_schema && have_profile && have_events &&
+               have_loss && have_diagnostics && *schema_version == 1;
     }
-    return false;
-}
 
-bool count_json_array_objects(const std::string_view json,
-                              const std::string_view key,
-                              std::size_t* const count) {
-    if (count == nullptr) return false;
-    const auto key_position = json.find(std::string("\"") + std::string(key) + "\"");
-    if (key_position == std::string_view::npos) return false;
-    auto position = json.find(':', key_position + key.size() + 2);
-    if (position == std::string_view::npos) return false;
-    ++position;
-    while (position < json.size() && std::isspace(static_cast<unsigned char>(json[position]))) {
-        ++position;
+private:
+    enum class JsonKind { object, array, string, number, boolean, null_value };
+    static constexpr std::size_t kMaximumDepth = 64;
+    static constexpr std::size_t kMaximumObjectMembers = 65'536;
+
+    bool add_key(std::unordered_set<std::string>& keys, const std::string& key) {
+        if (member_count_ == kMaximumObjectMembers || !keys.insert(key).second) return false;
+        ++member_count_;
+        return true;
     }
-    if (position >= json.size() || json[position++] != '[') return false;
-    std::size_t objects = 0;
-    bool need_object = false;
-    for (;;) {
-        while (position < json.size() && std::isspace(static_cast<unsigned char>(json[position]))) {
-            ++position;
+    void skip_space() noexcept {
+        while (position_ < input_.size() &&
+               (input_[position_] == ' ' || input_[position_] == '\t' ||
+                input_[position_] == '\r' || input_[position_] == '\n')) ++position_;
+    }
+    bool consume(const char character) noexcept {
+        skip_space();
+        if (position_ >= input_.size() || input_[position_] != character) return false;
+        ++position_;
+        return true;
+    }
+    bool append_utf8(std::string* output, const std::uint32_t cp) {
+        if (cp <= 0x7f) output->push_back(static_cast<char>(cp));
+        else if (cp <= 0x7ff) {
+            output->push_back(static_cast<char>(0xc0 | (cp >> 6)));
+            output->push_back(static_cast<char>(0x80 | (cp & 0x3f)));
+        } else if (cp <= 0xffff) {
+            output->push_back(static_cast<char>(0xe0 | (cp >> 12)));
+            output->push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3f)));
+            output->push_back(static_cast<char>(0x80 | (cp & 0x3f)));
+        } else if (cp <= 0x10ffff) {
+            output->push_back(static_cast<char>(0xf0 | (cp >> 18)));
+            output->push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3f)));
+            output->push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3f)));
+            output->push_back(static_cast<char>(0x80 | (cp & 0x3f)));
+        } else return false;
+        return true;
+    }
+    bool parse_hex4(std::uint32_t* value) noexcept {
+        if (value == nullptr || input_.size() - position_ < 4) return false;
+        std::uint32_t result = 0;
+        for (int i = 0; i < 4; ++i) {
+            const char c = input_[position_++];
+            const unsigned digit = c >= '0' && c <= '9' ? static_cast<unsigned>(c - '0') :
+                c >= 'a' && c <= 'f' ? static_cast<unsigned>(c - 'a' + 10) :
+                c >= 'A' && c <= 'F' ? static_cast<unsigned>(c - 'A' + 10) : 16U;
+            if (digit > 15) return false;
+            result = (result << 4) | digit;
         }
-        if (position >= json.size()) return false;
-        if (json[position] == ']') {
-            if (need_object) return false;
-            *count = objects;
-            return true;
-        }
-        if (json[position] == ',') {
-            if (need_object || objects == 0) return false;
-            need_object = true;
-            ++position;
-            continue;
-        }
-        if (json[position] != '{' || (need_object == false && objects != 0)) return false;
-
-        std::size_t object_depth = 0;
-        bool in_string = false;
-        bool escaped = false;
-        for (; position < json.size(); ++position) {
-            const char character = json[position];
-            if (in_string) {
-                if (escaped) escaped = false;
-                else if (character == '\\') escaped = true;
-                else if (character == '"') in_string = false;
+        *value = result;
+        return true;
+    }
+    bool parse_string(std::string* output) {
+        skip_space();
+        if (position_ >= input_.size() || input_[position_++] != '"') return false;
+        std::string result;
+        while (position_ < input_.size()) {
+            const unsigned char c = static_cast<unsigned char>(input_[position_++]);
+            if (c == '"') {
+                if (output != nullptr) *output = std::move(result);
+                return true;
+            }
+            if (c < 0x20) return false;
+            if (c != '\\') {
+                if (c < 0x80) {
+                    result.push_back(static_cast<char>(c));
+                    continue;
+                }
+                const std::size_t sequence_start = position_ - 1;
+                std::uint32_t codepoint = 0;
+                std::uint32_t minimum = 0;
+                std::size_t continuation_count = 0;
+                if (c >= 0xc2 && c <= 0xdf) {
+                    codepoint = c & 0x1f; minimum = 0x80; continuation_count = 1;
+                } else if (c >= 0xe0 && c <= 0xef) {
+                    codepoint = c & 0x0f; minimum = 0x800; continuation_count = 2;
+                } else if (c >= 0xf0 && c <= 0xf4) {
+                    codepoint = c & 0x07; minimum = 0x10000; continuation_count = 3;
+                } else return false;
+                if (input_.size() - position_ < continuation_count) return false;
+                for (std::size_t i = 0; i < continuation_count; ++i) {
+                    const unsigned char next = static_cast<unsigned char>(input_[position_++]);
+                    if ((next & 0xc0) != 0x80) return false;
+                    codepoint = (codepoint << 6) | (next & 0x3f);
+                }
+                if (codepoint < minimum || codepoint > 0x10ffff ||
+                    (codepoint >= 0xd800 && codepoint <= 0xdfff)) return false;
+                result.append(input_.substr(sequence_start, continuation_count + 1));
                 continue;
             }
-            if (character == '"') in_string = true;
-            else if (character == '{') ++object_depth;
-            else if (character == '}') {
-                if (object_depth == 0) return false;
-                if (--object_depth == 0) {
-                    ++position;
-                    ++objects;
-                    need_object = false;
-                    break;
-                }
+            if (position_ >= input_.size()) return false;
+            const char escaped = input_[position_++];
+            switch (escaped) {
+            case '"': result.push_back('"'); break;
+            case '\\': result.push_back('\\'); break;
+            case '/': result.push_back('/'); break;
+            case 'b': result.push_back('\b'); break;
+            case 'f': result.push_back('\f'); break;
+            case 'n': result.push_back('\n'); break;
+            case 'r': result.push_back('\r'); break;
+            case 't': result.push_back('\t'); break;
+            case 'u': {
+                std::uint32_t cp = 0;
+                if (!parse_hex4(&cp)) return false;
+                if (cp >= 0xd800 && cp <= 0xdbff) {
+                    if (input_.size() - position_ < 6 || input_[position_] != '\\' ||
+                        input_[position_ + 1] != 'u') return false;
+                    position_ += 2;
+                    std::uint32_t low = 0;
+                    if (!parse_hex4(&low) || low < 0xdc00 || low > 0xdfff) return false;
+                    cp = 0x10000 + ((cp - 0xd800) << 10) + (low - 0xdc00);
+                } else if (cp >= 0xdc00 && cp <= 0xdfff) return false;
+                if (!append_utf8(&result, cp)) return false;
+                break;
+            }
+            default: return false;
             }
         }
-        if (object_depth != 0 || in_string) return false;
+        return false;
     }
-}
+    bool parse_number(std::uint64_t* unsigned_integer) noexcept {
+        skip_space();
+        const std::size_t start = position_;
+        bool negative = false;
+        if (position_ < input_.size() && input_[position_] == '-') {
+            negative = true;
+            ++position_;
+        }
+        if (position_ >= input_.size()) return false;
+        if (input_[position_] == '0') ++position_;
+        else {
+            if (input_[position_] < '1' || input_[position_] > '9') return false;
+            do { ++position_; } while (position_ < input_.size() &&
+                input_[position_] >= '0' && input_[position_] <= '9');
+        }
+        bool integral = true;
+        if (position_ < input_.size() && input_[position_] == '.') {
+            integral = false;
+            ++position_;
+            const std::size_t digits = position_;
+            while (position_ < input_.size() && input_[position_] >= '0' && input_[position_] <= '9') ++position_;
+            if (digits == position_) return false;
+        }
+        if (position_ < input_.size() && (input_[position_] == 'e' || input_[position_] == 'E')) {
+            integral = false;
+            ++position_;
+            if (position_ < input_.size() && (input_[position_] == '+' || input_[position_] == '-')) ++position_;
+            const std::size_t digits = position_;
+            while (position_ < input_.size() && input_[position_] >= '0' && input_[position_] <= '9') ++position_;
+            if (digits == position_) return false;
+        }
+        if (unsigned_integer != nullptr) {
+            if (negative || !integral) return false;
+            const auto parsed = std::from_chars(input_.data() + start,
+                input_.data() + position_, *unsigned_integer);
+            if (parsed.ec != std::errc{} || parsed.ptr != input_.data() + position_) return false;
+        }
+        return true;
+    }
+    bool literal(std::string_view text) noexcept {
+        skip_space();
+        if (input_.substr(position_, text.size()) != text) return false;
+        position_ += text.size();
+        return true;
+    }
+    bool parse_boolean() noexcept {
+        skip_space();
+        return literal("true") || literal("false");
+    }
+    bool parse_object(std::size_t depth) {
+        if (depth > kMaximumDepth || !consume('{')) return false;
+        std::unordered_set<std::string> keys;
+        skip_space();
+        if (consume('}')) return true;
+        for (;;) {
+            std::string key;
+            if (!parse_string(&key) || !add_key(keys, key) || !consume(':')) return false;
+            JsonKind kind{};
+            if (!parse_value(&kind, depth + 1)) return false;
+            skip_space();
+            if (consume('}')) return true;
+            if (!consume(',')) return false;
+        }
+    }
+    bool parse_array(std::size_t depth) {
+        if (depth > kMaximumDepth || !consume('[')) return false;
+        skip_space();
+        if (consume(']')) return true;
+        for (;;) {
+            JsonKind kind{};
+            if (!parse_value(&kind, depth + 1)) return false;
+            skip_space();
+            if (consume(']')) return true;
+            if (!consume(',')) return false;
+        }
+    }
+    bool parse_value(JsonKind* kind, const std::size_t depth) {
+        if (kind == nullptr || depth > kMaximumDepth) return false;
+        skip_space();
+        if (position_ >= input_.size()) return false;
+        switch (input_[position_]) {
+        case '{': *kind = JsonKind::object; return parse_object(depth);
+        case '[': *kind = JsonKind::array; return parse_array(depth);
+        case '"': *kind = JsonKind::string; return parse_string(nullptr);
+        case 't': *kind = JsonKind::boolean; return literal("true");
+        case 'f': *kind = JsonKind::boolean; return literal("false");
+        case 'n': *kind = JsonKind::null_value; return literal("null");
+        default: *kind = JsonKind::number; return parse_number(nullptr);
+        }
+    }
+    bool parse_uint64(std::uint64_t* value) noexcept {
+        skip_space();
+        if (position_ >= input_.size() || input_[position_] < '0' || input_[position_] > '9') return false;
+        return parse_number(value);
+    }
+    bool parse_events(std::size_t* count) {
+        if (count == nullptr || !consume('[')) return false;
+        std::size_t total = 0;
+        skip_space();
+        if (!consume(']')) {
+            for (;;) {
+                if (!parse_event() || total == std::numeric_limits<std::size_t>::max()) return false;
+                ++total;
+                skip_space();
+                if (consume(']')) break;
+                if (!consume(',')) return false;
+            }
+        }
+        *count = total;
+        return true;
+    }
+    bool parse_event() {
+        if (!consume('{')) return false;
+        std::unordered_set<std::string> keys;
+        bool have_event = false, have_severity = false, have_confidence = false;
+        bool have_action = false, have_timestamp = false, have_id = false;
+        bool have_value0 = false, have_value1 = false;
+        skip_space();
+        if (consume('}')) return false;
+        for (;;) {
+            std::string key;
+            if (!parse_string(&key) || !add_key(keys, key) || !consume(':')) return false;
+            if (key == "event" || key == "severity" || key == "confidence" || key == "action") {
+                std::string value;
+                if (!parse_string(&value)) return false;
+                if (key == "event") {
+                    static constexpr std::array<std::string_view, 11> valid{
+                        "ALLOC", "FREE", "REALLOC", "INVALID_FREE", "DOUBLE_FREE",
+                        "MEMORY_FAULT", "METADATA_CORRUPTION", "OUTSTANDING_ALLOCATION",
+                        "LIMIT_EXCEEDED", "PROTECTION_DEGRADED", "EVENT_LOSS"};
+                    if (std::find(valid.begin(), valid.end(), value) == valid.end()) return false;
+                    have_event = true;
+                } else if (key == "severity") {
+                    if (value != "info" && value != "warning" && value != "error" &&
+                        value != "critical") return false;
+                    have_severity = true;
+                } else if (key == "confidence") {
+                    if (value != "observed" && value != "suspected" && value != "confirmed") {
+                        return false;
+                    }
+                    have_confidence = true;
+                } else {
+                    if (value != "none" && value != "record" && value != "continue" &&
+                        value != "terminate") return false;
+                    have_action = true;
+                }
+            } else if (key == "timestamp_ns" || key == "allocation_id" ||
+                       key == "value0" || key == "value1") {
+                std::uint64_t value = 0;
+                if (!parse_uint64(&value)) return false;
+                if (key == "timestamp_ns") have_timestamp = true;
+                else if (key == "allocation_id") have_id = true;
+                else if (key == "value0") have_value0 = true;
+                else have_value1 = true;
+            } else {
+                JsonKind ignored{};
+                if (!parse_value(&ignored, 1)) return false;
+            }
+            skip_space();
+            if (consume('}')) break;
+            if (!consume(',')) return false;
+        }
+        return have_event && have_severity && have_confidence && have_action &&
+               have_timestamp && have_id && have_value0 && have_value1;
+    }
+    bool parse_diagnostics() {
+        if (!consume('{')) return false;
+        std::unordered_set<std::string> keys;
+        bool have_stack_trace = false;
+        skip_space();
+        if (consume('}')) return false;
+        for (;;) {
+            std::string key;
+            if (!parse_string(&key) || !add_key(keys, key) || !consume(':')) return false;
+            if (key == "stack_trace_available") {
+                if (!parse_boolean()) return false;
+                have_stack_trace = true;
+            } else {
+                JsonKind ignored{};
+                if (!parse_value(&ignored, 1)) return false;
+            }
+            skip_space();
+            if (consume('}')) break;
+            if (!consume(',')) return false;
+        }
+        return have_stack_trace;
+    }
+    bool parse_event_loss(std::uint64_t* dropped, std::uint64_t* omitted) {
+        if (!consume('{')) return false;
+        bool have_dropped = false, have_omitted = false;
+        std::unordered_set<std::string> keys;
+        skip_space();
+        if (consume('}')) return false;
+        for (;;) {
+            std::string key;
+            if (!parse_string(&key) || !add_key(keys, key) || !consume(':')) return false;
+            if (key == "dropped") {
+                if (!parse_uint64(dropped)) return false;
+                have_dropped = true;
+            } else if (key == "omitted") {
+                if (!parse_uint64(omitted)) return false;
+                have_omitted = true;
+            } else {
+                JsonKind ignored{};
+                if (!parse_value(&ignored, 1)) return false;
+            }
+            skip_space();
+            if (consume('}')) break;
+            if (!consume(',')) return false;
+        }
+        return have_dropped && have_omitted;
+    }
+
+    std::string_view input_;
+    std::size_t position_{0};
+    std::size_t member_count_{0};
+};
 
 int inspect_report(const char* const path) {
     std::ifstream file(path, std::ios::binary);
@@ -222,11 +461,14 @@ int inspect_report(const char* const path) {
     std::uint64_t omitted = 0;
     std::string profile;
     std::size_t event_count = 0;
-    if (!json_unsigned_field(json, "schema_version", &schema_version) || schema_version != 1 ||
-        !json_string_field(json, "profile", &profile) ||
-        !json_unsigned_field(json, "dropped", &dropped) ||
-        !json_unsigned_field(json, "omitted", &omitted) ||
-        !count_json_array_objects(json, "events", &event_count)) {
+    bool valid_report = false;
+    try {
+        JsonReportParser parser(json);
+        valid_report = parser.parse(&schema_version, &profile, &dropped, &omitted, &event_count);
+    } catch (...) {
+        valid_report = false;
+    }
+    if (!valid_report) {
         std::cerr << "inspect: invalid schema-v1 JSON report\n";
         return 1;
     }

@@ -14,6 +14,7 @@ add_library(memguard_core STATIC
     src/core/checked_math.cpp
     src/alloc/allocator.cpp
     src/alloc/slab_pool.cpp
+    src/alloc/span_pool.cpp
     src/abi/c_api.cpp
     src/meta/metadata_store.cpp
     src/policy/config.cpp
@@ -39,6 +40,7 @@ if(MEMGUARD_BUILD_SHARED)
         src/core/checked_math.cpp
         src/alloc/allocator.cpp
         src/alloc/slab_pool.cpp
+        src/alloc/span_pool.cpp
         src/abi/c_api.cpp
         src/meta/metadata_store.cpp
         src/policy/config.cpp
@@ -115,8 +117,14 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_test(NAME memguard.allocator COMMAND memguard_allocator_test)
 
     add_executable(memguard_slab_pool_test tests/unit/alloc/slab_pool_test.cpp)
+    target_include_directories(memguard_slab_pool_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/alloc)
     target_link_libraries(memguard_slab_pool_test PRIVATE memguard::core)
     add_test(NAME memguard.slab_pool COMMAND memguard_slab_pool_test)
+
+    add_executable(memguard_span_pool_test tests/unit/alloc/span_pool_test.cpp)
+    target_include_directories(memguard_span_pool_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/alloc)
+    target_link_libraries(memguard_span_pool_test PRIVATE memguard::core)
+    add_test(NAME memguard.span_pool COMMAND memguard_span_pool_test)
 
     add_executable(memguard_json_report_test tests/diagnostics/json_report_test.cpp)
     target_link_libraries(memguard_json_report_test PRIVATE memguard::core)
@@ -152,6 +160,12 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_test(NAME memguard.cli.inspect_invalid
         COMMAND memguard_cli inspect ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/reports/invalid.json)
     set_tests_properties(memguard.cli.inspect_invalid PROPERTIES WILL_FAIL TRUE)
+    foreach(report_case malformed nested_fields duplicate_keys invalid_diagnostics invalid_event invalid_event_schema incomplete_loss missing_diagnostics deep_nesting)
+        add_test(NAME memguard.cli.inspect_${report_case}
+            COMMAND memguard_cli inspect
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/reports/${report_case}.json)
+        set_tests_properties(memguard.cli.inspect_${report_case} PROPERTIES WILL_FAIL TRUE)
+    endforeach()
     add_test(NAME memguard.cli.report_json COMMAND memguard_cli report --format json)
     add_test(NAME memguard.cli.report_sarif COMMAND memguard_cli report --format sarif)
     add_test(NAME memguard.cli.report_invalid COMMAND memguard_cli report --format xml)

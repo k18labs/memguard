@@ -1,4 +1,4 @@
-#include "memguard/alloc/slab_pool.hpp"
+#include "slab_pool.hpp"
 
 #include "memguard/platform/virtual_memory.hpp"
 

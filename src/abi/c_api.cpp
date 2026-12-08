@@ -118,6 +118,7 @@ MG_STAT_ACCESSOR(mg_stats_quarantined_bytes, quarantined_bytes)
 MG_STAT_ACCESSOR(mg_stats_guarded_allocations, guarded_allocations)
 MG_STAT_ACCESSOR(mg_stats_dropped_events, dropped_events)
 MG_STAT_ACCESSOR(mg_stats_small_slab_count, small_slab_count)
+MG_STAT_ACCESSOR(mg_stats_medium_span_leases, medium_span_leases)
 #undef MG_STAT_ACCESSOR
 mg_status_t mg_initialize(const mg_config_t *c) {
     try {

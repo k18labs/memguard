@@ -32,6 +32,7 @@ struct Statistics {
     std::size_t guarded_allocations{0};
     std::size_t dropped_events{0};
     std::size_t small_slab_count{0};
+    std::size_t medium_span_leases{0};
 };
 
 [[nodiscard]] bool initialize(const policy::RuntimeConfig& config,

@@ -19,7 +19,7 @@ The public C header is [`include/memguard/memguard.h`](../../include/memguard/me
 
 `mg_last_error` is thread local. It describes the most recent C API call on that thread. Null config/statistics handles are rejected by operations that require them; destroying a null handle is allowed.
 
-`mg_stats_small_slab_count` reports the number of active small-object slab mappings. Current slabs hold fixed 64 KiB regions for unguarded requests through 2 KiB with alignment through 64 bytes; size classes are provisional. Guarded and other requests use dedicated mappings until medium spans are implemented.
+`mg_stats_small_slab_count` reports active small-object slab mappings. `mg_stats_medium_span_leases` reports medium span blocks that are allocated or retained in quarantine. Slabs use fixed 64 KiB regions for unguarded requests through 2 KiB with alignment through 64 bytes. Spans use 1 MiB regions for unguarded requests above 2 KiB through a 64 KiB reservation with alignment through 4 KiB. These thresholds are provisional; guarded and other requests use dedicated mappings.
 
 ## Reports
 

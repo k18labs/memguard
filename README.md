@@ -2,7 +2,7 @@
 
 Cross-platform heap hardening, allocation management, and runtime diagnostics for native applications.
 
-> **Status:** early development. The current code includes checked arithmetic, Windows/Linux virtual-memory primitives, bounded ownership metadata and diagnostic event storage, schema-v1 configuration validation, a C ABI, and bounded JSON/SARIF reports. Unguarded allocations up to 2 KiB with alignment up to 64 bytes use fixed-capacity 64 KiB slabs; guarded, larger, and more highly aligned requests use dedicated virtual-memory mappings. Medium-object spans, config-backed CLI reporting, application launch integration, fault handling, and release validation remain in progress. Slab size classes and thresholds are provisional and have not been empirically tuned. Protection coverage depends on the selected policy and platform capabilities.
+> **Status:** early development. The current code includes checked arithmetic, Windows/Linux virtual-memory primitives, bounded ownership metadata and diagnostic event storage, schema-v1 configuration validation, a C ABI, and bounded JSON/SARIF reports. Unguarded allocations up to 2 KiB with alignment up to 64 bytes use fixed-capacity 64 KiB slabs. Unguarded requests above 2 KiB with alignment up to 4 KiB and reservation needs through 64 KiB use fixed-capacity 1 MiB spans. Guarded, larger, and more highly aligned requests use dedicated virtual-memory mappings. Config-backed CLI reporting, application launch integration, fault handling, and release validation remain in progress. Pool thresholds are provisional and have not been empirically tuned. Protection coverage depends on the selected policy and platform capabilities.
 
 ## Design
 
