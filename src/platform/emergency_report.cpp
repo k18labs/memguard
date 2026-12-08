@@ -34,7 +34,28 @@ LONG CALLBACK access_fault_handler(PEXCEPTION_POINTERS exception) noexcept {
 #else
 struct sigaction previous_segv_action {};
 bool fault_handler_installed = false;
+bool previous_action_initialized = false;
 volatile sig_atomic_t fault_handler_active = 0;
+
+bool same_signal_mask(const sigset_t& left, const sigset_t& right) noexcept {
+    for (int signal_number = 1; signal_number < NSIG; ++signal_number) {
+        if (::sigismember(&left, signal_number) != ::sigismember(&right, signal_number)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool matches_previous_action(const struct sigaction& action) noexcept {
+    if (action.sa_flags != previous_segv_action.sa_flags ||
+        !same_signal_mask(action.sa_mask, previous_segv_action.sa_mask)) {
+        return false;
+    }
+    if ((action.sa_flags & SA_SIGINFO) != 0) {
+        return action.sa_sigaction == previous_segv_action.sa_sigaction;
+    }
+    return action.sa_handler == previous_segv_action.sa_handler;
+}
 
 void access_fault_handler(const int signal_number, siginfo_t*, void*) noexcept {
     if (fault_handler_active != 0) {
@@ -92,7 +113,17 @@ bool install_fault_notifications() noexcept {
         action.sa_sigaction = access_fault_handler;
         action.sa_flags = SA_SIGINFO;
         sigemptyset(&action.sa_mask);
-        if (::sigaction(SIGSEGV, &action, &previous_segv_action) != 0) return false;
+        if (!previous_action_initialized) {
+            if (::sigaction(SIGSEGV, &action, &previous_segv_action) != 0) return false;
+            previous_action_initialized = true;
+        } else {
+            struct sigaction current_action {};
+            if (::sigaction(SIGSEGV, nullptr, &current_action) != 0 ||
+                !matches_previous_action(current_action) ||
+                ::sigaction(SIGSEGV, &action, nullptr) != 0) {
+                return false;
+            }
+        }
         fault_handler_installed = true;
     }
     fault_handler_active = 1;
