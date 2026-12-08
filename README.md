@@ -8,6 +8,8 @@ Cross-platform heap hardening, allocation management, and runtime diagnostics fo
 
 See [DESIGN.md](DESIGN.md) for the architecture, API goals, protection model, supported-platform plan, and release gates.
 
+See [SECURITY.md](SECURITY.md), [the C ABI contract](docs/api/c-abi.md), and [CONTRIBUTING.md](CONTRIBUTING.md) for current limitations and development guidance.
+
 ## Build
 
 Requirements: CMake 3.25 or newer, Ninja, and a C++20 compiler.
@@ -36,4 +38,4 @@ memguard is planned as an in-process heap hardening aid. It is not a process san
 
 ## License
 
-The design proposes Apache-2.0. A license will be included before distribution of a release build.
+memguard is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).

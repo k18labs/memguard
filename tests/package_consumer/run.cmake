@@ -6,6 +6,9 @@ execute_process(
 if(NOT install_result EQUAL 0)
     message(FATAL_ERROR "memguard install failed with exit code ${install_result}")
 endif()
+if(NOT EXISTS "${MEMGUARD_INSTALL_DIR}/share/licenses/memguard/LICENSE")
+    message(FATAL_ERROR "Apache-2.0 license was not installed with memguard")
+endif()
 
 set(configure_command
     "${CMAKE_COMMAND}"

@@ -1,0 +1,26 @@
+# C ABI contract (development)
+
+The public C header is [`include/memguard/memguard.h`](../../include/memguard/memguard.h). ABI stability begins at v1.0; the current 0.1 API may change.
+
+## Ownership and initialization
+
+`mg_config_create` and `mg_stats_create` return opaque handles. Destroy handles with their matching `*_destroy` functions. Initialize the process-global runtime once with `mg_initialize`; calls to initialize a second runtime return `MG_STATUS_ALREADY_INITIALIZED`. Configuration is copied at initialization and is not changed while the runtime is active.
+
+`mg_shutdown` returns `MG_STATUS_BUSY` while allocations remain live. After all live allocations are released, shutdown flushes the quarantine and ends the runtime. Allocator operations and ownership transitions are thread safe. A configuration or statistics handle must not be mutated/destroyed concurrently with use.
+
+## Allocation semantics
+
+- `mg_malloc(0)` and zero-sized `mg_calloc` requests fail with `MG_STATUS_INVALID_ARGUMENT`.
+- `mg_calloc` checks multiplication overflow and zero-initializes successful allocations.
+- `mg_realloc(NULL, n)` acts as allocation. `mg_realloc(p, 0)` releases `p` and returns null. A failed nonzero resize preserves the original allocation and contents.
+- `mg_aligned_alloc` requires a power-of-two alignment at least `sizeof(void*)`, and `size` must be a multiple of the requested alignment.
+- Release every allocation with `mg_free` from the same active memguard runtime.
+- Invalid free, double free, redzone corruption, and metadata corruption terminate the process after recording the C API status where possible.
+
+`mg_last_error` is thread local. It describes the most recent C API call on that thread. Null config/statistics handles are rejected by operations that require them; destroying a null handle is allowed.
+
+## Reports
+
+`mg_flush_reports` writes `memguard-report.json` or `memguard-report.sarif` under the configured output directory. Report writes are bounded by `max_report_bytes`. Events drained by a failed report write are counted as lost and included in the next successful report's loss fields.
+
+The runtime is currently process global and only one configuration can be active at a time. See the README and DESIGN.md for the protection coverage that is still in development.

@@ -179,6 +179,7 @@ if(MEMGUARD_BUILD_SHARED)
     )
 endif()
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/memguard)
 install(EXPORT memguardTargets
     NAMESPACE memguard::
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/memguard

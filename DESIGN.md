@@ -11,7 +11,7 @@ Memory hardening, allocation management and runtime diagnostics for native appli
 | Repository | `k18labs/memguard` |
 | Implementation | C++20 |
 | Build | CMake, CTest |
-| License | Apache-2.0 (proposed) |
+| License | Apache-2.0 |
 | CLI | `memguard` |
 | Library | `libmemguard` / `memguard.dll` |
 | Platforms | Linux, Windows, macOS |
@@ -314,4 +314,4 @@ Use the approved M4 protected-core icon, transparent SVG, 512 by 512 nominal dim
 
 ## 23. Open decisions and limitations
 
-C++20 and M4 are user-selected design decisions (C++ standard selected for the draft). CMake, Apache-2.0, default profile, exact configuration defaults, ABI details and performance targets are proposed engineering choices. Allocator thresholds, supported OS versions, dependency selection, native runner availability and integration methods require validation. Naming conflicts have not been checked. No implementation, security audit or benchmark has been performed as part of this specification.
+C++20, M4, and Apache-2.0 are selected project decisions. CMake, the default profile, exact configuration defaults, ABI details and performance targets are engineering choices that remain subject to validation. Allocator thresholds, supported OS versions, dependency selection, native runner availability and integration methods require validation. Naming conflicts have not been checked. No production implementation or security audit is claimed by this specification.
