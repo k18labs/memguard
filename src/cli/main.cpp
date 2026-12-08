@@ -650,7 +650,9 @@ int show_capabilities() {
               << " bytes\n"
               << "non-executable virtual-memory pages: "
               << (capabilities.non_executable_pages ? "available" : "unavailable") << '\n'
-              << "allocator: available (development build, one mapping per allocation)\n"
+              << "allocator: small slabs through 2 KiB; medium spans above 2 KiB through 64 KiB; "
+                 "dedicated mappings for guarded and larger requests\n"
+              << "allocator thresholds: provisional; guarded and quarantine coverage depends on profile\n"
               << "runtime protection profiles: partial; see DESIGN.md for uncovered requirements\n";
     return capabilities.page_size != 0 && capabilities.allocation_granularity != 0 ? 0 : 1;
 }
