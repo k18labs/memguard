@@ -133,6 +133,10 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_test(NAME memguard.cli.config_invalid
         COMMAND memguard_cli config validate ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/config/invalid-schema.toml)
     set_tests_properties(memguard.cli.config_invalid PROPERTIES WILL_FAIL TRUE)
+    add_test(NAME memguard.cli.benchmark COMMAND memguard_cli benchmark --iterations 128)
+    add_test(NAME memguard.cli.benchmark_invalid
+        COMMAND memguard_cli benchmark --iterations 0)
+    set_tests_properties(memguard.cli.benchmark_invalid PROPERTIES WILL_FAIL TRUE)
 
     add_test(NAME memguard.package_consumer
         COMMAND ${CMAKE_COMMAND}
