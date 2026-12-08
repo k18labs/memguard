@@ -73,7 +73,7 @@ if(MEMGUARD_BUILD_SHARED)
     endif()
 endif()
 
-add_executable(memguard_cli src/cli/main.cpp)
+add_executable(memguard_cli src/cli/main.cpp src/cli/launcher.cpp)
 set_target_properties(memguard_cli PROPERTIES OUTPUT_NAME memguard)
 target_compile_features(memguard_cli PRIVATE cxx_std_20)
 target_link_libraries(memguard_cli PRIVATE memguard::core)
@@ -87,6 +87,11 @@ if(MEMGUARD_BUILD_EXAMPLES)
     add_executable(memguard_cpp_example examples/cpp_raii.cpp)
     target_compile_features(memguard_cpp_example PRIVATE cxx_std_20)
     target_link_libraries(memguard_cpp_example PRIVATE memguard::core)
+
+    if(MEMGUARD_BUILD_SHARED)
+        add_executable(memguard_run_fixture examples/run_fixture.c)
+        target_link_libraries(memguard_run_fixture PRIVATE memguard::shared)
+    endif()
 endif()
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
@@ -159,6 +164,22 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     if(MEMGUARD_BUILD_EXAMPLES)
         add_test(NAME memguard.example.c COMMAND memguard_c_example)
         add_test(NAME memguard.example.cpp COMMAND memguard_cpp_example)
+        if(MEMGUARD_BUILD_SHARED)
+            add_test(NAME memguard.cli.run_profile
+                COMMAND memguard_cli run --profile performance --
+                    $<TARGET_FILE:memguard_run_fixture> --expect-pooled)
+            add_test(NAME memguard.cli.run_config
+                COMMAND memguard_cli run --config ${CMAKE_CURRENT_SOURCE_DIR}/configs/default.toml --
+                    $<TARGET_FILE:memguard_run_fixture> --expect-guarded)
+            add_test(NAME memguard.cli.run_unlinked
+                COMMAND memguard_cli run -- $<TARGET_FILE:memguard_cli> version)
+            set_tests_properties(memguard.cli.run_unlinked PROPERTIES WILL_FAIL TRUE)
+            add_test(NAME memguard.cli.run_exit_status
+                COMMAND ${CMAKE_COMMAND}
+                    "-DMEMGUARD_CLI=$<TARGET_FILE:memguard_cli>"
+                    "-DMEMGUARD_FIXTURE=$<TARGET_FILE:memguard_run_fixture>"
+                    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/run_exit_status.cmake)
+        endif()
     endif()
 
     add_test(NAME memguard.cli.version COMMAND memguard_cli version)

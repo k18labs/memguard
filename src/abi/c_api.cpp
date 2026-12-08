@@ -5,9 +5,9 @@
 #include "memguard/report/json_report.hpp"
 
 #include <array>
+#include <cstring>
 #include <exception>
 #include <cstdlib>
-#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -21,6 +21,7 @@ struct mg_config { memguard::policy::RuntimeConfig value; };
 struct mg_stats { memguard::alloc::Statistics value{}; };
 
 namespace {
+constexpr std::size_t kMaximumConfigBytes = 64 * 1024;
 thread_local mg_status_t last_status = MG_STATUS_OK;
 memguard::policy::RuntimeConfig active_config{};
 bool config_active = false;
@@ -78,6 +79,91 @@ bool map_profile(mg_profile_t p, memguard::policy::Profile* out) noexcept {
     }
     return false;
 }
+
+bool load_config_file(const std::filesystem::path& path,
+                      memguard::policy::RuntimeConfig* const output,
+                      mg_status_t* const status) {
+    if (output == nullptr || status == nullptr) return false;
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        *status = MG_STATUS_IO_ERROR;
+        return false;
+    }
+    std::array<char, kMaximumConfigBytes + 1> contents{};
+    file.read(contents.data(), static_cast<std::streamsize>(contents.size()));
+    const auto read = file.gcount();
+    if (read < 0 || static_cast<std::uint64_t>(read) > kMaximumConfigBytes) {
+        *status = MG_STATUS_LIMIT_EXCEEDED;
+        return false;
+    }
+    if (file.bad() || (file.fail() && !file.eof())) {
+        *status = MG_STATUS_IO_ERROR;
+        return false;
+    }
+    memguard::policy::ConfigError error{};
+    if (!memguard::policy::parse_config(
+            std::string_view(contents.data(), static_cast<std::size_t>(read)), output, &error)) {
+        *status = MG_STATUS_PARSE_ERROR;
+        return false;
+    }
+    *status = MG_STATUS_OK;
+    return true;
+}
+
+bool config_from_environment(memguard::policy::RuntimeConfig* const output,
+                             mg_status_t* const status) {
+    if (output == nullptr || status == nullptr) return false;
+#ifdef _WIN32
+    const wchar_t* const config_path = _wgetenv(L"MEMGUARD_CONFIG");
+#else
+    const char* const config_path = std::getenv("MEMGUARD_CONFIG");
+#endif
+    const char* const profile = std::getenv("MEMGUARD_PROFILE");
+    const bool has_config = config_path != nullptr;
+    const bool has_profile = profile != nullptr;
+    if (has_config && has_profile) {
+        *status = MG_STATUS_INVALID_ARGUMENT;
+        return false;
+    }
+    if (has_config) {
+        if (config_path[0] == 0) {
+            *status = MG_STATUS_INVALID_ARGUMENT;
+            return false;
+        }
+        return load_config_file(std::filesystem::path(config_path), output, status);
+    }
+    if (has_profile) {
+        if (profile[0] == '\0') {
+            *status = MG_STATUS_INVALID_ARGUMENT;
+            return false;
+        }
+        mg_profile_t mapped{};
+        if (std::strcmp(profile, "performance") == 0) mapped = MG_PROFILE_PERFORMANCE;
+        else if (std::strcmp(profile, "balanced") == 0) mapped = MG_PROFILE_BALANCED;
+        else if (std::strcmp(profile, "hardened") == 0) mapped = MG_PROFILE_HARDENED;
+        else if (std::strcmp(profile, "diagnostic") == 0) mapped = MG_PROFILE_DIAGNOSTIC;
+        else {
+            *status = MG_STATUS_INVALID_ARGUMENT;
+            return false;
+        }
+        const char* const name = profile_name(mapped == MG_PROFILE_PERFORMANCE
+            ? memguard::policy::Profile::performance
+            : mapped == MG_PROFILE_BALANCED ? memguard::policy::Profile::balanced
+            : mapped == MG_PROFILE_HARDENED ? memguard::policy::Profile::hardened
+            : memguard::policy::Profile::diagnostic);
+        const std::string toml = std::string("schema_version = 1\n[runtime]\nprofile = \"") +
+            name + "\"\n";
+        memguard::policy::ConfigError error{};
+        if (!memguard::policy::parse_config(toml, output, &error)) {
+            *status = MG_STATUS_PARSE_ERROR;
+            return false;
+        }
+    } else {
+        *output = memguard::policy::RuntimeConfig{};
+    }
+    *status = MG_STATUS_OK;
+    return true;
+}
 }
 
 extern "C" {
@@ -123,7 +209,10 @@ MG_STAT_ACCESSOR(mg_stats_medium_span_leases, medium_span_leases)
 mg_status_t mg_initialize(const mg_config_t *c) {
     try {
         std::lock_guard<std::mutex> lock(lifecycle_mutex);
-        memguard::policy::RuntimeConfig cfg = c ? c->value : memguard::policy::RuntimeConfig{};
+        memguard::policy::RuntimeConfig cfg{};
+        mg_status_t config_status = MG_STATUS_OK;
+        if (c) cfg = c->value;
+        else if (!config_from_environment(&cfg, &config_status)) return publish(config_status);
         memguard::alloc::Error e{};
         if (!memguard::alloc::initialize(cfg, &e)) return publish(convert(e));
         active_config = std::move(cfg); config_active = true; return publish(MG_STATUS_OK);

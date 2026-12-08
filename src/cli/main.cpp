@@ -2,6 +2,7 @@
 #include "memguard/policy/config.hpp"
 #include "memguard/alloc/allocator.hpp"
 #include "memguard/report/json_report.hpp"
+#include "launcher.hpp"
 
 #include <algorithm>
 #include <array>
@@ -44,6 +45,7 @@ void print_usage(std::ostream& output) {
               "  memguard config validate FILE\n"
               "  memguard inspect REPORT.json\n"
               "  memguard report --format json|sarif\n"
+              "  memguard run [--profile PROFILE|--config FILE] -- PROGRAM [ARGS...]\n"
               "  memguard benchmark [--iterations COUNT]\n";
 }
 
@@ -842,6 +844,9 @@ int main(const int argc, char** const argv) {
     }
     if (command == "report") {
         return report_command(argc, argv);
+    }
+    if (command == "run") {
+        return memguard::cli::run_command(argc, argv);
     }
     if (command == "inspect" && argc == 3) {
         return inspect_report(argv[2]);

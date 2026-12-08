@@ -10,6 +10,8 @@ Configuration calls build a complete snapshot rather than layering fields. A new
 
 `mg_shutdown` returns `MG_STATUS_BUSY` while allocations remain live. After all live allocations are released, shutdown flushes the quarantine and ends the runtime. Allocator operations and ownership transitions are thread safe. A configuration or statistics handle must not be mutated/destroyed concurrently with use.
 
+`mg_initialize(NULL)` uses `MEMGUARD_CONFIG` to load and validate a schema-v1 TOML file, or `MEMGUARD_PROFILE` to select one profile. Setting both is rejected. An explicit config handle takes precedence over these environment settings. The `memguard run` launcher supplies one variable only after verifying a dynamic dependency on the memguard shared library; the application must call `mg_initialize(NULL)` to use it.
+
 ## Allocation semantics
 
 - `mg_malloc(0)` and zero-sized `mg_calloc` requests fail with `MG_STATUS_INVALID_ARGUMENT`.

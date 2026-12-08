@@ -51,6 +51,7 @@ MG_API uint64_t mg_stats_dropped_events(const mg_stats_t *stats);
 MG_API uint64_t mg_stats_small_slab_count(const mg_stats_t *stats);
 MG_API uint64_t mg_stats_medium_span_leases(const mg_stats_t *stats);
 
+/* With NULL, loads MEMGUARD_CONFIG or MEMGUARD_PROFILE when set; the variables are exclusive. */
 MG_API mg_status_t mg_initialize(const mg_config_t *config);
 MG_API mg_status_t mg_shutdown(void);
 MG_API void *mg_malloc(size_t size);
