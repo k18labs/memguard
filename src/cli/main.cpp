@@ -66,8 +66,8 @@ int show_capabilities() {
               << " bytes\n"
               << "non-executable virtual-memory pages: "
               << (capabilities.non_executable_pages ? "available" : "unavailable") << '\n'
-              << "allocator: not implemented\n"
-              << "runtime protection profiles: not implemented\n";
+              << "allocator: available (development build, one mapping per allocation)\n"
+              << "runtime protection profiles: partial; see DESIGN.md for uncovered requirements\n";
     return capabilities.page_size != 0 && capabilities.allocation_granularity != 0 ? 0 : 1;
 }
 
@@ -106,7 +106,7 @@ int run_doctor() {
     }
 
     std::cout << "virtual memory: reserve, commit, protection changes, and release passed\n"
-              << "allocator and runtime: not implemented; no heap protections were tested\n";
+              << "allocator and runtime: not exercised by this check\n";
     return 0;
 }
 
