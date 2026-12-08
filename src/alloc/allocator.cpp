@@ -5,11 +5,13 @@
 #include "memguard/core/checked_math.hpp"
 #include "memguard/meta/metadata_store.hpp"
 #include "memguard/platform/virtual_memory.hpp"
+#include "../platform/emergency_report.hpp"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -220,7 +222,8 @@ bool release_slot(AllocatorState& runtime,
         emit(runtime, trace::EventType::METADATA_CORRUPTION,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
              trace::EventAction::terminate);
-        std::terminate();
+        platform::emergency_report("MEMGUARD_FATAL: METADATA_CORRUPTION\n");
+        platform::emergency_terminate(128 + SIGABRT);
     }
     return_slot(runtime, owner_index);
     return true;

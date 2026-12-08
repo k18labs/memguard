@@ -3,6 +3,7 @@
 #include "memguard/alloc/allocator.hpp"
 #include "memguard/policy/config.hpp"
 #include "memguard/report/json_report.hpp"
+#include "../platform/emergency_report.hpp"
 
 #include <array>
 #include <cstring>
@@ -16,12 +17,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#endif
 
 struct mg_config { memguard::policy::RuntimeConfig value; };
 struct mg_stats { memguard::alloc::Statistics value{}; };
@@ -62,19 +57,23 @@ mg_status_t convert(memguard::alloc::Error e) noexcept {
     return MG_STATUS_RESOURCE_FAILURE;
 }
 mg_status_t publish(mg_status_t s) noexcept { last_status = s; return s; }
-[[noreturn]] void terminate_critical() noexcept {
-#ifdef _WIN32
-    TerminateProcess(GetCurrentProcess(), static_cast<UINT>(MG_STATUS_METADATA_CORRUPTION));
-#else
-    std::terminate();
-#endif
-    std::abort();
+[[noreturn]] void terminate_critical(const mg_status_t status) noexcept {
+    const char* message = "MEMGUARD_FATAL: METADATA_CORRUPTION\n";
+    switch (status) {
+    case MG_STATUS_INVALID_POINTER: message = "MEMGUARD_FATAL: INVALID_FREE\n"; break;
+    case MG_STATUS_DOUBLE_FREE: message = "MEMGUARD_FATAL: DOUBLE_FREE\n"; break;
+    case MG_STATUS_REDZONE_CORRUPTION: message = "MEMGUARD_FATAL: MEMORY_FAULT\n"; break;
+    case MG_STATUS_METADATA_CORRUPTION: break;
+    default: message = "MEMGUARD_FATAL: UNKNOWN\n"; break;
+    }
+    memguard::platform::emergency_report(message);
+    memguard::platform::emergency_terminate(static_cast<int>(status));
 }
 mg_status_t enforce_status(mg_status_t s) noexcept {
     publish(s);
     if (s == MG_STATUS_INVALID_POINTER || s == MG_STATUS_DOUBLE_FREE ||
         s == MG_STATUS_REDZONE_CORRUPTION || s == MG_STATUS_METADATA_CORRUPTION) {
-        terminate_critical();
+        terminate_critical(s);
     }
     return s;
 }

@@ -20,6 +20,7 @@ add_library(memguard_core STATIC
     src/meta/metadata_store.cpp
     src/policy/config.cpp
     src/platform/virtual_memory.cpp
+    src/platform/emergency_report.cpp
     src/report/json_report.cpp
 )
 add_library(memguard::core ALIAS memguard_core)
@@ -46,6 +47,7 @@ if(MEMGUARD_BUILD_SHARED)
         src/meta/metadata_store.cpp
         src/policy/config.cpp
         src/platform/virtual_memory.cpp
+        src/platform/emergency_report.cpp
         src/report/json_report.cpp
     )
     add_library(memguard::shared ALIAS memguard_shared)

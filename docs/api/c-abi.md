@@ -21,6 +21,7 @@ Configuration calls build a complete snapshot rather than layering fields. A new
 - `mg_aligned_alloc` requires a power-of-two alignment at least `sizeof(void*)`, and `size` must be a multiple of the requested alignment.
 - Release every allocation with `mg_free` from the same active memguard runtime.
 - Invalid free, double free, redzone corruption, and metadata corruption terminate the process after recording the C API status where possible.
+- Before terminating for these confirmed critical errors, the runtime writes a fixed `MEMGUARD_FATAL` event name directly to standard error using a bounded OS write. The reporting helper itself does not allocate, acquire locks, capture symbols, or persist a full report; the bounded event buffer remains available to ordinary report processing when execution can continue.
 
 `mg_last_error` is thread local. It describes the most recent C API call on that thread. Null config/statistics handles are rejected by operations that require them; destroying a null handle is allowed.
 
