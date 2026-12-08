@@ -11,6 +11,8 @@ foreach(expected IN ITEMS
         "\"repeats\":3"
         "\"threads\":2"
         "\"sample_count\":768"
+        "\"iterations\":128"
+        "\"total_operations_per_run\":256"
         "\"p50_ns\":"
         "\"p95_ns\":"
         "\"p99_ns\":"

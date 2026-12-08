@@ -694,8 +694,9 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
               << "\"architecture\":\"" << architecture_name() << "\","
               << "\"compiler\":\"" << compiler_name() << "\","
               << "\"build_type\":\"" << build_type() << "\","
-              << "\"workload\":{\"iterations_per_thread\":" << iterations
-              << ",\"threads\":" << thread_count << ",\"total_operations_per_run\":"
+              << "\"workload\":{\"iterations\":" << iterations
+              << ",\"iterations_per_thread\":" << iterations << ",\"threads\":" << thread_count
+              << ",\"total_operations_per_run\":"
               << iterations * thread_count << ",\"repeats\":" << repeats
               << ",\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536],"
               << "\"operation\":\"allocate-write-free\"},\"results\":[";
