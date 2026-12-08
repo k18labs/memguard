@@ -133,13 +133,13 @@ Files: `src/cli/`, `examples/`, `benchmarks/`, `docs/api/`, `docs/platform/`.
 
 - [x] Implement `version`, `capabilities`, `doctor`, and `config validate`; capability output reports partial profile coverage and `doctor` limits claims to the virtual-memory checks it runs.
 - [x] Implement bounded report inspection/formatting and a deterministic benchmark.
-- [ ] Implement an explicitly linked application launch command; standalone `report` still only sees the CLI process, while linked applications persist reports with `mg_flush_reports`.
-- [ ] Preserve child exit status and distinguish launcher errors; reject unsupported integration instead of implying arbitrary binary protection.
-- [x] Add runnable C ABI and C++ RAII examples; the benchmark remains a deterministic small-allocation comparison that prints workload/compiler/OS/configuration metadata.
+- [x] Implement an explicitly linked application launch command; standalone `report` still only sees the CLI process, while linked applications persist reports with `mg_flush_reports`.
+- [x] Preserve child exit status and distinguish launcher errors; reject unsupported integration instead of implying arbitrary binary protection.
+- [x] Add runnable C ABI and C++ RAII examples; the benchmark prints repeated throughput runs and sampled p50/p95/p99 latency for a deterministic small-allocation comparison.
 - [x] Verify CLI success/error cases and package its early command set; CTest covers success, invalid schema, and downstream static/shared linking.
 - [x] Verify report inspection/formatting, benchmark, and C/C++ samples; CTest builds and runs the samples.
 
-Progress note: `inspect` now validates bounded JSON syntax, the schema-v1 root and event fields, duplicate keys, UTF-8, nesting depth, and the 1 MiB file limit. Bounded JSON/SARIF output and a deterministic allocation/free comparison command are covered by CLI tests. The standalone `report` command currently reports only events in its own fresh process; config-backed report persistence, an explicit application launcher, sample applications, and richer profiling modes remain open.
+Progress note: `inspect` validates bounded JSON syntax, the schema-v1 root and event fields, duplicate keys, UTF-8, nesting depth, and the 1 MiB file limit. Bounded JSON/SARIF output and the allocation/free comparison command are covered by CLI tests. The benchmark includes repeated throughput runs and sampled latency percentiles, but scaling, RSS, fragmentation, application workloads, hardware metadata, and alternative allocators remain open. The standalone `report` command reports only events in its own fresh process; linked applications persist reports with `mg_flush_reports`.
 
 ### Task 8: CI, packaging, security documentation, and release gates
 
