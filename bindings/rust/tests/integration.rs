@@ -4,6 +4,16 @@ use std::sync::Mutex;
 static RUNTIME_LOCK: Mutex<()> = Mutex::new(());
 
 #[test]
+fn c_enum_layout_matches_rust_repr_c_types() {
+    assert_eq!(std::mem::size_of::<Status>(), std::mem::size_of::<std::ffi::c_int>());
+    assert_eq!(std::mem::size_of::<Profile>(), std::mem::size_of::<std::ffi::c_int>());
+    assert_eq!(Status::Ok as std::ffi::c_int, 0);
+    assert_eq!(Status::ParseError as std::ffi::c_int, 13);
+    assert_eq!(Profile::Performance as std::ffi::c_int, 0);
+    assert_eq!(Profile::Diagnostic as std::ffi::c_int, 3);
+}
+
+#[test]
 fn owned_allocations_preserve_data_and_alignment() {
     let _lock = RUNTIME_LOCK.lock().expect("runtime lock");
     let mut runtime = Runtime::new(Profile::Balanced).expect("runtime starts");

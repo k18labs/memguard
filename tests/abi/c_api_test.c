@@ -21,6 +21,9 @@
     } \
 } while (0)
 
+typedef char mg_status_uses_c_int[(sizeof(mg_status_t) == sizeof(int)) ? 1 : -1];
+typedef char mg_profile_uses_c_int[(sizeof(mg_profile_t) == sizeof(int)) ? 1 : -1];
+
 int main(void) {
     const char *blocker = "memguard-c-abi-output-blocker";
     (void)remove("memguard-c-abi-output-blocker/memguard-report.json");
@@ -87,6 +90,13 @@ int main(void) {
     report_contents[report_size] = '\0';
     assert(strstr(report_contents, "\"event\":\"EVENT_LOSS\"") != NULL);
 
+    unsigned char *live_at_shutdown = (unsigned char *)mg_malloc(24);
+    assert(live_at_shutdown != NULL);
+    memset(live_at_shutdown, 0xa7, 24);
+    assert(mg_shutdown() == MG_STATUS_BUSY);
+    assert(mg_last_error() == MG_STATUS_BUSY);
+    for (size_t i = 0; i < 24; ++i) assert(live_at_shutdown[i] == 0xa7);
+    mg_free(live_at_shutdown);
     assert(mg_shutdown() == MG_STATUS_OK);
 
     assert(remove("memguard-c-abi-output-blocker/memguard-report.json") == 0);

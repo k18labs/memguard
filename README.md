@@ -2,7 +2,7 @@
 
 Cross-platform heap hardening, allocation management, and runtime diagnostics for native applications.
 
-> **Status:** early development. The current code includes checked arithmetic, Windows/Linux virtual-memory primitives, bounded ownership metadata and diagnostic event storage, schema-v1 configuration validation, a C ABI, and bounded JSON/SARIF reports. Unguarded allocations up to 2 KiB with alignment up to 64 bytes use fixed-capacity 64 KiB slabs. Unguarded requests above 2 KiB with alignment up to 4 KiB and reservation needs through 64 KiB use fixed-capacity 1 MiB spans. Guarded, larger, and more highly aligned requests use dedicated virtual-memory mappings. Config-backed CLI reporting, application launch integration, fault handling, and release validation remain in progress. Pool thresholds are provisional and have not been empirically tuned. Protection coverage depends on the selected policy and platform capabilities.
+> **Status:** early development. The current code includes checked arithmetic, Windows/Linux virtual-memory primitives, bounded ownership metadata and diagnostic event storage, schema-v1 configuration validation, a C ABI, bounded JSON/SARIF reports, emergency critical-error output, and an explicitly linked application launcher. Unguarded allocations up to 2 KiB with alignment up to 64 bytes use fixed-capacity 64 KiB slabs. Unguarded requests above 2 KiB with alignment up to 4 KiB and reservation needs through 64 KiB use fixed-capacity 1 MiB spans. Guarded, larger, and more highly aligned requests use dedicated virtual-memory mappings. The standalone `report` command covers only its own process; linked applications persist reports through `mg_flush_reports`. OS fault notification and offline symbolization are not implemented. Pool thresholds are provisional and have not been empirically tuned. Protection coverage depends on the selected policy and platform capabilities. A tag-triggered release workflow is in place, but its first run remains pending.
 
 ## Design
 
@@ -36,7 +36,11 @@ Initial native implementation work targets Windows and Linux x86-64. macOS devel
 
 ## Security scope
 
-memguard is planned as an in-process heap hardening aid. It is not a process sandbox and does not provide universal memory safety. No implementation, security audit, or benchmark results are claimed at this stage.
+memguard is an early in-process heap hardening implementation. It is not a process sandbox and does not provide universal memory safety. No independent security audit or comparative benchmark results are claimed.
+
+## Releases
+
+Version tags trigger native Linux and Windows Release builds, Rust dependency auditing, SPDX SBOM generation, and signed GitHub provenance attestations for the published archives. See [docs/RELEASING.md](docs/RELEASING.md) for package contents and verification commands. Attestations verify build provenance; they are not platform code signatures.
 
 ## License
 

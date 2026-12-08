@@ -82,7 +82,7 @@ Files: `src/alloc/`, `src/guard/`, `src/quarantine/`, `src/policy/`, public core
 - [x] Verify all-guard mode routes small requests to dedicated guarded mappings and updates live guard utilization.
 - [x] Add a deterministic mixed allocation/free/realloc sequence that checks content preservation and heap invariants.
 - [x] Cover lifecycle, invalid/double free while tracked, checked overflow, failed realloc preservation, concurrency, guards, redzones, and bounded capacity exhaustion.
-- [ ] Add OS virtual-memory failure injection for allocator reservation/commit fallback paths.
+- [x] Add OS virtual-memory failure injection for allocator reservation/commit fallback paths.
 - [x] Commit and push the verified allocator increments.
 
 ### Task 4: Versioned configuration and runtime
@@ -95,7 +95,7 @@ Files: `configs/`, `schemas/`, `src/policy/`, `src/runtime/`, `tests/unit/config
 - [x] Test the documented config, defaults for every profile, malformed/unsupported schema, duplicate/unknown keys, invalid types, limits, compatibility rules, comments, strings, privacy defaults, and direct typed-config enum/schema validation.
 - [x] Run a deterministic parser fuzz-smoke across a valid seed's single-byte mutations and truncations plus 2,048 bounded random byte inputs; accepted values are revalidated.
 - [x] Reject schema-v1 requests to include memory contents, environment values, or absolute paths until report sources support them.
-- [ ] Test initialization failures and protection degradation after the runtime coordinator exists.
+- [x] Test initialization failures and protection degradation after the runtime coordinator exists.
 - [x] Commit and push.
 
 Verification recorded: `memguard_config_test` passes on Windows x64; the current full debug/release/sanitizer runs cover the configuration CTest.
@@ -108,7 +108,7 @@ Files: `src/trace/`, `src/report/`, `src/symbol/`, `tests/diagnostics/`, `schema
 - [x] Add allocator counters, report event loss from the drop counter, and produce bounded offline JSON reporting with privacy-safe defaults.
 - [x] Honor `allocation_tracking = false` by suppressing routine lifecycle events while retaining safety/protection events and allocator metadata.
 - [x] Add SARIF output with confidence/severity/action fields and explicit report diagnostics.
-- [ ] Add emergency fault-safe reporting boundaries that avoid locks, ordinary allocation, and symbolization.
+- [x] Add emergency fault-safe reporting boundaries that avoid locks, ordinary allocation, and symbolization.
 - [x] Test event FIFO, capacity/loss count, reuse, vocabulary, and concurrent producer/consumer behavior.
 - [x] Test report byte limits, JSON/SARIF escaping, privacy exclusions, and failure isolation.
 
@@ -121,7 +121,7 @@ Files: `include/memguard/memguard.h`, `src/abi/`, `include/memguard/memguard.hpp
 
 - [x] Define opaque config/stats lifetimes and accessors, null/zero semantics, error codes, and thread-safety contracts.
 - [x] Implement exception-contained ABI calls; C++ RAII and allocator adapters; Rust ownership wrappers.
-- [ ] Review ABI compatibility before the v1.0 stability commitment; optional Rust global allocator remains future work.
+- [ ] Complete ABI review before the v1.0 stability commitment; enum layout and shutdown-retry behavior now have C/Rust/C++ tests, while shared-library export checks and concurrent report/shutdown semantics remain open. Optional Rust global allocator remains future work.
 - [x] Compile and run independent C, C++, and Rust clients; verify matching ownership paths.
 - [x] Commit and push.
 
@@ -147,7 +147,7 @@ Files: `.github/workflows/`, `packaging/`, `README.md`, `SECURITY.md`, `CONTRIBU
 
 - [x] Add native CI for Windows x64 and Linux x64; CI reports native builds/tests separately per runner.
 - [x] Add install/export/package metadata and build a static and shared downstream CMake consumer with `find_package(memguard CONFIG REQUIRED)`.
-- [ ] Add SBOM generation, dependency audit, and signed release artifact workflow.
+- [x] Add tag-triggered Rust dependency audit, SPDX SBOM generation, and signed GitHub provenance attestations for Linux/Windows release archives; tag-run verification remains pending.
 - [x] Document the threat model, limitations, support matrix, ABI/ownership rules, performance goals as unverified targets, and release review gates.
 - [ ] Run the full build, tests, fuzz smoke checks, examples, and packaging checks; review every design requirement; commit and push.
 

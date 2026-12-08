@@ -40,6 +40,12 @@ int main() {
         }
     }
 
+    auto outstanding = memguard::allocate_bytes(24);
+    if (!outstanding) return 8;
+    static_cast<unsigned char*>(outstanding.get())[0] = 0xa7;
+    if (runtime.close() != MG_STATUS_BUSY ||
+        static_cast<unsigned char*>(outstanding.get())[0] != 0xa7) return 9;
+    outstanding.reset();
     if (runtime.close() != MG_STATUS_OK) return 5;
     std::cout << "C++ wrapper tests passed\n";
     return 0;
