@@ -1,6 +1,7 @@
 #include "memguard/platform/virtual_memory.hpp"
 #include "memguard/policy/config.hpp"
 #include "memguard/alloc/allocator.hpp"
+#include "memguard/report/json_report.hpp"
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #ifndef MEMGUARD_VERSION
 #define MEMGUARD_VERSION "0.1.0"
@@ -40,6 +42,7 @@ void print_usage(std::ostream& output) {
               "  memguard doctor\n"
               "  memguard config validate FILE\n"
               "  memguard inspect REPORT.json\n"
+              "  memguard report --format json|sarif\n"
               "  memguard benchmark [--iterations COUNT]\n";
 }
 
@@ -496,6 +499,61 @@ int validate_config(const char* path) {
     return 0;
 }
 
+int report_command(const int argc, char** const argv) {
+    if (argc != 4 || std::string_view(argv[2]) != "--format") {
+        std::cerr << "report: expected --format json|sarif\n";
+        return 2;
+    }
+    const std::string_view format(argv[3]);
+    if (format != "json" && format != "sarif") {
+        std::cerr << "report: format must be json or sarif\n";
+        return 2;
+    }
+
+    memguard::policy::RuntimeConfig config{};
+    memguard::alloc::Error error{};
+    if (!memguard::alloc::initialize(config, &error)) {
+        std::cerr << "report: could not initialize allocator\n";
+        return 1;
+    }
+    int result = 0;
+    try {
+        std::vector<memguard::trace::Event> events;
+        events.reserve(memguard::trace::EventBuffer::kCapacity);
+        memguard::trace::Event event{};
+        while (events.size() < memguard::trace::EventBuffer::kCapacity &&
+               memguard::alloc::try_read_event(&event)) events.push_back(event);
+
+        memguard::alloc::Statistics statistics{};
+        std::string output;
+        if (!memguard::alloc::get_statistics(&statistics, &error)) {
+            std::cerr << "report: could not read allocator statistics\n";
+            result = 1;
+        } else {
+            const bool built = format == "json"
+                ? memguard::report::build_json_report(events, "balanced", statistics.dropped_events,
+                    static_cast<std::size_t>(config.max_report_bytes), &output)
+                : memguard::report::build_sarif_report(events, "balanced", statistics.dropped_events,
+                    static_cast<std::size_t>(config.max_report_bytes), &output);
+            if (!built) {
+                std::cerr << "report: report exceeds configured byte limit\n";
+                result = 1;
+            } else {
+                std::cout << output << '\n';
+                if (!std::cout) result = 1;
+            }
+        }
+    } catch (...) {
+        std::cerr << "report: could not build report\n";
+        result = 1;
+    }
+    if (!memguard::alloc::shutdown(&error)) {
+        std::cerr << "report: allocator shutdown failed\n";
+        result = 1;
+    }
+    return result;
+}
+
 } // namespace
 
 int main(const int argc, char** const argv) {
@@ -537,6 +595,9 @@ int main(const int argc, char** const argv) {
     }
     if (command == "benchmark") {
         return benchmark_command(argc, argv);
+    }
+    if (command == "report") {
+        return report_command(argc, argv);
     }
     if (command == "inspect" && argc == 3) {
         return inspect_report(argv[2]);

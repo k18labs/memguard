@@ -146,6 +146,10 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_test(NAME memguard.cli.inspect_invalid
         COMMAND memguard_cli inspect ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/reports/invalid.json)
     set_tests_properties(memguard.cli.inspect_invalid PROPERTIES WILL_FAIL TRUE)
+    add_test(NAME memguard.cli.report_json COMMAND memguard_cli report --format json)
+    add_test(NAME memguard.cli.report_sarif COMMAND memguard_cli report --format sarif)
+    add_test(NAME memguard.cli.report_invalid COMMAND memguard_cli report --format xml)
+    set_tests_properties(memguard.cli.report_invalid PROPERTIES WILL_FAIL TRUE)
 
     add_test(NAME memguard.package_consumer
         COMMAND ${CMAKE_COMMAND}
