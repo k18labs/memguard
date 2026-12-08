@@ -477,6 +477,57 @@ void test_virtual_memory_failure_fallbacks() {
            "failed reserve and commit paths leave runtime cleanly stoppable");
 }
 
+void test_initialization_failure_and_protection_degradation() {
+    using namespace memguard;
+    using platform::testing::Operation;
+    using platform::testing::clear_capabilities_override;
+    using platform::testing::fail_next;
+    using platform::testing::override_capabilities;
+
+    alloc::Error error{};
+    const auto native = platform::memory_capabilities();
+    override_capabilities(platform::MemoryCapabilities{0, native.allocation_granularity,
+                                                        native.non_executable_pages});
+    expect(!alloc::initialize(policy::RuntimeConfig{}, &error),
+           "runtime rejects unavailable page-size capability");
+    expect(error == alloc::Error::resource_failure,
+           "missing mandatory page size is classified as resource failure");
+    override_capabilities(platform::MemoryCapabilities{native.page_size,
+        native.allocation_granularity, false});
+    expect(!alloc::initialize(policy::RuntimeConfig{}, &error),
+           "runtime rejects executable-capable memory configuration");
+    expect(error == alloc::Error::resource_failure,
+           "missing non-executable page support is classified as resource failure");
+    clear_capabilities_override();
+
+    policy::RuntimeConfig optional{};
+    optional.thread_cache = true;
+    expect(alloc::initialize(optional, &error),
+           "runtime starts when optional thread cache is requested");
+    trace::Event event{};
+    bool saw_degradation = false;
+    while (alloc::try_read_event(&event)) {
+        saw_degradation |= event.type == trace::EventType::PROTECTION_DEGRADED;
+    }
+    expect(saw_degradation, "unavailable optional feature emits a degradation event");
+    expect(alloc::shutdown(&error), "optional-feature runtime shuts down");
+
+    expect(alloc::initialize(policy::RuntimeConfig{}, &error),
+           "runtime initializes for protection degradation test");
+    void* allocation = alloc::allocate(128, alignof(std::max_align_t), false, &error);
+    expect(allocation != nullptr, "guarded allocation succeeds before protection failure");
+    fail_next(Operation::protect);
+    expect(alloc::deallocate(allocation, &error),
+           "failed quarantine protection does not suppress release");
+    saw_degradation = false;
+    while (alloc::try_read_event(&event)) {
+        saw_degradation |= event.type == trace::EventType::PROTECTION_DEGRADED;
+    }
+    expect(saw_degradation, "failed quarantine protection emits a degradation event");
+    platform::testing::clear_failures();
+    expect(alloc::shutdown(&error), "degraded protection runtime shuts down");
+}
+
 } // namespace
 
 int main() {
@@ -494,6 +545,7 @@ int main() {
     test_disabled_allocation_tracking_suppresses_routine_events();
     test_concurrent_allocation_lifecycle();
     test_virtual_memory_failure_fallbacks();
+    test_initialization_failure_and_protection_degradation();
     if (failures != 0) {
         std::cerr << failures << " allocator assertion(s) failed\n";
         return 1;

@@ -25,6 +25,8 @@ namespace {
 
 #ifdef MEMGUARD_ENABLE_TEST_HOOKS
 std::atomic<std::size_t> failures[4]{};
+MemoryCapabilities test_capabilities{};
+std::atomic<bool> has_test_capabilities{false};
 
 bool should_fail(const std::size_t index) noexcept {
     auto remaining = failures[index].load(std::memory_order_relaxed);
@@ -77,6 +79,9 @@ VirtualRegion::~VirtualRegion() noexcept {
 }
 
 MemoryCapabilities memory_capabilities() noexcept {
+#ifdef MEMGUARD_ENABLE_TEST_HOOKS
+    if (has_test_capabilities.load(std::memory_order_acquire)) return test_capabilities;
+#endif
 #if defined(_WIN32)
     SYSTEM_INFO info{};
     GetSystemInfo(&info);
@@ -211,6 +216,15 @@ void fail_next(const Operation operation, const std::size_t count) noexcept {
 
 void clear_failures() noexcept {
     for (auto& failure : failures) failure.store(0, std::memory_order_relaxed);
+}
+
+void override_capabilities(const MemoryCapabilities capabilities) noexcept {
+    test_capabilities = capabilities;
+    has_test_capabilities.store(true, std::memory_order_release);
+}
+
+void clear_capabilities_override() noexcept {
+    has_test_capabilities.store(false, std::memory_order_release);
 }
 } // namespace testing
 #endif
