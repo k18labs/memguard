@@ -1,0 +1,135 @@
+# memguard Full Build Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Implement the memguard design as a usable, documented, cross-platform C++20 heap hardening library with C/C++/Rust interfaces, a CLI, diagnostics, configuration, benchmarks, and release automation.
+
+**Architecture:** Keep a small dependency-free C++20 core behind platform virtual-memory and synchronization adapters. Build separate allocator, metadata, policy, runtime, bounded diagnostics/reporting, C ABI, C++ wrapper, CLI, and Rust crate targets. Treat feature coverage and platform support as explicit capabilities, and report limitations instead of claiming unsupported behavior.
+
+**Tech Stack:** C++20, CMake, CTest, C ABI, C++ standard library, Windows VirtualAlloc, POSIX mmap/mprotect, Rust stable, GitHub Actions.
+
+**Spec:** `DESIGN.md`
+
+## Global Constraints
+
+- Native implementation: C++20; build: CMake and CTest.
+- Initial native implementation target: Linux and Windows x86-64; do not implement, build, or test macOS until requested.
+- Public C ABI must not allow exceptions to cross the boundary; failed realloc preserves the original allocation.
+- Configuration schema version is 1; memory contents and environment variables are excluded from reports by default.
+- Diagnostics and quarantine are bounded; event loss is reported.
+- The runtime is an in-process heap hardening aid, not a sandbox or universal memory safety system.
+- No mandatory telemetry, cloud service, daemon, or container dependency.
+- Third-party dependencies require a concrete need; prefer the standard library and OS APIs.
+- Keep the GitHub repository current with each coherent, verified implementation increment.
+
+## Review Focus
+
+- Size and alignment overflow must fail without corrupting allocator state; checked-arithmetic and API boundary tests cover both.
+- A failed realloc must leave the old pointer and contents usable; allocator failure-injection tests cover it.
+- Concurrent lifecycle operations must not duplicate ownership or corrupt accounting; multithreaded lifecycle tests cover it.
+- Unknown or invalid security-sensitive TOML settings must be rejected before initialization; parser/profile tests cover it.
+- Exhausted event and quarantine capacity must stay bounded and visibly report dropped events or degraded coverage; diagnostics and resource-bound tests cover it.
+
+---
+
+## File Structure
+
+- `include/memguard/`: public C, C++, and core headers.
+- `src/core/`, `src/alloc/`, `src/meta/`, `src/guard/`, `src/quarantine/`: checked math, allocation, ownership records, guard mappings, delayed reuse.
+- `src/platform/`: narrow OS virtual-memory and page capability implementations.
+- `src/runtime/`, `src/policy/`: initialization, immutable configuration, protection profiles.
+- `src/trace/`, `src/report/`, `src/symbol/`: bounded events, JSON/SARIF output, offline symbol support.
+- `src/abi/`, `src/cli/`: exception-safe C API and command line.
+- `bindings/c/`, `bindings/cpp/`, `bindings/rust/`: native integration examples and Rust safe wrappers.
+- `tests/`: unit, lifecycle, concurrency, protection, ABI, compatibility, parser, and regression tests.
+- `benchmarks/`, `fuzz/`, `examples/`, `configs/`, `schemas/`, `docs/`, `packaging/`, `.github/workflows/`: user integration, reproducible measurement, validation, and release materials.
+
+## Tasks
+
+### Task 1: Build foundation and checked core
+
+Files: `CMakeLists.txt`, `CMakePresets.json`, `include/memguard/core/checked_math.hpp`, `tests/unit/core/checked_math_test.cpp`, `.gitignore`.
+
+- [ ] Add a dependency-free CTest harness and C++20 static/shared library targets.
+- [ ] Add failing tests for checked add/multiply, zero, exact maximum, and overflow.
+- [ ] Implement constexpr checked arithmetic and rerun the tests.
+- [x] Configure debug, release, sanitizer, and benchmark presets.
+- [x] Build and run CTest on Windows x64; commit and push.
+
+Verification recorded: `cmake --preset debug`, `cmake --build --preset debug --parallel`, `ctest --preset debug` (1/1 passed), and `cmake --install out/build/debug --prefix out/install/debug` on Windows x64.
+
+### Task 2: Platform memory and bounded metadata
+
+Files: `src/platform/`, `src/meta/`, `include/memguard/core/`, `tests/unit/platform/`, `tests/unit/meta/`.
+
+- [ ] Add native page-size, reserve, commit/protect, and release APIs for Windows and Linux.
+- [ ] Add bounded ownership records stored separately from user payloads, synchronized lifecycle transitions, and capability reporting.
+- [ ] Test page alignment, invalid transitions, capacity exhaustion, resource failures, and metadata invariants.
+- [ ] Build and run CTest on Windows and Linux native CI runners; commit and push.
+
+### Task 3: Allocator lifecycle and protection profiles
+
+Files: `src/alloc/`, `src/guard/`, `src/quarantine/`, `src/policy/`, public core headers, `tests/correctness/`, `tests/concurrency/`, `tests/protection/`.
+
+- [ ] Implement size classes/slabs, medium spans, large virtual mappings, standard alignment, calloc, realloc, release, allocation budgets, and ownership validation.
+- [ ] Implement selective guarded allocations, checked redzones, secure clearing, and independently bounded quarantine according to the four profiles.
+- [ ] Test lifecycle, invalid/double free while tracked, overflow, failed realloc preservation, concurrency, guards, redzones, and resource exhaustion.
+- [ ] Commit and push the verified allocator increments.
+
+### Task 4: Versioned configuration and runtime
+
+Files: `configs/`, `schemas/`, `src/policy/`, `src/runtime/`, `tests/unit/config/`, `tests/unit/runtime/`.
+
+- [ ] Implement TOML schema version 1 parsing, profile defaults, bounded limits, precedence, and strict rejection of unknown security-sensitive keys.
+- [ ] Enforce mandatory protection initialization failures and report optional protection degradation.
+- [ ] Test malformed, unsupported, out-of-range, conflicting, and valid configurations and initialization failures.
+- [ ] Commit and push.
+
+### Task 5: Bounded diagnostics and reports
+
+Files: `src/trace/`, `src/report/`, `src/symbol/`, `tests/diagnostics/`, `schemas/`.
+
+- [ ] Add bounded event collection, counters, event-loss accounting, and offline JSON reporting with privacy-safe defaults.
+- [ ] Add SARIF output, confidence/severity/action fields, explicit capability/degradation data, and fault-safe reporting boundaries.
+- [ ] Test full buffers, report byte limits, escaping, loss accounting, privacy exclusions, and failure isolation.
+- [ ] Commit and push.
+
+### Task 6: Stable C ABI and language adapters
+
+Files: `include/memguard/memguard.h`, `src/abi/`, `include/memguard/memguard.hpp`, `bindings/c/`, `bindings/cpp/`, `bindings/rust/`, `tests/abi/`, `tests/compatibility/`.
+
+- [ ] Define opaque config/stats lifetimes and accessors, null/zero semantics, error codes, and thread-safety contracts.
+- [ ] Implement exception-contained ABI calls; C++ RAII and allocator adapters; Rust ownership wrappers and optional global allocator.
+- [ ] Compile and run independent C, C++, and Rust clients; verify ABI layout and matching ownership.
+- [ ] Commit and push.
+
+### Task 7: CLI, examples, and benchmarks
+
+Files: `src/cli/`, `examples/`, `benchmarks/`, `docs/api/`, `docs/platform/`.
+
+- [ ] Implement version, capabilities, doctor, config validation, report inspection/formatting, benchmark, and explicit-link launch commands.
+- [ ] Preserve child exit status and distinguish launcher errors; reject unsupported integration instead of implying arbitrary binary protection.
+- [ ] Add runnable C/C++ examples and reproducible allocator comparison output with workload/compiler/OS/configuration metadata.
+- [ ] Verify CLI success/error cases and sample integrations; commit and push.
+
+### Task 8: CI, packaging, security documentation, and release gates
+
+Files: `.github/workflows/`, `packaging/`, `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `LICENSE`, `docs/`.
+
+- [ ] Add native CI for Windows and Linux and report cross-build separately from native tests.
+- [ ] Add install/export/package metadata, SBOM generation, dependency audit, and signed release artifact workflow.
+- [ ] Document the threat model, limitations, support matrix, ABI/ownership rules, performance goals as unverified targets, and release review gates.
+- [ ] Run the full build, tests, fuzz smoke checks, examples, and packaging checks; review every design requirement; commit and push.
+
+## Verification
+
+- Each task's CTest/build command must pass on its target runner before the task is committed and pushed.
+- The last verification must cover the full supported build/test matrix, C/C++/Rust integrations, CLI fixtures, configuration validation, and package outputs.
+- Maintain an explicit requirement checklist against `DESIGN.md`; an unavailable or unvalidated platform stays unsupported in the published support matrix.
+
+## Decisions
+
+- Implementation proceeds in coherent slices because the design covers multiple independently testable subsystems. This preserves the requested complete scope while keeping every pushed state buildable.
+- Initial integration remains explicit linking, as specified; the launcher must validate support and never imply that arbitrary binaries are instrumented.
+- Performance thresholds in `DESIGN.md` remain goals until reproducible benchmark evidence exists.
+- macOS development and CI are explicitly deferred by the user; no macOS implementation or validation is part of this plan.

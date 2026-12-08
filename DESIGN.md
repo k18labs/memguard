@@ -1,0 +1,317 @@
+# memguard — Technical Design Specification
+
+**K18Labs | v0.1.0-draft | Implementation specification**
+
+Memory hardening, allocation management and runtime diagnostics for native applications.
+
+## 1. Project identity
+
+| Property | Decision |
+|---|---|
+| Repository | `k18labs/memguard` |
+| Implementation | C++20 |
+| Build | CMake, CTest |
+| License | Apache-2.0 (proposed) |
+| CLI | `memguard` |
+| Library | `libmemguard` / `memguard.dll` |
+| Platforms | Linux, Windows, macOS |
+| Architectures | x86-64, ARM64 |
+| Configuration | TOML, versioned |
+| Reports | JSON, optional SARIF |
+| Branding | M4 protected core; #F87171 accent, #EDEDED strokes |
+
+## 2. Vision and scope
+
+Provide a standalone, locally operated framework combining production heap hardening, runtime protection and development diagnostics. Support C, C++ and Rust callers through a stable C ABI. No cloud service, daemon, mandatory telemetry or container dependency. Prioritize correctness, compatibility, bounded resource consumption and transparent reporting of protection coverage.
+
+Non-goals for the initial release: universal memory safety, arbitrary binary instrumentation, stack checking, uninitialized-read detection, data-race detection, kernel protection, and hostile-process containment. An allocator is not a sandbox.
+
+## 3. Language and build architecture
+
+C++20 is the selected implementation language, not a claim of superiority in measured performance. Use RAII for resource ownership, explicit lifetime contracts, checked arithmetic, narrow platform abstractions and compile-time assertions. Prefer simple types and small dependency surfaces. Avoid dynamic allocation in allocator bootstrap, critical failure handling and allocator-internal bookkeeping paths. Do not allow exceptions across the C ABI. Keep exception and RTTI requirements out of the allocator core where practical; tooling may use standard library facilities. No handwritten assembly unless measurements justify it.
+
+CMake targets separate the core, platform adapters, runtime, public ABI, diagnostics and CLI. Support Clang, GCC and MSVC on appropriate platforms. Use CMake presets for debug, release, sanitizer and benchmark builds. Publish static and shared library variants with explicit compatibility documentation.
+
+## 4. Architecture
+
+```mermaid
+flowchart TD
+    A[C / C++ / Rust applications] --> B[Stable C ABI and native adapters]
+    B --> R[Runtime coordinator]
+    R --> C[Allocator core]
+    R --> P[Protection and policy]
+    C --> M[Metadata and lifecycle]
+    P --> Q[Quarantine and guarded allocations]
+    C --> D[Bounded diagnostics]
+    P --> D
+    C --> O[Platform abstraction]
+    Q --> O
+    O --> L[Linux]
+    O --> W[Windows]
+    O --> X[macOS]
+    D --> E[Offline reporting and symbolization]
+```
+
+All allocation and protection operations occur locally in the application. No IPC on the allocation fast path. Dependencies flow from public interfaces to runtime to core and platform primitives; reporting must not introduce recursive allocator dependencies.
+
+| Module | Responsibility |
+|---|---|
+| core | Shared types, checked arithmetic, invariants |
+| alloc | Allocation, alignment, resizing and release |
+| meta | Allocation ownership and lifecycle records |
+| guard | Guard pages and boundary validation |
+| quarantine | Bounded delayed reuse |
+| runtime | Initialization and lifecycle coordination |
+| policy | Validated protection profiles |
+| trace | Bounded event collection and counters |
+| report | Structured diagnostics |
+| symbol | Offline stack symbolization |
+| platform | OS-specific virtual memory and synchronization |
+| abi | Public C interface |
+| cli | Launch, inspect, validate and benchmark |
+| sdk | C++, C and Rust adapters |
+
+## 5. Allocator design
+
+Use size-class slabs for small allocations, spans for medium allocations and dedicated virtual mappings for large or guarded allocations. Determine size thresholds empirically. Keep metadata separate from application payloads. Track requested size, alignment, ownership and lifecycle state. Validate arithmetic before requesting memory. Support multithreaded use, standard alignment, zero-initialized allocation, resizing and documented out-of-memory behavior.
+
+Allocation lifecycle: available → allocated → released → quarantined → reusable or unmapped. State transitions must be synchronized. Thread caches are optional optimizations introduced only after correctness testing. Bound caches and quarantine independently. Do not claim stale-pointer detection after an address has been reused.
+
+Guard pages provide page-granularity protection; redzones detect corruption when checked, not necessarily at the moment of access. Dedicated guarded mappings should be selective to control overhead. Separate metadata reduces accidental corruption but is not a security boundary against arbitrary in-process code execution.
+
+## 6. Runtime protection and coverage
+
+| Mechanism | Purpose | Limitation |
+|---|---|---|
+| Guard pages | Detect accesses to inaccessible pages | Page granularity |
+| Redzones | Detect boundary corruption | Requires validation |
+| Quarantine | Delay reuse of freed memory | Partial temporal protection |
+| Metadata validation | Detect inconsistent allocator state | Limited to tracked state |
+| Secure clearing | Reduce retention of sensitive data | Cannot erase external copies |
+| Allocation budgets | Bound tracked allocations | Not a process-wide memory limit |
+| Non-executable heap | Avoid executable allocator mappings | Does not govern unrelated mappings |
+
+Directly validate tracked invalid frees, double frees where lifecycle information remains available, and allocation-size overflow. Provide partial detection of heap out-of-bounds access and use-after-free. Report outstanding allocations without automatically labeling every live allocation a leak. Stack corruption, uninitialized reads and comprehensive access checking require future instrumentation.
+
+## 7. Security model
+
+The trusted computing base includes the kernel, platform APIs, compiler and memguard runtime. The intended threat model is accidental memory errors and mitigation of supported heap corruption risks. A hostile process with arbitrary execution may interfere with an in-process runtime. Use a separate sandbox or VM for hostile workloads.
+
+Mandatory protections must fail initialization if unavailable. Optional features may degrade only with explicit reporting. Confirmed critical corruption or metadata inconsistency must terminate execution; diagnostic failure must not suppress enforcement. Ordinary allocation failure follows the documented API contract. Unsupported configurations are rejected. No mandatory telemetry; diagnostic memory contents and environment variables are excluded by default.
+
+## 8. Protection profiles
+
+| Feature | Performance | Balanced | Hardened | Diagnostic |
+|---|---|---|---|---|
+| Ownership validation | Yes | Yes | Yes | Yes |
+| Metadata integrity | Yes | Yes | Yes | Yes |
+| Quarantine | No | Yes | Yes | Yes |
+| Redzones | No | Yes | Yes | Yes |
+| Guarded allocations | No | Sampled | Increased | Increased |
+| Detailed tracing | No | Optional | Optional | Yes |
+
+Balanced is the proposed default. Custom profiles must specify bounded resource limits. Security-sensitive configuration is immutable after initialization unless a safe transition is explicitly documented. Profiles are not quantified security guarantees.
+
+## 9. Platform abstraction
+
+| Capability | Linux | Windows | macOS |
+|---|---|---|---|
+| Virtual memory | mmap | VirtualAlloc | mmap / Mach VM |
+| Page protection | mprotect | VirtualProtect | mprotect / Mach VM |
+| Release | munmap | VirtualFree | munmap |
+| Fault notification | POSIX signals | Windows exceptions | POSIX signals / Mach exceptions |
+| Symbols | DWARF | PDB | DWARF / dSYM |
+| Integration | ELF linking | Explicit linking | Mach-O linking |
+
+Expose page size, allocation granularity, supported protection flags and diagnostic capabilities. Linux and Windows x86-64 are initial implementation targets; macOS ARM64 follows. Linux ARM64, Windows ARM64 and macOS x86-64 require native validation before support claims. Windows CRT and DLL ownership rules must be documented. macOS runtime integration is subject to platform restrictions. Never claim parity based solely on successful compilation.
+
+## 10. Public API contracts
+
+Proposed C header surface:
+
+```c
+#include <stddef.h>
+typedef struct mg_config mg_config_t;
+typedef struct mg_stats mg_stats_t;
+int mg_initialize(const mg_config_t *config);
+void *mg_malloc(size_t size);
+void *mg_calloc(size_t count, size_t size);
+void *mg_realloc(void *ptr, size_t size);
+void mg_free(void *ptr);
+void *mg_aligned_alloc(size_t alignment, size_t size);
+int mg_get_stats(mg_stats_t *stats);
+int mg_validate_heap(void);
+int mg_flush_reports(void);
+```
+
+Opaque configuration and statistics types require documented creation, destruction and accessor APIs before ABI stabilization. Define null handling, zero-size requests, alignment constraints, overflow and failed realloc semantics. A failed resize must preserve the original allocation. Allocation and release must use matching ownership domains. Define thread safety and initialization ordering. Do not unwind exceptions across ABI boundaries.
+
+C++ adapters should support RAII ownership and standard allocator interfaces, including alignment and appropriate allocation failure semantics. Rust bindings should provide explicit ownership wrappers and optional global allocator integration. Stable ABI begins at v1.0; internal layouts are never public contracts.
+
+## 11. CLI
+
+```text
+memguard run -- ./application
+memguard run --profile hardened -- ./application
+memguard run --config memguard.toml -- ./application
+memguard inspect report.json
+memguard report --format json
+memguard config validate memguard.toml
+memguard capabilities
+memguard benchmark
+memguard doctor
+memguard version
+```
+
+The launcher must verify supported integration rather than promise arbitrary executable compatibility. Explicit linking is the initial supported path. Preserve application exit status where practical and distinguish launcher errors. Report commands operate on locally generated diagnostic data.
+
+## 12. Configuration
+
+```toml
+schema_version = 1
+[runtime]
+profile = "balanced"
+strict = true
+[allocator]
+thread_cache = false
+metadata_validation = true
+[protection]
+guard_pages = "sampled"
+redzones = true
+quarantine = true
+secure_clear = false
+[quarantine]
+max_bytes = 67108864
+[diagnostics]
+enabled = true
+allocation_tracking = true
+stack_traces = "sampled"
+format = "json"
+output = "./memguard-reports"
+max_report_bytes = 1048576
+[privacy]
+include_memory_contents = false
+include_environment = false
+include_absolute_paths = false
+[limits]
+max_tracked_bytes = 1073741824
+```
+
+Validate schema versions, types, bounds and incompatible combinations before initialization. Reject unknown security-sensitive fields. Document precedence between explicit API configuration, file configuration and profile defaults. The example values are proposed defaults, not measured optimums.
+
+## 13. Diagnostics and observability
+
+Use bounded event buffers and counters. Separate event collection from expensive processing and symbolization. Report event loss rather than silently presenting incomplete traces as complete. Collect allocation counts, live bytes, peak bytes, quarantine consumption, fragmentation estimates, allocation failures and guard utilization. Optional stack collection must have explicit cost and privacy controls.
+
+Events: ALLOC, FREE, REALLOC, INVALID_FREE, DOUBLE_FREE, MEMORY_FAULT, METADATA_CORRUPTION, OUTSTANDING_ALLOCATION, LIMIT_EXCEEDED, PROTECTION_DEGRADED, EVENT_LOSS.
+
+```json
+{
+  "schema_version": 1,
+  "event": "INVALID_FREE",
+  "severity": "critical",
+  "application": "example-app",
+  "profile": "hardened",
+  "confidence": "confirmed",
+  "action": "terminate",
+  "diagnostics": {"stack_trace_available": false}
+}
+```
+
+This is synthetic illustrative output. Fault reports distinguish suspected from confirmed errors. Generic access violations are not automatically heap overflows. Emergency reporting should use preallocated bounded resources and platform-appropriate fault-safe operations; avoid locks, ordinary allocation and expensive symbolization in sensitive fault contexts. Report processing must never be required for enforcement.
+
+## 14. Performance and benchmarks
+
+Provisional targets: performance profile <=10% application runtime overhead, balanced <=25%, incremental initial RSS <=4 MiB, zero required external services. These are goals, not results. Benchmark against the platform allocator, mimalloc, jemalloc, Scudo and hardened_malloc where compatible. Measure allocation and release throughput, p50/p95/p99 latency, scaling, RSS, virtual address consumption, fragmentation and representative application workloads. Publish compiler, hardware, OS, workload, configuration and repeated-run variability. Compare equivalent protection settings where possible.
+
+## 15. Repository layout
+
+```text
+memguard/
+  CMakeLists.txt
+  CMakePresets.json
+  cmake/
+  include/memguard/
+  src/
+    core/ alloc/ meta/ guard/ quarantine/
+    runtime/ policy/ trace/ report/ symbol/
+    platform/linux/
+    platform/windows/
+    platform/macos/
+    abi/ cli/
+  bindings/c/
+  bindings/cpp/
+  bindings/rust/
+  configs/
+  schemas/
+  tests/
+    unit/ correctness/ concurrency/ protection/
+    diagnostics/ compatibility/ regression/ abi/
+  benchmarks/
+  fuzz/
+  examples/
+  packaging/
+  docs/architecture/
+  docs/security/
+  docs/api/
+  docs/platform/
+  docs/adr/
+  assets/branding/memguard-icon.svg
+  .github/workflows/
+  DESIGN.md
+  README.md
+  SECURITY.md
+  CONTRIBUTING.md
+  CHANGELOG.md
+  LICENSE
+```
+
+## 16. Testing and release gates
+
+Unit tests cover checked arithmetic, alignment, allocation lifecycle and configuration validation. Property tests exercise valid allocation sequences and invariants. Concurrency tests cover ownership transitions and multithreaded workloads. Use isolated synthetic fixtures for protection tests. Test resource exhaustion, initialization failures, reporting failures and bounded event storage. Verify C ABI layout and calling conventions with native clients. Test C++, C and Rust integration independently. Fuzz public parsers and allocation request handling in controlled test harnesses. Run compiler sanitizers on compatible internal test configurations; do not assume allocator replacement is compatible with every sanitizer.
+
+CI matrix: Linux x64/ARM64, Windows x64/ARM64, macOS ARM64/x64, phased according to runner availability. Distinguish cross-build success from native test success. Release gates include regression tests, documented limitations, dependency audit, SBOM, signed artifacts and independent security review before production claims.
+
+## 17. Competitive positioning
+
+jemalloc and mimalloc emphasize allocation performance; Scudo and hardened_malloc emphasize heap hardening; ASan and Valgrind emphasize detection and diagnostics. memguard aims to unify configurable hardening and diagnostics across platforms. No claim of superior speed, security or coverage is made without reproducible evidence.
+
+## 18. Roadmap
+
+| Version | Deliverable | Exit criteria |
+|---|---|---|
+| 0.1 | C++ core and Linux/Windows foundations | Correct allocation, alignment and lifecycle tests |
+| 0.2 | Hardening | Guarded allocation, bounded quarantine and corruption handling tests |
+| 0.3 | Native integration | C ABI and C++/Rust compatibility fixtures |
+| 0.4 | Diagnostics | Bounded collection, reports and fault classification |
+| 0.5 | Profiles | Validated configuration and published benchmarks |
+| 0.6 | Portability | macOS and phased ARM64 native validation |
+| 0.7 | Developer tools | CLI, symbolization and CI integration |
+| 0.9 | Release candidate | ABI review, security review and documentation |
+| 1.0 | Stable release | Published support matrix and verified release gates |
+
+## 19. Future research
+
+Optional LLVM instrumentation, ARM MTE, sensitive allocation domains, memory contracts, allocation visualization, adaptive protection and k18 integration. These are research directions, not commitments or initial release dependencies.
+
+## 20. K18Labs integration
+
+memguard handles memory hardening and diagnostics; vNET handles network isolation; a future process sandbox handles execution permissions; seal handles security and trust; relay handles connectivity; k18 provides an experimental OS foundation. Each component remains independently deployable. Integration must not imply that memguard itself provides process isolation.
+
+## 21. MVP acceptance checklist
+
+- [ ] Correct allocation, release, alignment and checked arithmetic.
+- [ ] Thread-safe lifecycle and separate metadata.
+- [ ] Guarded allocation and bounded quarantine.
+- [ ] Basic structured diagnostics and explicit capability reporting.
+- [ ] C ABI and C++ integration.
+- [ ] Linux and Windows x86-64 native tests.
+- [ ] Reproducible benchmarks and documented limitations.
+
+## 22. Branding
+
+Use the approved M4 protected-core icon, transparent SVG, 512 by 512 nominal dimensions, 100 by 100 viewBox, #EDEDED strokes and #F87171 nodes. Preserve geometry and colors. The light stroke is intended for dark backgrounds. A separate light-background variant may be designed later.
+
+## 23. Open decisions and limitations
+
+C++20 and M4 are user-selected design decisions (C++ standard selected for the draft). CMake, Apache-2.0, default profile, exact configuration defaults, ABI details and performance targets are proposed engineering choices. Allocator thresholds, supported OS versions, dependency selection, native runner availability and integration methods require validation. Naming conflicts have not been checked. No implementation, security audit or benchmark has been performed as part of this specification.

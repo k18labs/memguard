@@ -1,0 +1,33 @@
+# memguard
+
+Cross-platform heap hardening, allocation management, and runtime diagnostics for native applications.
+
+> **Status:** early development. The design is a specification, not a claim that the listed protections or platforms are already implemented. The current code contains the C++20 build foundation and checked arithmetic only.
+
+## Design
+
+See [DESIGN.md](DESIGN.md) for the architecture, API goals, protection model, supported-platform plan, and release gates.
+
+## Build
+
+Requirements: CMake 3.25 or newer, Ninja, and a C++20 compiler.
+
+```sh
+cmake --preset debug
+cmake --build --preset debug
+ctest --preset debug
+```
+
+The static library target is `memguard::core`; the shared library is also built by default. CMake presets are provided for debug, release, sanitizer, and benchmark builds.
+
+## Platform scope
+
+Initial native implementation work targets Windows and Linux x86-64. macOS development is deferred. Other architecture support will be stated only after native validation.
+
+## Security scope
+
+memguard is planned as an in-process heap hardening aid. It is not a process sandbox and does not provide universal memory safety. No implementation, security audit, or benchmark results are claimed at this stage.
+
+## License
+
+The design proposes Apache-2.0. A license will be included before distribution of a release build.
