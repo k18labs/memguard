@@ -142,6 +142,8 @@ Files: `src/cli/`, `examples/`, `benchmarks/`, `docs/api/`, `docs/platform/`.
 
 Progress note: `inspect` validates bounded JSON syntax, the schema-v1 root and event fields, duplicate keys, UTF-8, nesting depth, and the 1 MiB file limit. Bounded JSON/SARIF output and the allocation/free comparison command are covered by CLI tests. The benchmark includes repeated throughput runs, sampled latency percentiles, a deterministic size mix from 16 bytes to 64 KiB, configurable multi-thread contention, and the detected logical processor count; RSS, fragmentation, OS version, CPU model, application workloads, and alternative allocators remain open. The standalone `report` command reports only events in its own fresh process; linked applications persist reports with `mg_flush_reports`.
 
+Diagnostics progress: the C/C++ statistics API now reports span-pool free bytes, the largest contiguous range, and free bytes outside that range. The estimate excludes slabs, quarantined spans, dedicated mappings, and process RSS. The span-pool unit test verifies separated free ranges and coalescing; C ABI tests verify the exported accessors.
+
 Fault-notification progress: added a generic suspected-access-fault message using Linux SIGSEGV chaining and Windows vectored exception handling. Child-process tests cover direct and launched faults, plus handler removal after shutdown. Installation failure is reported as degraded coverage. The sanitizer preset disables the process-wide handler so AddressSanitizer keeps its own diagnostics; Debug CTest passed 47/47 and sanitizer CTest passed 46/46 on Windows. Native Linux CI passed; macOS remains deferred as requested.
 
 ### Task 8: CI, packaging, security documentation, and release gates

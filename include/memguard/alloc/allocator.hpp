@@ -33,6 +33,11 @@ struct Statistics {
     std::size_t dropped_events{0};
     std::size_t small_slab_count{0};
     std::size_t medium_span_leases{0};
+    // Free space in medium span arenas only; excludes slabs and dedicated mappings.
+    std::size_t span_free_bytes{0};
+    std::size_t span_largest_free_range_bytes{0};
+    // Total span free bytes outside the single largest contiguous free range.
+    std::size_t span_fragmented_free_bytes{0};
 };
 
 [[nodiscard]] bool initialize(const policy::RuntimeConfig& config,

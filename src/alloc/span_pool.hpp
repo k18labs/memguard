@@ -16,6 +16,11 @@ struct SpanToken {
     std::uint32_t generation{0};
 };
 
+struct SpanPoolStatistics {
+    std::size_t free_bytes{0};
+    std::size_t largest_free_range_bytes{0};
+};
+
 // Fixed-capacity first-fit pool for medium allocations. Callers serialize access.
 // Arena and lease metadata stay outside application payloads. Arenas remain read-write;
 // individual spans are never page-protected.
@@ -36,6 +41,7 @@ public:
     [[nodiscard]] bool clear() noexcept;
     [[nodiscard]] std::size_t active_count() const noexcept { return active_count_; }
     [[nodiscard]] std::size_t arena_count() const noexcept;
+    [[nodiscard]] bool statistics(SpanPoolStatistics* result) const noexcept;
 
 private:
     struct FreeRange {

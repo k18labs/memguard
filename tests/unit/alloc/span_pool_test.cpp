@@ -56,6 +56,25 @@ void test_ranges_split_and_coalesce() {
     expect(pool.release(whole) && pool.clear(), "whole arena can be returned and cleared");
 }
 
+void test_free_space_fragmentation_statistics() {
+    static memguard::alloc::SpanPool pool;
+    memguard::alloc::SpanToken first{};
+    memguard::alloc::SpanToken second{};
+    memguard::alloc::SpanToken third{};
+    expect(pool.allocate(100, &first) != nullptr, "fragmentation fixture first lease allocates");
+    expect(pool.allocate(200, &second) != nullptr, "fragmentation fixture second lease allocates");
+    expect(pool.allocate(300, &third) != nullptr, "fragmentation fixture third lease allocates");
+    expect(pool.release(first) && pool.release(third), "fragmentation fixture creates separated holes");
+
+    memguard::alloc::SpanPoolStatistics statistics{};
+    expect(pool.statistics(&statistics), "span pool reports free range statistics");
+    expect(statistics.free_bytes == memguard::alloc::SpanPool::kArenaBytes - 200,
+           "free bytes count all unleased arena space");
+    expect(statistics.largest_free_range_bytes == memguard::alloc::SpanPool::kArenaBytes - 300,
+           "largest range reports the largest contiguous available region");
+    expect(pool.release(second) && pool.clear(), "fragmentation fixture cleans up");
+}
+
 void test_tokens_reject_invalid_stale_and_duplicate_release() {
     static memguard::alloc::SpanPool pool;
     memguard::alloc::SpanToken first{};
@@ -117,6 +136,7 @@ void test_capacity_and_clear_rules() {
 int main() {
     test_arenas_are_shared();
     test_ranges_split_and_coalesce();
+    test_free_space_fragmentation_statistics();
     test_tokens_reject_invalid_stale_and_duplicate_release();
     test_capacity_and_clear_rules();
     if (failures != 0) {

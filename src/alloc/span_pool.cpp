@@ -2,6 +2,7 @@
 
 #include "memguard/core/checked_math.hpp"
 
+#include <algorithm>
 #include <limits>
 
 namespace memguard::alloc {
@@ -220,6 +221,23 @@ std::size_t SpanPool::arena_count() const noexcept {
     std::size_t count = 0;
     for (const auto& arena : arenas_) count += arena.in_use ? 1 : 0;
     return count;
+}
+
+bool SpanPool::statistics(SpanPoolStatistics* const result) const noexcept {
+    if (result == nullptr) return false;
+    SpanPoolStatistics current{};
+    for (const auto& arena : arenas_) {
+        if (!arena.in_use || !arena.usable) continue;
+        for (std::size_t index = 0; index < arena.range_count; ++index) {
+            const auto length = static_cast<std::size_t>(arena.ranges[index].length);
+            if (length > std::numeric_limits<std::size_t>::max() - current.free_bytes) return false;
+            current.free_bytes += length;
+            current.largest_free_range_bytes =
+                std::max(current.largest_free_range_bytes, length);
+        }
+    }
+    *result = current;
+    return true;
 }
 
 } // namespace memguard::alloc

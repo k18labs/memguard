@@ -911,6 +911,12 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
         return false;
     }
     guarded_count = guard_context.count;
+    SpanPoolStatistics span_statistics{};
+    if (!runtime.spans.statistics(&span_statistics) ||
+        span_statistics.largest_free_range_bytes > span_statistics.free_bytes) {
+        set_error(error, Error::metadata_corruption);
+        return false;
+    }
     *result = Statistics{metadata.active_allocation_count,
                          metadata.active_requested_bytes,
                          runtime.peak_live_bytes,
@@ -919,7 +925,10 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
                          guarded_count,
                          runtime.events.dropped_count(),
                          runtime.slabs.slab_count(),
-                         runtime.spans.active_count()};
+                         runtime.spans.active_count(),
+                         span_statistics.free_bytes,
+                         span_statistics.largest_free_range_bytes,
+                         span_statistics.free_bytes - span_statistics.largest_free_range_bytes};
     return true;
 }
 

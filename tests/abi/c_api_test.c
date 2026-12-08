@@ -45,6 +45,12 @@ int main(void) {
     assert(mg_last_error() == MG_STATUS_PARSE_ERROR);
     assert(mg_initialize(config) == MG_STATUS_OK);
 
+    unsigned char *realloc_from_null = (unsigned char *)mg_realloc(NULL, 40);
+    assert(realloc_from_null != NULL && mg_last_error() == MG_STATUS_OK);
+    memset(realloc_from_null, 0x31, 40);
+    assert(mg_realloc(realloc_from_null, 0) == NULL);
+    assert(mg_last_error() == MG_STATUS_OK);
+
     void *p = mg_malloc(32);
     assert(p != NULL && mg_last_error() == MG_STATUS_OK);
     memset(p, 0x5a, 32);
@@ -75,6 +81,15 @@ int main(void) {
     assert(mg_stats_live_bytes(stats) == 0);
     assert(mg_stats_small_slab_count(stats) > 0);
     assert(mg_stats_medium_span_leases(stats) > 0);
+    void *fragmentation_probe = mg_malloc(8192);
+    assert(fragmentation_probe != NULL);
+    assert(mg_get_stats(stats) == MG_STATUS_OK);
+    const uint64_t span_free = mg_stats_span_free_bytes(stats);
+    const uint64_t span_largest = mg_stats_span_largest_free_range_bytes(stats);
+    const uint64_t span_fragmented = mg_stats_span_fragmented_free_bytes(stats);
+    assert(span_largest <= span_free);
+    assert(span_fragmented == span_free - span_largest);
+    mg_free(fragmentation_probe);
     assert(mg_validate_heap() == MG_STATUS_OK);
     assert(mg_flush_reports() == MG_STATUS_IO_ERROR);
     assert(mg_get_stats(stats) == MG_STATUS_OK);
