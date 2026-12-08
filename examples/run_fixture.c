@@ -5,7 +5,39 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+static LONG WINAPI host_access_fault_handler(PEXCEPTION_POINTERS exception) {
+    (void)exception;
+    ExitProcess(42);
+}
+#else
+#include <signal.h>
+#include <unistd.h>
+
+static void host_access_fault_handler(int signal_number) {
+    (void)signal_number;
+    _exit(42);
+}
+#endif
+
 int main(int argc, char **argv) {
+    if (argc > 1 && strcmp(argv[1], "--expect-host-access-handler") == 0) {
+#if defined(_WIN32)
+        SetUnhandledExceptionFilter(host_access_fault_handler);
+#else
+        struct sigaction action = {0};
+        action.sa_handler = host_access_fault_handler;
+        sigemptyset(&action.sa_mask);
+        if (sigaction(SIGSEGV, &action, NULL) != 0) return 34;
+#endif
+        if (mg_initialize(NULL) != MG_STATUS_OK) return 35;
+        volatile unsigned char *const invalid_address = (volatile unsigned char *)(uintptr_t)1;
+        *invalid_address = 1;
+        return 36;
+    }
     if (mg_initialize(NULL) != MG_STATUS_OK) return 20;
     if (argc > 1 && strcmp(argv[1], "--expect-access-fault") == 0) {
         volatile unsigned char *const invalid_address = (volatile unsigned char *)(uintptr_t)1;

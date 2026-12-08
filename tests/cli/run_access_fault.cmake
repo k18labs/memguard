@@ -40,3 +40,17 @@ string(FIND "${shutdown_error}" "MEMGUARD_FAULT:" shutdown_diagnostic)
 if(NOT shutdown_diagnostic EQUAL -1)
     message(FATAL_ERROR "memguard handler remained active after shutdown: ${shutdown_error}")
 endif()
+
+execute_process(
+    COMMAND "${MEMGUARD_FIXTURE}" --expect-host-access-handler
+    TIMEOUT 10
+    RESULT_VARIABLE host_status
+    ERROR_VARIABLE host_error
+)
+if(NOT host_status STREQUAL "42")
+    message(FATAL_ERROR "preinstalled host handler was not preserved: status=${host_status} stderr=${host_error}")
+endif()
+string(FIND "${host_error}" "MEMGUARD_FAULT: MEMORY_FAULT suspected" host_diagnostic)
+if(host_diagnostic EQUAL -1)
+    message(FATAL_ERROR "memguard omitted its notification before chaining to the host handler: ${host_error}")
+endif()
