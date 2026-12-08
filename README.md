@@ -2,7 +2,7 @@
 
 Cross-platform heap hardening, allocation management, and runtime diagnostics for native applications.
 
-> **Status:** early development. The current code includes checked arithmetic, Windows/Linux virtual-memory primitives, bounded ownership metadata and diagnostic event storage, strict schema-v1 configuration validation, an initial guarded allocation runtime, a C ABI, and bounded schema-v1 JSON reports. The allocator currently uses one virtual-memory mapping per allocation; the planned small-object slabs and medium-object spans, C++/Rust adapters, complete CLI/report workflow, and release validation remain in progress. Protection coverage depends on the selected policy and platform capabilities.
+> **Status:** early development. The current code includes checked arithmetic, Windows/Linux virtual-memory primitives, bounded ownership metadata and diagnostic event storage, strict schema-v1 configuration validation, an initial guarded allocation runtime, a C ABI, and bounded JSON/SARIF reports. The allocator currently uses one virtual-memory mapping per allocation; the planned small-object slabs and medium-object spans, complete CLI/report workflow, and release validation remain in progress. Protection coverage depends on the selected policy and platform capabilities.
 
 ## Design
 

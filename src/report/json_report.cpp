@@ -254,6 +254,66 @@ bool append_tail(std::string* const output,
                           max_bytes);
 }
 
+const char* sarif_rule_id(const EventType type) noexcept {
+    switch (type) {
+    case EventType::ALLOC: return "MG001";
+    case EventType::FREE: return "MG002";
+    case EventType::REALLOC: return "MG003";
+    case EventType::INVALID_FREE: return "MG004";
+    case EventType::DOUBLE_FREE: return "MG005";
+    case EventType::MEMORY_FAULT: return "MG006";
+    case EventType::METADATA_CORRUPTION: return "MG007";
+    case EventType::OUTSTANDING_ALLOCATION: return "MG008";
+    case EventType::LIMIT_EXCEEDED: return "MG009";
+    case EventType::PROTECTION_DEGRADED: return "MG010";
+    case EventType::EVENT_LOSS: return "MG011";
+    }
+    return nullptr;
+}
+
+const char* sarif_level(const EventSeverity severity) noexcept {
+    switch (severity) {
+    case EventSeverity::info: return "note";
+    case EventSeverity::warning: return "warning";
+    case EventSeverity::error:
+    case EventSeverity::critical: return "error";
+    }
+    return nullptr;
+}
+
+bool append_sarif_result(std::string* const output,
+                         const Event& event,
+                         const std::size_t max_bytes) {
+    const auto* const id = sarif_rule_id(event.type);
+    const auto* const name = event_name(event.type);
+    const auto* const level = sarif_level(event.severity);
+    const auto* const confidence = confidence_name(event.confidence);
+    const auto* const action = action_name(event.action);
+    return id != nullptr && name != nullptr && level != nullptr && confidence != nullptr &&
+        action != nullptr &&
+        append_limited(output, "{\"ruleId\":\"", max_bytes) &&
+        append_limited(output, id, max_bytes) &&
+        append_limited(output, "\",\"level\":\"", max_bytes) &&
+        append_limited(output, level, max_bytes) &&
+        append_limited(output, "\",\"message\":{\"text\":\"memguard recorded ", max_bytes) &&
+        append_limited(output, name, max_bytes) &&
+        append_limited(output, "\"},\"properties\":{\"event\":\"", max_bytes) &&
+        append_limited(output, name, max_bytes) &&
+        append_limited(output, "\",\"confidence\":\"", max_bytes) &&
+        append_limited(output, confidence, max_bytes) &&
+        append_limited(output, "\",\"action\":\"", max_bytes) &&
+        append_limited(output, action, max_bytes) &&
+        append_limited(output, "\",\"timestamp_ns\":", max_bytes) &&
+        append_number(output, event.timestamp_ns, max_bytes) &&
+        append_limited(output, ",\"allocation_id\":", max_bytes) &&
+        append_number(output, event.allocation_id, max_bytes) &&
+        append_limited(output, ",\"value0\":", max_bytes) &&
+        append_number(output, event.value0, max_bytes) &&
+        append_limited(output, ",\"value1\":", max_bytes) &&
+        append_number(output, event.value1, max_bytes) &&
+        append_limited(output, "}}", max_bytes);
+}
+
 } // namespace
 
 bool build_json_report(const std::span<const Event> events,
@@ -320,6 +380,94 @@ bool build_json_report(const std::span<const Event> events,
             return false;
         }
 
+        output->swap(report);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool build_sarif_report(const std::span<const Event> events,
+                        const std::string_view profile,
+                        const std::size_t dropped_event_count,
+                        const std::size_t max_report_bytes,
+                        std::string* const output) noexcept {
+    if (output == nullptr || max_report_bytes == 0 || !valid_profile(profile) ||
+        (events.size() != 0 && events.data() == nullptr)) {
+        return false;
+    }
+    for (const auto& event : events) {
+        if (!valid_event(event)) return false;
+    }
+
+    try {
+        std::array<EventType, 12> rule_types{};
+        std::size_t rule_count = 0;
+        const auto add_rule = [&](const EventType type) {
+            for (std::size_t index = 0; index < rule_count; ++index) {
+                if (rule_types[index] == type) return;
+            }
+            rule_types[rule_count++] = type;
+        };
+        for (const auto& event : events) add_rule(event.type);
+        if (dropped_event_count != 0) add_rule(EventType::EVENT_LOSS);
+
+        std::string report;
+        report.reserve(std::min<std::size_t>(max_report_bytes, 1024));
+        if (!append_limited(&report,
+                            "{\"$schema\":\"https://json.schemastore.org/sarif-2.1.0.json\","
+                            "\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{"
+                            "\"name\":\"memguard\",\"rules\":[",
+                            max_report_bytes)) {
+            return false;
+        }
+        for (std::size_t index = 0; index < rule_count; ++index) {
+            const auto* const id = sarif_rule_id(rule_types[index]);
+            const auto* const name = event_name(rule_types[index]);
+            if (id == nullptr || name == nullptr ||
+                (index != 0 && !append_limited(&report, ",", max_report_bytes)) ||
+                !append_limited(&report, "{\"id\":\"", max_report_bytes) ||
+                !append_limited(&report, id, max_report_bytes) ||
+                !append_limited(&report, "\",\"name\":\"", max_report_bytes) ||
+                !append_limited(&report, name, max_report_bytes) ||
+                !append_limited(&report, "\"}", max_report_bytes)) {
+                return false;
+            }
+        }
+        if (!append_limited(&report,
+                            "]}},\"results\":[",
+                            max_report_bytes)) {
+            return false;
+        }
+        bool has_result = false;
+        for (const auto& event : events) {
+            if ((has_result && !append_limited(&report, ",", max_report_bytes)) ||
+                !append_sarif_result(&report, event, max_report_bytes)) {
+                return false;
+            }
+            has_result = true;
+        }
+        if (dropped_event_count != 0) {
+            if ((has_result && !append_limited(&report, ",", max_report_bytes)) ||
+                !append_sarif_result(&report,
+                                     Event{EventType::EVENT_LOSS,
+                                           EventSeverity::warning,
+                                           EventConfidence::confirmed,
+                                           EventAction::record,
+                                           0, 0, static_cast<std::uint64_t>(dropped_event_count), 0},
+                                     max_report_bytes)) {
+                return false;
+            }
+        }
+        if (!append_limited(&report, "],\"properties\":{\"schema_version\":1,\"profile\":\"",
+                            max_report_bytes) ||
+            !append_escaped(&report, profile, max_report_bytes) ||
+            !append_limited(&report, "\",\"dropped_events\":", max_report_bytes) ||
+            !append_number(&report, static_cast<std::uint64_t>(dropped_event_count),
+                           max_report_bytes) ||
+            !append_limited(&report, ",\"omitted_events\":0}}]}", max_report_bytes)) {
+            return false;
+        }
         output->swap(report);
         return true;
     } catch (...) {

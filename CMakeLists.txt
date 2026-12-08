@@ -116,6 +116,10 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     target_link_libraries(memguard_json_report_test PRIVATE memguard::core)
     add_test(NAME memguard.json_report COMMAND memguard_json_report_test)
 
+    add_executable(memguard_sarif_report_test tests/diagnostics/sarif_report_test.cpp)
+    target_link_libraries(memguard_sarif_report_test PRIVATE memguard::core)
+    add_test(NAME memguard.sarif_report COMMAND memguard_sarif_report_test)
+
     add_executable(memguard_c_abi_test tests/abi/c_api_test.c)
     target_link_libraries(memguard_c_abi_test PRIVATE memguard::core)
     add_test(NAME memguard.c_abi COMMAND memguard_c_abi_test)

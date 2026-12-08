@@ -19,4 +19,10 @@ namespace memguard::report {
                                      std::size_t max_report_bytes,
                                      std::string* output) noexcept;
 
+[[nodiscard]] bool build_sarif_report(std::span<const trace::Event> events,
+                                      std::string_view profile,
+                                      std::size_t dropped_event_count,
+                                      std::size_t max_report_bytes,
+                                      std::string* output) noexcept;
+
 } // namespace memguard::report

@@ -25,6 +25,8 @@ int main(void) {
     const char *blocker = "memguard-c-abi-output-blocker";
     (void)remove("memguard-c-abi-output-blocker/memguard-report.json");
     (void)remove_directory(blocker);
+    (void)remove("memguard-c-abi-sarif/memguard-report.sarif");
+    (void)remove_directory("memguard-c-abi-sarif");
     FILE *blocker_file = fopen(blocker, "wb");
     assert(blocker_file != NULL);
     assert(fclose(blocker_file) == 0);
@@ -84,6 +86,21 @@ int main(void) {
 
     assert(remove("memguard-c-abi-output-blocker/memguard-report.json") == 0);
     assert(remove_directory("memguard-c-abi-output-blocker") == 0);
+
+    assert(mg_config_load_toml(config,
+        "schema_version = 1\n[runtime]\nprofile = \"balanced\"\n"
+        "[diagnostics]\nformat = \"sarif\"\noutput = \"./memguard-c-abi-sarif\"\n") == MG_STATUS_OK);
+    assert(mg_initialize(config) == MG_STATUS_OK);
+    assert(mg_flush_reports() == MG_STATUS_OK);
+    report = fopen("memguard-c-abi-sarif/memguard-report.sarif", "rb");
+    assert(report != NULL);
+    const size_t sarif_size = fread(report_contents, 1, sizeof(report_contents) - 1, report);
+    assert(fclose(report) == 0);
+    report_contents[sarif_size] = '\0';
+    assert(strstr(report_contents, "\"version\":\"2.1.0\"") != NULL);
+    assert(mg_shutdown() == MG_STATUS_OK);
+    assert(remove("memguard-c-abi-sarif/memguard-report.sarif") == 0);
+    assert(remove_directory("memguard-c-abi-sarif") == 0);
 
     mg_stats_destroy(stats);
     mg_config_destroy(config);

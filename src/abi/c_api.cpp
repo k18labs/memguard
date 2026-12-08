@@ -170,13 +170,22 @@ mg_status_t mg_flush_reports(void) {
         }
         memguard::alloc::Statistics stats{}; memguard::alloc::Error e{};
         if (!memguard::alloc::get_statistics(&stats, &e)) return publish(convert(e));
-        std::string json;
-        if (!memguard::report::build_json_report(events, profile_name(report_config.profile), stats.dropped_events, static_cast<size_t>(report_config.max_report_bytes), &json)) return publish(MG_STATUS_RESOURCE_FAILURE);
-        const auto path = std::filesystem::path(report_config.report_output) / "memguard-report.json";
+        std::string report;
+        const bool sarif = report_config.report_format == memguard::policy::ReportFormat::sarif;
+        const bool built = sarif
+            ? memguard::report::build_sarif_report(
+                  events, profile_name(report_config.profile), stats.dropped_events,
+                  static_cast<size_t>(report_config.max_report_bytes), &report)
+            : memguard::report::build_json_report(
+                  events, profile_name(report_config.profile), stats.dropped_events,
+                  static_cast<size_t>(report_config.max_report_bytes), &report);
+        if (!built) return publish(MG_STATUS_RESOURCE_FAILURE);
+        const auto path = std::filesystem::path(report_config.report_output) /
+            (sarif ? "memguard-report.sarif" : "memguard-report.json");
         std::filesystem::create_directories(path.parent_path());
         std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        if (!out || json.size() > report_config.max_report_bytes) return publish(MG_STATUS_IO_ERROR);
-        out.write(json.data(), static_cast<std::streamsize>(json.size()));
+        if (!out || report.size() > report_config.max_report_bytes) return publish(MG_STATUS_IO_ERROR);
+        out.write(report.data(), static_cast<std::streamsize>(report.size()));
         if (!out) return publish(MG_STATUS_IO_ERROR);
         out.close();
         if (out.fail()) return publish(MG_STATUS_IO_ERROR);
