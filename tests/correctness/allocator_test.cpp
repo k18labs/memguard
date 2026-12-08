@@ -1,5 +1,6 @@
 #include "memguard/alloc/allocator.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -289,6 +290,86 @@ void test_shutdown_refuses_live_allocations_without_stopping_runtime() {
     expect(alloc::shutdown(&error), "shutdown succeeds after the live allocation is freed");
 }
 
+void test_deterministic_mixed_lifecycle_sequence() {
+    using namespace memguard;
+    struct LiveAllocation {
+        unsigned char* pointer{nullptr};
+        std::size_t size{0};
+        unsigned char value{0};
+    };
+    std::array<LiveAllocation, 64> live{};
+    policy::RuntimeConfig config{};
+    config.profile = policy::Profile::performance;
+    config.guard_pages = policy::GuardPageMode::off;
+    config.redzones = false;
+    config.quarantine = false;
+    config.quarantine_max_bytes = 0;
+    config.stack_traces = policy::StackTraceMode::off;
+    alloc::Error error{};
+    expect(alloc::initialize(config, &error), "performance runtime initializes for sequence test");
+
+    std::uint32_t random = 0x9e3779b9U;
+    auto next_random = [&random]() {
+        random ^= random << 13;
+        random ^= random >> 17;
+        random ^= random << 5;
+        return random;
+    };
+    bool sequence_ok = true;
+    for (std::size_t iteration = 0; iteration < 600; ++iteration) {
+        const auto index = static_cast<std::size_t>(next_random()) % live.size();
+        auto& entry = live[index];
+        const auto operation = next_random() % 3;
+        if (entry.pointer == nullptr) {
+            const auto requested = static_cast<std::size_t>(next_random() % 8192) + 1;
+            auto* pointer = static_cast<unsigned char*>(alloc::allocate(requested, 16, false, &error));
+            if (pointer == nullptr) {
+                sequence_ok = false;
+                break;
+            }
+            entry = LiveAllocation{pointer, requested,
+                                   static_cast<unsigned char>((index * 37 + iteration) & 0xff)};
+            std::memset(entry.pointer, entry.value, entry.size);
+        } else if (operation == 0) {
+            const auto requested = static_cast<std::size_t>(next_random() % 8192) + 1;
+            auto* resized = static_cast<unsigned char*>(
+                alloc::reallocate(entry.pointer, requested, &error));
+            if (resized == nullptr) {
+                for (std::size_t byte = 0; byte < entry.size; ++byte) {
+                    if (entry.pointer[byte] != entry.value) sequence_ok = false;
+                }
+            } else {
+                const auto preserved = std::min(entry.size, requested);
+                for (std::size_t byte = 0; byte < preserved; ++byte) {
+                    if (resized[byte] != entry.value) sequence_ok = false;
+                }
+                entry.pointer = resized;
+                entry.size = requested;
+                std::memset(entry.pointer, entry.value, entry.size);
+            }
+        } else {
+            if (!alloc::deallocate(entry.pointer, &error)) sequence_ok = false;
+            entry = LiveAllocation{};
+        }
+        if (iteration % 75 == 0 && !alloc::validate_heap(&error)) sequence_ok = false;
+    }
+    expect(sequence_ok, "mixed allocation, release, and resize operations preserve live data");
+    for (auto& entry : live) {
+        if (entry.pointer != nullptr) {
+            for (std::size_t byte = 0; byte < entry.size; ++byte) {
+                if (entry.pointer[byte] != entry.value) sequence_ok = false;
+            }
+            if (!alloc::deallocate(entry.pointer, &error)) sequence_ok = false;
+            entry = LiveAllocation{};
+        }
+    }
+    expect(sequence_ok, "mixed lifecycle sequence leaves every allocation releasable");
+    alloc::Statistics stats{};
+    expect(alloc::get_statistics(&stats, &error) && stats.live_allocations == 0,
+           "mixed lifecycle sequence leaves no tracked allocations");
+    expect(alloc::shutdown(&error), "mixed lifecycle runtime shuts down cleanly");
+}
+
 void test_concurrent_allocation_lifecycle() {
     using memguard::alloc::Error;
     using memguard::policy::RuntimeConfig;
@@ -340,6 +421,7 @@ int main() {
     test_byte_limit_and_failed_realloc_preservation();
     test_failed_realloc_and_quarantined_double_free();
     test_shutdown_refuses_live_allocations_without_stopping_runtime();
+    test_deterministic_mixed_lifecycle_sequence();
     test_concurrent_allocation_lifecycle();
     if (failures != 0) {
         std::cerr << failures << " allocator assertion(s) failed\n";
