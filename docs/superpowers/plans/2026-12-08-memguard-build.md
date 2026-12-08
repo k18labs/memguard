@@ -147,7 +147,7 @@ Files: `.github/workflows/`, `packaging/`, `README.md`, `SECURITY.md`, `CONTRIBU
 
 - [x] Add native CI for Windows x64 and Linux x64; CI reports native builds/tests separately per runner.
 - [x] Add install/export/package metadata and build a static and shared downstream CMake consumer with `find_package(memguard CONFIG REQUIRED)`.
-- [x] Add tag-triggered Rust dependency audit, SPDX SBOM generation, and signed GitHub provenance attestations for Linux/Windows release archives; tag-run verification remains pending.
+- [x] Add tag-triggered Rust dependency audit, CycloneDX SBOM generation with non-placeholder SHA-256 validation, and signed GitHub provenance attestations for Linux/Windows release archives; manual build/package dispatch passed, while tag-triggered publish/attestation remains pending.
 - [x] Document the threat model, limitations, support matrix, ABI/ownership rules, performance goals as unverified targets, and release review gates.
 - [ ] Run the full build, tests, fuzz smoke checks, examples, and packaging checks; review every design requirement; commit and push.
 

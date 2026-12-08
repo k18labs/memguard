@@ -2,7 +2,7 @@
 
 Cross-platform heap hardening, allocation management, and runtime diagnostics for native applications.
 
-> **Status:** early development. The current code includes checked arithmetic, Windows/Linux virtual-memory primitives, bounded ownership metadata and diagnostic event storage, schema-v1 configuration validation, a C ABI, bounded JSON/SARIF reports, emergency critical-error output, and an explicitly linked application launcher. Unguarded allocations up to 2 KiB with alignment up to 64 bytes use fixed-capacity 64 KiB slabs. Unguarded requests above 2 KiB with alignment up to 4 KiB and reservation needs through 64 KiB use fixed-capacity 1 MiB spans. Guarded, larger, and more highly aligned requests use dedicated virtual-memory mappings. The standalone `report` command covers only its own process; linked applications persist reports through `mg_flush_reports`. OS fault notification and offline symbolization are not implemented. Pool thresholds are provisional and have not been empirically tuned. Protection coverage depends on the selected policy and platform capabilities. A tag-triggered release workflow is in place, but its first run remains pending.
+> **Status:** early development. The current code includes checked arithmetic, Windows/Linux virtual-memory primitives, bounded ownership metadata and diagnostic event storage, schema-v1 configuration validation, a C ABI, bounded JSON/SARIF reports, emergency critical-error output, and an explicitly linked application launcher. Unguarded allocations up to 2 KiB with alignment up to 64 bytes use fixed-capacity 64 KiB slabs. Unguarded requests above 2 KiB with alignment up to 4 KiB and reservation needs through 64 KiB use fixed-capacity 1 MiB spans. Guarded, larger, and more highly aligned requests use dedicated virtual-memory mappings. The standalone `report` command covers only its own process; linked applications persist reports through `mg_flush_reports`. OS fault notification and offline symbolization are not implemented. Pool thresholds are provisional and have not been empirically tuned. Protection coverage depends on the selected policy and platform capabilities. The manual Linux/Windows release workflow passed; the first tag-triggered publish and provenance-attestation run remains pending.
 
 ## Design
 
@@ -40,7 +40,7 @@ memguard is an early in-process heap hardening implementation. It is not a proce
 
 ## Releases
 
-Version tags trigger native Linux and Windows Release builds, Rust dependency auditing, SPDX SBOM generation, and signed GitHub provenance attestations for the published archives. See [docs/RELEASING.md](docs/RELEASING.md) for package contents and verification commands. Attestations verify build provenance; they are not platform code signatures.
+Version tags trigger native Linux and Windows Release builds, Rust dependency auditing, CycloneDX SBOM generation, and signed GitHub provenance attestations for the published archives. See [docs/RELEASING.md](docs/RELEASING.md) for package contents and verification commands. Attestations verify build provenance; they are not platform code signatures.
 
 ## License
 
