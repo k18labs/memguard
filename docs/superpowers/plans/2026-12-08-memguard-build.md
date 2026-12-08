@@ -126,7 +126,7 @@ Progress note: native C and C++ fixtures pass, and the Rust wrapper's two integr
 
 Files: `src/cli/`, `examples/`, `benchmarks/`, `docs/api/`, `docs/platform/`.
 
-- [x] Implement `version`, `capabilities`, `doctor`, and `config validate`; tests confirm the CLI reports allocator/runtime protections as not implemented.
+- [x] Implement `version`, `capabilities`, `doctor`, and `config validate`; capability output reports partial profile coverage and `doctor` limits claims to the virtual-memory checks it runs.
 - [ ] Implement report inspection/formatting, benchmark, and explicitly linked application launch commands.
 - [ ] Preserve child exit status and distinguish launcher errors; reject unsupported integration instead of implying arbitrary binary protection.
 - [x] Add runnable C ABI and C++ RAII examples; the benchmark remains a deterministic small-allocation comparison that prints workload/compiler/OS/configuration metadata.

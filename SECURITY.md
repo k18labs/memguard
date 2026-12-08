@@ -4,7 +4,9 @@
 
 memguard is an in-process heap hardening aid for accidental memory errors and supported heap-corruption cases. It is not a process sandbox, a complete memory-safety system, or a boundary against code already executing inside the process.
 
-The native implementation currently targets Windows x86-64 and Linux x86-64. macOS development and CI are deferred. The allocator currently uses one virtual-memory mapping per allocation; size-class slabs, medium spans, access-fault handlers, and full profile coverage are not implemented. Stack traces are unavailable and are reported as degraded coverage when requested.
+The native implementation currently targets Windows x86-64 and Linux x86-64. macOS development and CI are deferred. Unguarded requests through 2 KiB with alignment through 64 bytes use fixed-capacity 64 KiB slabs. Unguarded requests above 2 KiB through a 64 KiB reservation with alignment through 4 KiB use fixed-capacity 1 MiB spans. Guarded, larger, and more highly aligned requests use dedicated virtual-memory mappings. These thresholds are provisional; allocation-failure injection and broader capacity-exhaustion coverage remain open.
+
+Guard pages, checked redzones, secure clearing, and bounded quarantine are implemented with profile-dependent coverage. Access-fault handlers and stack-trace collection are not implemented. Requested stack traces generate a degradation event. The runtime uses a global allocator lock and does not implement the optional thread cache.
 
 ## Reporting a security issue
 
@@ -17,6 +19,6 @@ Security reports are reviewed as time permits. Do not treat this early-developme
 - Configuration is validated before allocator initialization; unknown schema fields are rejected.
 - Allocation metadata and diagnostic event storage have fixed capacities.
 - JSON and SARIF reports are byte bounded and omit memory contents, environment variables, and absolute paths.
-- Invalid frees and tracked redzone corruption are reported; the C API terminates on invalid free, double free, redzone corruption, and metadata corruption.
+- Invalid frees, tracked double frees, and redzone corruption are reported. `mg_free` terminates for those critical cases; `mg_validate_heap` terminates on detected redzone or metadata corruption. `mg_realloc` returns null with `MG_STATUS_DOUBLE_FREE` when a released pointer is still tracked.
 - Optional protection degradation is reported. Requested stack traces are not collected by this implementation.
 - A process with arbitrary code execution can interfere with an in-process allocator.
