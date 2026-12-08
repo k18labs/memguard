@@ -84,6 +84,7 @@ jobs:
           path: stage/memguard
           format: cyclonedx-json
           output-file: dist/memguard-${{ matrix.platform }}.cdx.json
+          config: packaging/syft.yaml
           upload-artifact: false
       - name: Validate SBOM content and hashes
         run: python scripts/validate_sbom.py "dist/memguard-${{ matrix.platform }}.cdx.json"
