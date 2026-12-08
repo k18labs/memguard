@@ -2,6 +2,8 @@
 
 The public C header is [`include/memguard/memguard.h`](../../include/memguard/memguard.h). ABI stability begins at v1.0; the current 0.1 API may change.
 
+The shared library exports only the `MG_API`-annotated C functions. C++ implementation symbols are hidden on ELF platforms, and Windows exports are explicit rather than generated from every object symbol. Header-only C++ adapters use this C surface.
+
 ## Ownership and initialization
 
 `mg_config_create` and `mg_stats_create` return opaque handles. Destroy handles with their matching `*_destroy` functions. Initialize the process-global runtime once with `mg_initialize`; calls to initialize a second runtime return `MG_STATUS_ALREADY_INITIALIZED`. Configuration is copied at initialization and is not changed while the runtime is active.

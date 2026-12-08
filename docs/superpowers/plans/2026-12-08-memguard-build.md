@@ -121,7 +121,7 @@ Files: `include/memguard/memguard.h`, `src/abi/`, `include/memguard/memguard.hpp
 
 - [x] Define opaque config/stats lifetimes and accessors, null/zero semantics, error codes, and thread-safety contracts.
 - [x] Implement exception-contained ABI calls; C++ RAII and allocator adapters; Rust ownership wrappers.
-- [ ] Complete ABI review before the v1.0 stability commitment; enum layout and shutdown-retry behavior now have C/Rust/C++ tests, while shared-library export checks and concurrent report/shutdown semantics remain open. Optional Rust global allocator remains future work.
+- [ ] Complete ABI review before the v1.0 stability commitment; enum layout and shutdown-retry behavior now have C/Rust/C++ tests, shared-library exports are restricted to the annotated C API, and report/shutdown operations are serialized. Cross-platform ABI review and optional Rust global allocator remain open.
 - [x] Compile and run independent C, C++, and Rust clients; verify matching ownership paths.
 - [x] Commit and push.
 
@@ -147,7 +147,7 @@ Files: `.github/workflows/`, `packaging/`, `README.md`, `SECURITY.md`, `CONTRIBU
 
 - [x] Add native CI for Windows x64 and Linux x64; CI reports native builds/tests separately per runner.
 - [x] Add install/export/package metadata and build a static and shared downstream CMake consumer with `find_package(memguard CONFIG REQUIRED)`.
-- [x] Add tag-triggered Rust dependency audit, CycloneDX SBOM generation with non-placeholder SHA-256 validation, and signed GitHub provenance attestations for Linux/Windows release archives; manual native package, SBOM hash, and attestation validation is running, while tag-triggered publication remains pending.
+- [x] Add tag-triggered Rust dependency audit, CycloneDX SBOM generation with non-placeholder SHA-256 validation, and signed GitHub provenance attestations for Linux/Windows release archives; manual native package/SBOM validation passed and both provenance and SBOM attestations verified for each platform archive. Tag-triggered publication remains unrun.
 - [x] Document the threat model, limitations, support matrix, ABI/ownership rules, performance goals as unverified targets, and release review gates.
 - [ ] Run the full build, tests, fuzz smoke checks, examples, and packaging checks; review every design requirement; commit and push.
 
