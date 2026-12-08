@@ -17,6 +17,12 @@
 #include <string_view>
 #include <vector>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 struct mg_config { memguard::policy::RuntimeConfig value; };
 struct mg_stats { memguard::alloc::Statistics value{}; };
 
@@ -56,11 +62,19 @@ mg_status_t convert(memguard::alloc::Error e) noexcept {
     return MG_STATUS_RESOURCE_FAILURE;
 }
 mg_status_t publish(mg_status_t s) noexcept { last_status = s; return s; }
+[[noreturn]] void terminate_critical() noexcept {
+#ifdef _WIN32
+    TerminateProcess(GetCurrentProcess(), static_cast<UINT>(MG_STATUS_METADATA_CORRUPTION));
+#else
+    std::terminate();
+#endif
+    std::abort();
+}
 mg_status_t enforce_status(mg_status_t s) noexcept {
     publish(s);
     if (s == MG_STATUS_INVALID_POINTER || s == MG_STATUS_DOUBLE_FREE ||
         s == MG_STATUS_REDZONE_CORRUPTION || s == MG_STATUS_METADATA_CORRUPTION) {
-        std::terminate();
+        terminate_critical();
     }
     return s;
 }
