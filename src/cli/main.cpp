@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cctype>
@@ -18,6 +19,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -34,6 +36,8 @@ constexpr std::size_t kDefaultBenchmarkIterations = 5000;
 constexpr std::size_t kMaximumBenchmarkIterations = 1'000'000;
 constexpr std::size_t kDefaultBenchmarkRepeats = 5;
 constexpr std::size_t kMaximumBenchmarkRepeats = 25;
+constexpr std::size_t kDefaultBenchmarkThreads = 1;
+constexpr std::size_t kMaximumBenchmarkThreads = 64;
 constexpr std::size_t kMaximumLatencySamples = 1024;
 constexpr std::array<std::size_t, 16> kBenchmarkSizes{
     16, 32, 48, 64, 80, 96, 112, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 65536};
@@ -51,7 +55,7 @@ void print_usage(std::ostream& output) {
               "  memguard inspect REPORT.json\n"
               "  memguard report --format json|sarif\n"
               "  memguard run [--profile PROFILE|--config FILE] -- PROGRAM [ARGS...]\n"
-              "  memguard benchmark [--iterations COUNT]\n";
+              "  memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT]\n";
 }
 
 class JsonReportParser final {
@@ -514,33 +518,75 @@ const char* build_type() noexcept {
 #endif
 }
 
-bool measure_system_allocator(const std::size_t iterations, std::uint64_t* const elapsed_ns,
-                              std::vector<std::uint64_t>* const latency_samples) {
+template <typename Worker>
+bool run_parallel_workload(const std::size_t iterations, const std::size_t thread_count,
+                           std::uint64_t* const elapsed_ns,
+                           std::vector<std::uint64_t>* const latency_samples,
+                           Worker&& worker) {
     const std::size_t stride = std::max<std::size_t>(
         1, (iterations + kMaximumLatencySamples - 1) / kMaximumLatencySamples);
-    const auto start = std::chrono::steady_clock::now();
-    for (std::size_t index = 0; index < iterations; ++index) {
-        const std::size_t size = kBenchmarkSizes[index % kBenchmarkSizes.size()];
-        const bool sample = index % stride == 0;
-        const auto operation_start = sample ? std::chrono::steady_clock::now()
-                                            : std::chrono::steady_clock::time_point{};
-        void* const allocation = std::malloc(size);
-        if (allocation == nullptr) return false;
-        auto* const memory = static_cast<volatile unsigned char*>(allocation);
-        memory[0] = static_cast<unsigned char>(index);
-        memory[size - 1] = static_cast<unsigned char>(index >> 8);
-        std::free(allocation);
-        if (sample) latency_samples->push_back(static_cast<std::uint64_t>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now() - operation_start).count()));
+    std::vector<std::vector<std::uint64_t>> samples_by_thread(thread_count);
+    for (auto& samples : samples_by_thread) {
+        samples.reserve(std::min(iterations, kMaximumLatencySamples));
     }
+
+    std::atomic<bool> begin{false};
+    std::atomic<bool> succeeded{true};
+    std::vector<std::thread> workers;
+    workers.reserve(thread_count);
+    try {
+        for (std::size_t thread_index = 0; thread_index < thread_count; ++thread_index) {
+            workers.emplace_back([&, thread_index] {
+                while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
+                worker(thread_index, stride, &samples_by_thread[thread_index], &succeeded);
+            });
+        }
+    } catch (...) {
+        begin.store(true, std::memory_order_release);
+        for (auto& thread : workers) thread.join();
+        return false;
+    }
+
+    const auto start = std::chrono::steady_clock::now();
+    begin.store(true, std::memory_order_release);
+    for (auto& thread : workers) thread.join();
     const auto finish = std::chrono::steady_clock::now();
     *elapsed_ns = static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::nanoseconds>(finish - start).count());
-    return true;
+    for (const auto& samples : samples_by_thread) {
+        latency_samples->insert(latency_samples->end(), samples.begin(), samples.end());
+    }
+    return succeeded.load(std::memory_order_relaxed);
 }
 
-bool measure_memguard_allocator(const std::size_t iterations,
+bool measure_system_allocator(const std::size_t iterations, const std::size_t thread_count,
+                                std::uint64_t* const elapsed_ns,
+                                std::vector<std::uint64_t>* const latency_samples) {
+    return run_parallel_workload(iterations, thread_count, elapsed_ns, latency_samples,
+        [iterations](const std::size_t thread_index, const std::size_t stride,
+           std::vector<std::uint64_t>* const samples, std::atomic<bool>* const succeeded) {
+            for (std::size_t index = 0; index < iterations; ++index) {
+                const std::size_t size = kBenchmarkSizes[(index + thread_index) % kBenchmarkSizes.size()];
+                const bool sample = index % stride == 0;
+                const auto operation_start = sample ? std::chrono::steady_clock::now()
+                                                    : std::chrono::steady_clock::time_point{};
+                void* const allocation = std::malloc(size);
+                if (allocation == nullptr) {
+                    succeeded->store(false, std::memory_order_relaxed);
+                    return;
+                }
+                auto* const memory = static_cast<volatile unsigned char*>(allocation);
+                memory[0] = static_cast<unsigned char>(index + thread_index);
+                memory[size - 1] = static_cast<unsigned char>((index + thread_index) >> 8);
+                std::free(allocation);
+                if (sample) samples->push_back(static_cast<std::uint64_t>(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        std::chrono::steady_clock::now() - operation_start).count()));
+            }
+        });
+}
+
+bool measure_memguard_allocator(const std::size_t iterations, const std::size_t thread_count,
                                 std::uint64_t* const elapsed_ns,
                                 std::vector<std::uint64_t>* const latency_samples) {
     memguard::policy::RuntimeConfig config{};
@@ -556,34 +602,32 @@ bool measure_memguard_allocator(const std::size_t iterations,
         return false;
     }
 
-    bool succeeded = true;
-    const std::size_t stride = std::max<std::size_t>(
-        1, (iterations + kMaximumLatencySamples - 1) / kMaximumLatencySamples);
-    const auto start = std::chrono::steady_clock::now();
-    for (std::size_t index = 0; index < iterations; ++index) {
-        const std::size_t size = kBenchmarkSizes[index % kBenchmarkSizes.size()];
-        const bool sample = index % stride == 0;
-        const auto operation_start = sample ? std::chrono::steady_clock::now()
-                                            : std::chrono::steady_clock::time_point{};
-        void* const allocation = memguard::alloc::allocate(size, 16, false, &error);
-        if (allocation == nullptr) {
-            succeeded = false;
-            break;
-        }
-        auto* const memory = static_cast<volatile unsigned char*>(allocation);
-        memory[0] = static_cast<unsigned char>(index);
-        memory[size - 1] = static_cast<unsigned char>(index >> 8);
-        if (!memguard::alloc::deallocate(allocation, &error)) {
-            succeeded = false;
-            break;
-        }
-        if (sample) latency_samples->push_back(static_cast<std::uint64_t>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now() - operation_start).count()));
-    }
-    const auto finish = std::chrono::steady_clock::now();
-    *elapsed_ns = static_cast<std::uint64_t>(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(finish - start).count());
+    const bool succeeded = run_parallel_workload(iterations, thread_count, elapsed_ns, latency_samples,
+        [iterations](const std::size_t thread_index, const std::size_t stride,
+           std::vector<std::uint64_t>* const samples, std::atomic<bool>* const all_succeeded) {
+            memguard::alloc::Error worker_error{};
+            for (std::size_t index = 0; index < iterations; ++index) {
+                const std::size_t size = kBenchmarkSizes[(index + thread_index) % kBenchmarkSizes.size()];
+                const bool sample = index % stride == 0;
+                const auto operation_start = sample ? std::chrono::steady_clock::now()
+                                                    : std::chrono::steady_clock::time_point{};
+                void* const allocation = memguard::alloc::allocate(size, 16, false, &worker_error);
+                if (allocation == nullptr) {
+                    all_succeeded->store(false, std::memory_order_relaxed);
+                    return;
+                }
+                auto* const memory = static_cast<volatile unsigned char*>(allocation);
+                memory[0] = static_cast<unsigned char>(index + thread_index);
+                memory[size - 1] = static_cast<unsigned char>((index + thread_index) >> 8);
+                if (!memguard::alloc::deallocate(allocation, &worker_error)) {
+                    all_succeeded->store(false, std::memory_order_relaxed);
+                    return;
+                }
+                if (sample) samples->push_back(static_cast<std::uint64_t>(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        std::chrono::steady_clock::now() - operation_start).count()));
+            }
+        });
     const bool shutdown_succeeded = memguard::alloc::shutdown(&error);
     return succeeded && shutdown_succeeded;
 }
@@ -594,7 +638,8 @@ std::uint64_t percentile(std::vector<std::uint64_t> samples, const std::size_t n
     return samples[std::max<std::size_t>(rank, 1) - 1];
 }
 
-int run_benchmark(const std::size_t iterations, const std::size_t repeats) {
+int run_benchmark(const std::size_t iterations, const std::size_t repeats,
+                  const std::size_t thread_count) {
     std::vector<std::uint64_t> system_latencies;
     std::vector<std::uint64_t> memguard_latencies;
     std::vector<std::uint64_t> system_elapsed;
@@ -605,10 +650,10 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats) {
         std::uint64_t system_ns = 0;
         std::uint64_t memguard_ns = 0;
         const bool measured = run % 2 == 0
-            ? measure_system_allocator(iterations, &system_ns, &system_latencies) &&
-                  measure_memguard_allocator(iterations, &memguard_ns, &memguard_latencies)
-            : measure_memguard_allocator(iterations, &memguard_ns, &memguard_latencies) &&
-                  measure_system_allocator(iterations, &system_ns, &system_latencies);
+            ? measure_system_allocator(iterations, thread_count, &system_ns, &system_latencies) &&
+                  measure_memguard_allocator(iterations, thread_count, &memguard_ns, &memguard_latencies)
+            : measure_memguard_allocator(iterations, thread_count, &memguard_ns, &memguard_latencies) &&
+                  measure_system_allocator(iterations, thread_count, &system_ns, &system_latencies);
         if (!measured) {
             std::cerr << "benchmark: an allocation or runtime operation failed\n";
             return 1;
@@ -616,20 +661,21 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats) {
         system_elapsed.push_back(system_ns);
         memguard_elapsed.push_back(memguard_ns);
     }
-    const auto print_result = [iterations](const char* name,
+    const auto print_result = [iterations, thread_count](const char* name,
             const std::vector<std::uint64_t>& elapsed,
             const std::vector<std::uint64_t>& latency) {
         std::vector<double> rates;
         rates.reserve(elapsed.size());
         for (const auto duration : elapsed) {
-            rates.push_back(static_cast<double>(iterations) * 1'000'000'000.0 /
+            rates.push_back(static_cast<double>(iterations * thread_count) * 1'000'000'000.0 /
                 static_cast<double>(std::max<std::uint64_t>(duration, 1)));
         }
         std::sort(rates.begin(), rates.end());
         std::vector<std::uint64_t> sorted_elapsed = elapsed;
         std::sort(sorted_elapsed.begin(), sorted_elapsed.end());
         const double median_rate = rates[rates.size() / 2];
-        std::cout << "{\"allocator\":\"" << name << "\",\"elapsed_ns\":"
+        std::cout << "{\"allocator\":\"" << name << "\",\"threads\":" << thread_count
+                  << ",\"elapsed_ns\":"
                   << sorted_elapsed[sorted_elapsed.size() / 2] << ",\"allocation_free_pairs_per_second\":"
                   << median_rate << ",\"sample_count\":" << latency.size()
                   << ",\"latency_ns\":{\"p50_ns\":" << percentile(latency, 50)
@@ -648,7 +694,9 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats) {
               << "\"architecture\":\"" << architecture_name() << "\","
               << "\"compiler\":\"" << compiler_name() << "\","
               << "\"build_type\":\"" << build_type() << "\","
-              << "\"workload\":{\"iterations\":" << iterations << ",\"repeats\":" << repeats
+              << "\"workload\":{\"iterations_per_thread\":" << iterations
+              << ",\"threads\":" << thread_count << ",\"total_operations_per_run\":"
+              << iterations * thread_count << ",\"repeats\":" << repeats
               << ",\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536],"
               << "\"operation\":\"allocate-write-free\"},\"results\":[";
     print_result("system_malloc", system_elapsed, system_latencies);
@@ -661,8 +709,10 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats) {
 int benchmark_command(const int argc, char** const argv) {
     std::size_t iterations = kDefaultBenchmarkIterations;
     std::size_t repeats = kDefaultBenchmarkRepeats;
+    std::size_t thread_count = kDefaultBenchmarkThreads;
     bool have_iterations = false;
     bool have_repeats = false;
+    bool have_threads = false;
     for (int index = 2; index < argc; index += 2) {
         if (index + 1 >= argc) break;
         const std::string_view option(argv[index]);
@@ -679,16 +729,19 @@ int benchmark_command(const int argc, char** const argv) {
         } else if (option == "--repeats" && !have_repeats && parsed_value <= kMaximumBenchmarkRepeats) {
             repeats = parsed_value;
             have_repeats = true;
+        } else if (option == "--threads" && !have_threads && parsed_value <= kMaximumBenchmarkThreads) {
+            thread_count = parsed_value;
+            have_threads = true;
         } else {
-            std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT]\n";
+            std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT]\n";
             return 2;
         }
     }
     if (argc % 2 != 0) {
-        std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT]\n";
+        std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT]\n";
         return 2;
     }
-    return run_benchmark(iterations, repeats);
+    return run_benchmark(iterations, repeats, thread_count);
 }
 
 const char* platform_name() noexcept {

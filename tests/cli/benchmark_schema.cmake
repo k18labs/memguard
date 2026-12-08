@@ -1,5 +1,5 @@
 execute_process(
-    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 128 --repeats 3
+    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 128 --repeats 3 --threads 2
     RESULT_VARIABLE result
     OUTPUT_VARIABLE output
     ERROR_VARIABLE error
@@ -9,7 +9,8 @@ if(NOT result EQUAL 0)
 endif()
 foreach(expected IN ITEMS
         "\"repeats\":3"
-        "\"sample_count\":384"
+        "\"threads\":2"
+        "\"sample_count\":768"
         "\"p50_ns\":"
         "\"p95_ns\":"
         "\"p99_ns\":"

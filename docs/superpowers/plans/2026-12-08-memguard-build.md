@@ -139,7 +139,7 @@ Files: `src/cli/`, `examples/`, `benchmarks/`, `docs/api/`, `docs/platform/`.
 - [x] Verify CLI success/error cases and package its early command set; CTest covers success, invalid schema, and downstream static/shared linking.
 - [x] Verify report inspection/formatting, benchmark, and C/C++ samples; CTest builds and runs the samples.
 
-Progress note: `inspect` validates bounded JSON syntax, the schema-v1 root and event fields, duplicate keys, UTF-8, nesting depth, and the 1 MiB file limit. Bounded JSON/SARIF output and the allocation/free comparison command are covered by CLI tests. The benchmark includes repeated throughput runs, sampled latency percentiles, and a deterministic size mix from 16 bytes to 64 KiB; scaling, RSS, fragmentation, application workloads, hardware metadata, and alternative allocators remain open. The standalone `report` command reports only events in its own fresh process; linked applications persist reports with `mg_flush_reports`.
+Progress note: `inspect` validates bounded JSON syntax, the schema-v1 root and event fields, duplicate keys, UTF-8, nesting depth, and the 1 MiB file limit. Bounded JSON/SARIF output and the allocation/free comparison command are covered by CLI tests. The benchmark includes repeated throughput runs, sampled latency percentiles, a deterministic size mix from 16 bytes to 64 KiB, and configurable multi-thread contention; RSS, fragmentation, application workloads, hardware metadata, and alternative allocators remain open. The standalone `report` command reports only events in its own fresh process; linked applications persist reports with `mg_flush_reports`.
 
 ### Task 8: CI, packaging, security documentation, and release gates
 
