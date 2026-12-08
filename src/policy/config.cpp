@@ -472,7 +472,19 @@ void apply_overrides(const Overrides& overrides, RuntimeConfig* const config) {
 }
 
 bool compatible(const RuntimeConfig& config) noexcept {
-    if (!config.metadata_validation || config.max_tracked_bytes == 0 ||
+    const bool valid_profile = config.profile == Profile::performance ||
+        config.profile == Profile::balanced || config.profile == Profile::hardened ||
+        config.profile == Profile::diagnostic;
+    const bool valid_guard_mode = config.guard_pages == GuardPageMode::off ||
+        config.guard_pages == GuardPageMode::sampled ||
+        config.guard_pages == GuardPageMode::increased || config.guard_pages == GuardPageMode::all;
+    const bool valid_stack_mode = config.stack_traces == StackTraceMode::off ||
+        config.stack_traces == StackTraceMode::sampled || config.stack_traces == StackTraceMode::all;
+    const bool valid_report_format = config.report_format == ReportFormat::json ||
+        config.report_format == ReportFormat::sarif;
+    if (config.schema_version != 1 || !valid_profile || !valid_guard_mode ||
+        !valid_stack_mode || !valid_report_format || !config.metadata_validation ||
+        config.max_tracked_bytes == 0 ||
         config.max_tracked_bytes > kMaximumTrackedBytes ||
         config.quarantine_max_bytes > kMaximumQuarantineBytes ||
         config.max_report_bytes == 0 || config.max_report_bytes > kMaximumReportBytes ||

@@ -219,6 +219,21 @@ void test_direct_config_validation() {
     expect(error.message[0] != '\0', "direct config failure reports a reason");
     expect(validate_config(RuntimeConfig{}, nullptr),
            "direct config validation accepts a null optional error output");
+    config = RuntimeConfig{};
+    config.schema_version = 2;
+    expect(!validate_config(config, &error), "direct config rejects unsupported schema versions");
+    config = RuntimeConfig{};
+    config.profile = static_cast<Profile>(255);
+    expect(!validate_config(config, &error), "direct config rejects invalid profile values");
+    config = RuntimeConfig{};
+    config.guard_pages = static_cast<GuardPageMode>(255);
+    expect(!validate_config(config, &error), "direct config rejects invalid guard modes");
+    config = RuntimeConfig{};
+    config.stack_traces = static_cast<StackTraceMode>(255);
+    expect(!validate_config(config, &error), "direct config rejects invalid stack modes");
+    config = RuntimeConfig{};
+    config.report_format = static_cast<ReportFormat>(255);
+    expect(!validate_config(config, &error), "direct config rejects invalid report formats");
 }
 
 } // namespace
