@@ -10,6 +10,7 @@ option(MEMGUARD_BUILD_SHARED "Build a shared memguard core library" ON)
 
 add_library(memguard_core STATIC
     src/core/checked_math.cpp
+    src/platform/virtual_memory.cpp
 )
 add_library(memguard::core ALIAS memguard_core)
 target_compile_features(memguard_core PUBLIC cxx_std_20)
@@ -25,7 +26,10 @@ set_target_properties(memguard_core PROPERTIES
 )
 
 if(MEMGUARD_BUILD_SHARED)
-    add_library(memguard_shared SHARED src/core/checked_math.cpp)
+    add_library(memguard_shared SHARED
+        src/core/checked_math.cpp
+        src/platform/virtual_memory.cpp
+    )
     add_library(memguard::shared ALIAS memguard_shared)
     target_compile_features(memguard_shared PUBLIC cxx_std_20)
     target_include_directories(memguard_shared
@@ -61,6 +65,10 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_executable(memguard_checked_math_test tests/unit/core/checked_math_test.cpp)
     target_link_libraries(memguard_checked_math_test PRIVATE memguard::core)
     add_test(NAME memguard.checked_math COMMAND memguard_checked_math_test)
+
+    add_executable(memguard_virtual_memory_test tests/unit/platform/virtual_memory_test.cpp)
+    target_link_libraries(memguard_virtual_memory_test PRIVATE memguard::core)
+    add_test(NAME memguard.virtual_memory COMMAND memguard_virtual_memory_test)
 endif()
 
 install(TARGETS memguard_core
