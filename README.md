@@ -22,7 +22,7 @@ The static library target is `memguard::core`; the shared library is also built 
 
 ## Current CLI
 
-The CLI supports `memguard version`, `memguard capabilities`, `memguard doctor`, and `memguard config validate FILE`. `doctor` checks the current Windows/Linux virtual-memory adapter; it does not claim to validate allocator protections. The C API is declared in `memguard/memguard.h`; the C++ allocator API and JSON report builder are available in the `memguard::alloc` and `memguard::report` namespaces while their design requirements are being completed.
+The CLI supports `memguard version`, `memguard capabilities`, `memguard doctor`, and `memguard config validate FILE`. `doctor` checks the current Windows/Linux virtual-memory adapter; it does not claim to validate allocator protections. The C API is declared in `memguard/memguard.h`. `memguard/memguard.hpp` provides C++ RAII allocation and standard allocator adapters; the lower-level allocator API and JSON report builder are available in the `memguard::alloc` and `memguard::report` namespaces while their design requirements are being completed.
 
 ## Platform scope
 

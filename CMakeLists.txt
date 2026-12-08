@@ -120,6 +120,10 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     target_link_libraries(memguard_c_abi_test PRIVATE memguard::core)
     add_test(NAME memguard.c_abi COMMAND memguard_c_abi_test)
 
+    add_executable(memguard_cpp_wrapper_test tests/compatibility/cpp_wrapper_test.cpp)
+    target_link_libraries(memguard_cpp_wrapper_test PRIVATE memguard::core)
+    add_test(NAME memguard.cpp_wrapper COMMAND memguard_cpp_wrapper_test)
+
     add_test(NAME memguard.cli.version COMMAND memguard_cli version)
     add_test(NAME memguard.cli.help COMMAND memguard_cli help)
     add_test(NAME memguard.cli.capabilities COMMAND memguard_cli capabilities)
