@@ -801,10 +801,28 @@ void* reallocate(void* const pointer,
     }
 
     meta::AllocationRecord record{};
-    if (!meta::global_metadata_store().find(pointer, &record) ||
-        record.lifecycle != meta::LifecycleState::allocated ||
-        record.owner_index >= runtime.slots.size()) {
+    if (!meta::global_metadata_store().find(pointer, &record)) {
         set_error(error, Error::invalid_pointer);
+        return nullptr;
+    }
+    if (record.lifecycle != meta::LifecycleState::allocated) {
+        if (record.lifecycle == meta::LifecycleState::released ||
+            record.lifecycle == meta::LifecycleState::quarantined ||
+            record.lifecycle == meta::LifecycleState::reusable) {
+            emit(runtime, trace::EventType::DOUBLE_FREE,
+                 trace::EventSeverity::critical, trace::EventConfidence::confirmed,
+                 trace::EventAction::terminate, record.generation);
+            set_error(error, Error::double_free);
+        } else {
+            set_error(error, Error::invalid_pointer);
+        }
+        return nullptr;
+    }
+    if (record.owner_index >= runtime.slots.size()) {
+        emit(runtime, trace::EventType::METADATA_CORRUPTION,
+             trace::EventSeverity::critical, trace::EventConfidence::confirmed,
+             trace::EventAction::terminate, record.generation);
+        set_error(error, Error::metadata_corruption);
         return nullptr;
     }
     const auto& old_slot = runtime.slots[record.owner_index];

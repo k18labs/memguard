@@ -235,6 +235,10 @@ void test_failed_realloc_and_quarantined_double_free() {
             expect(original[index] == 0x6b, "failed oversized realloc preserves original contents");
         }
         expect(alloc::deallocate(original, &error), "original allocation remains releasable");
+        expect(alloc::reallocate(original, 48, &error) == nullptr,
+               "realloc on a quarantined pointer is rejected");
+        expect(error == alloc::Error::double_free,
+               "realloc on a quarantined pointer reports double free");
         expect(!alloc::deallocate(original, &error),
                "a pointer retained in quarantine is recognized as a double free");
         expect(error == alloc::Error::double_free,
