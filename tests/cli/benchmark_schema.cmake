@@ -21,3 +21,17 @@ foreach(expected IN ITEMS
         message(FATAL_ERROR "benchmark JSON is missing ${expected}: ${output}")
     endif()
 endforeach()
+
+execute_process(
+    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 16 --repeats 1
+    RESULT_VARIABLE default_result
+    OUTPUT_VARIABLE default_output
+    ERROR_VARIABLE default_error
+)
+if(NOT default_result EQUAL 0)
+    message(FATAL_ERROR "default-thread benchmark failed (${default_result}): ${default_error}")
+endif()
+string(FIND "${default_output}" "\"threads\":1" default_threads_position)
+if(default_threads_position EQUAL -1)
+    message(FATAL_ERROR "benchmark must default to one worker thread: ${default_output}")
+endif()
