@@ -17,6 +17,7 @@ foreach(expected IN ITEMS
         "\"p95_ns\":"
         "\"p99_ns\":"
         "\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536]"
+        "\"hardware\":{\"logical_processors\":"
         "\"runs\":[")
     string(FIND "${output}" "${expected}" position)
     if(position EQUAL -1)

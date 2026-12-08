@@ -694,6 +694,8 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
               << "\"architecture\":\"" << architecture_name() << "\","
               << "\"compiler\":\"" << compiler_name() << "\","
               << "\"build_type\":\"" << build_type() << "\","
+              << "\"hardware\":{\"logical_processors\":"
+              << std::thread::hardware_concurrency() << "},"
               << "\"workload\":{\"iterations\":" << iterations
               << ",\"iterations_per_thread\":" << iterations << ",\"threads\":" << thread_count
               << ",\"total_operations_per_run\":"
