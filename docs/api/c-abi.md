@@ -6,6 +6,8 @@ The public C header is [`include/memguard/memguard.h`](../../include/memguard/me
 
 `mg_config_create` and `mg_stats_create` return opaque handles. Destroy handles with their matching `*_destroy` functions. Initialize the process-global runtime once with `mg_initialize`; calls to initialize a second runtime return `MG_STATUS_ALREADY_INITIALIZED`. Configuration is copied at initialization and is not changed while the runtime is active.
 
+Configuration calls build a complete snapshot rather than layering fields. A new config starts with balanced defaults. `mg_config_set_profile` replaces the snapshot with that profile's defaults; `mg_config_load_toml` replaces it with profile defaults plus values from the supplied TOML. Therefore, the last successful configuration call wins. Within TOML, profile defaults are applied first and explicit file values override them. There are no per-field API setters yet.
+
 `mg_shutdown` returns `MG_STATUS_BUSY` while allocations remain live. After all live allocations are released, shutdown flushes the quarantine and ends the runtime. Allocator operations and ownership transitions are thread safe. A configuration or statistics handle must not be mutated/destroyed concurrently with use.
 
 ## Allocation semantics

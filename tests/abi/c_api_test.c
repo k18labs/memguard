@@ -107,6 +107,30 @@ int main(void) {
     assert(remove("memguard-c-abi-sarif/memguard-report.sarif") == 0);
     assert(remove_directory("memguard-c-abi-sarif") == 0);
 
+    assert(mg_config_set_profile(config, MG_PROFILE_HARDENED) == MG_STATUS_OK);
+    assert(mg_config_load_toml(config,
+        "schema_version = 1\n[runtime]\nprofile = \"performance\"\n") == MG_STATUS_OK);
+    assert(mg_initialize(config) == MG_STATUS_OK);
+    void *small = mg_malloc(16);
+    assert(small != NULL);
+    assert(mg_get_stats(stats) == MG_STATUS_OK);
+    assert(mg_stats_guarded_allocations(stats) == 0);
+    assert(mg_stats_small_slab_count(stats) == 1);
+    mg_free(small);
+    assert(mg_shutdown() == MG_STATUS_OK);
+
+    assert(mg_config_load_toml(config,
+        "schema_version = 1\n[runtime]\nprofile = \"performance\"\n") == MG_STATUS_OK);
+    assert(mg_config_set_profile(config, MG_PROFILE_HARDENED) == MG_STATUS_OK);
+    assert(mg_initialize(config) == MG_STATUS_OK);
+    small = mg_malloc(16);
+    assert(small != NULL);
+    assert(mg_get_stats(stats) == MG_STATUS_OK);
+    assert(mg_stats_guarded_allocations(stats) == 1);
+    assert(mg_stats_small_slab_count(stats) == 0);
+    mg_free(small);
+    assert(mg_shutdown() == MG_STATUS_OK);
+
     mg_stats_destroy(stats);
     mg_config_destroy(config);
     return 0;
