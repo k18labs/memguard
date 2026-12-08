@@ -103,6 +103,7 @@ Files: `src/trace/`, `src/report/`, `src/symbol/`, `tests/diagnostics/`, `schema
 
 - [x] Add a fixed-capacity MPMC event ring with loss counting and privacy-safe numeric event records.
 - [ ] Add allocator counters, emit EVENT_LOSS from the drop counter, and produce offline JSON reporting with privacy-safe defaults.
+- [x] Honor `allocation_tracking = false` by suppressing routine lifecycle events while retaining safety/protection events and allocator metadata.
 - [ ] Add SARIF output, confidence/severity/action fields, explicit capability/degradation data, and fault-safe reporting boundaries.
 - [x] Test event FIFO, capacity/loss count, reuse, vocabulary, and concurrent producer/consumer behavior.
 - [ ] Test report byte limits, JSON/SARIF escaping, privacy exclusions, and failure isolation.

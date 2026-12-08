@@ -101,6 +101,12 @@ void emit(AllocatorState& runtime,
     if (!runtime.config.has_value() || !runtime.config->diagnostics_enabled) {
         return;
     }
+    if (!runtime.config->allocation_tracking &&
+        (type == trace::EventType::ALLOC || type == trace::EventType::FREE ||
+         type == trace::EventType::REALLOC ||
+         type == trace::EventType::OUTSTANDING_ALLOCATION)) {
+        return;
+    }
     const trace::Event event{type, severity, confidence, action, timestamp_ns(),
                              allocation_id, value0, value1};
     static_cast<void>(runtime.events.try_push(&event));

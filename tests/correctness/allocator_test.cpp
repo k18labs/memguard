@@ -370,6 +370,28 @@ void test_deterministic_mixed_lifecycle_sequence() {
     expect(alloc::shutdown(&error), "mixed lifecycle runtime shuts down cleanly");
 }
 
+void test_disabled_allocation_tracking_suppresses_routine_events() {
+    using namespace memguard;
+    policy::RuntimeConfig config{};
+    config.allocation_tracking = false;
+    alloc::Error error{};
+    expect(alloc::initialize(config, &error), "runtime initializes with allocation events disabled");
+    trace::Event event{};
+    while (alloc::try_read_event(&event)) {}
+    void* allocation = alloc::allocate(24, 16, false, &error);
+    expect(allocation != nullptr, "allocation still succeeds with event tracking disabled");
+    expect(alloc::deallocate(allocation, &error), "allocation still releases with event tracking disabled");
+
+    bool found_routine_event = false;
+    while (alloc::try_read_event(&event)) {
+        found_routine_event = found_routine_event || event.type == trace::EventType::ALLOC ||
+            event.type == trace::EventType::FREE || event.type == trace::EventType::REALLOC ||
+            event.type == trace::EventType::OUTSTANDING_ALLOCATION;
+    }
+    expect(!found_routine_event, "disabled tracking omits routine lifecycle events");
+    expect(alloc::shutdown(&error), "runtime shuts down after untracked allocation events");
+}
+
 void test_concurrent_allocation_lifecycle() {
     using memguard::alloc::Error;
     using memguard::policy::RuntimeConfig;
@@ -422,6 +444,7 @@ int main() {
     test_failed_realloc_and_quarantined_double_free();
     test_shutdown_refuses_live_allocations_without_stopping_runtime();
     test_deterministic_mixed_lifecycle_sequence();
+    test_disabled_allocation_tracking_suppresses_routine_events();
     test_concurrent_allocation_lifecycle();
     if (failures != 0) {
         std::cerr << failures << " allocator assertion(s) failed\n";
