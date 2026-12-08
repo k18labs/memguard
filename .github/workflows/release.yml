@@ -87,7 +87,7 @@ jobs:
           config: packaging/syft.yaml
           upload-artifact: false
       - name: Validate SBOM content and hashes
-        run: python scripts/validate_sbom.py "dist/memguard-${{ matrix.platform }}.cdx.json"
+        run: python scripts/validate_sbom.py "dist/memguard-${{ matrix.platform }}.cdx.json" stage/memguard
       - name: Upload release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
