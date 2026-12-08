@@ -50,5 +50,6 @@ struct Statistics {
 [[nodiscard]] bool get_statistics(Statistics* result,
                                   Error* error = nullptr) noexcept;
 [[nodiscard]] bool try_read_event(trace::Event* event) noexcept;
+void record_lost_events(std::size_t count) noexcept;
 
 } // namespace memguard::alloc

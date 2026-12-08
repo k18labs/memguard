@@ -61,6 +61,8 @@ void test_allocate_resize_free_and_statistics() {
     expect(stats.live_allocations == 0 && stats.live_bytes == 0,
            "freed block is no longer live");
     expect(stats.quarantined_bytes != 0, "balanced profile quarantines released storage");
+    expect(stats.guarded_allocations == 0,
+           "guard utilization excludes freed allocations in quarantine");
     expect(memguard::alloc::shutdown(&error), "shutdown flushes quarantine after all frees");
     expect(error == Error::none, "successful shutdown clears the error");
 }

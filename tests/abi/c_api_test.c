@@ -4,6 +4,13 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef _WIN32
+#include <direct.h>
+#define remove_directory _rmdir
+#else
+#include <unistd.h>
+#define remove_directory rmdir
+#endif
 
 /* Keep API calls inside checks active in optimized builds where NDEBUG is set. */
 #undef assert
@@ -15,13 +22,20 @@
 } while (0)
 
 int main(void) {
+    const char *blocker = "memguard-c-abi-output-blocker";
+    (void)remove("memguard-c-abi-output-blocker/memguard-report.json");
+    (void)remove_directory(blocker);
+    FILE *blocker_file = fopen(blocker, "wb");
+    assert(blocker_file != NULL);
+    assert(fclose(blocker_file) == 0);
+
     mg_config_t *config = mg_config_create();
     mg_stats_t *stats = mg_stats_create();
     assert(config != NULL && stats != NULL);
     assert(mg_config_set_profile(config, MG_PROFILE_BALANCED) == MG_STATUS_OK);
     assert(mg_config_load_toml(config,
         "schema_version = 1\n[runtime]\nprofile = \"balanced\"\n"
-        "[diagnostics]\noutput = \"./c-abi-report\"\nmax_report_bytes = 65536\n") == MG_STATUS_OK);
+        "[diagnostics]\noutput = \"./memguard-c-abi-output-blocker\"\nmax_report_bytes = 65536\n") == MG_STATUS_OK);
     assert(mg_config_load_toml(config, "[unknown]\nkey = true\n") == MG_STATUS_PARSE_ERROR);
     assert(mg_last_error() == MG_STATUS_PARSE_ERROR);
     assert(mg_initialize(config) == MG_STATUS_OK);
@@ -52,8 +66,24 @@ int main(void) {
     assert(mg_stats_live_allocations(stats) == 0);
     assert(mg_stats_live_bytes(stats) == 0);
     assert(mg_validate_heap() == MG_STATUS_OK);
+    assert(mg_flush_reports() == MG_STATUS_IO_ERROR);
+    assert(mg_get_stats(stats) == MG_STATUS_OK);
+    assert(mg_stats_dropped_events(stats) > 0);
+
+    assert(remove(blocker) == 0);
     assert(mg_flush_reports() == MG_STATUS_OK);
+    FILE *report = fopen("memguard-c-abi-output-blocker/memguard-report.json", "rb");
+    assert(report != NULL);
+    char report_contents[65536];
+    const size_t report_size = fread(report_contents, 1, sizeof(report_contents) - 1, report);
+    assert(fclose(report) == 0);
+    report_contents[report_size] = '\0';
+    assert(strstr(report_contents, "\"event\":\"EVENT_LOSS\"") != NULL);
+
     assert(mg_shutdown() == MG_STATUS_OK);
+
+    assert(remove("memguard-c-abi-output-blocker/memguard-report.json") == 0);
+    assert(remove_directory("memguard-c-abi-output-blocker") == 0);
 
     mg_stats_destroy(stats);
     mg_config_destroy(config);

@@ -139,6 +139,21 @@ public:
         return dropped_count_.load(std::memory_order_relaxed);
     }
 
+    void record_dropped(const std::size_t count) noexcept {
+        std::size_t current = dropped_count_.load(std::memory_order_relaxed);
+        for (;;) {
+            const std::size_t remaining = std::numeric_limits<std::size_t>::max() - current;
+            const std::size_t next = count > remaining
+                ? std::numeric_limits<std::size_t>::max()
+                : current + count;
+            if (dropped_count_.compare_exchange_weak(current, next,
+                                                     std::memory_order_relaxed,
+                                                     std::memory_order_relaxed)) {
+                return;
+            }
+        }
+    }
+
 private:
     struct Cell {
         std::atomic<std::size_t> sequence{0};

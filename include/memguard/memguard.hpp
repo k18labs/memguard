@@ -44,6 +44,8 @@ public:
     explicit Runtime(const Config& config) noexcept
         : status_(config ? mg_initialize(config.native_handle()) : MG_STATUS_INVALID_ARGUMENT),
           active_(status_ == MG_STATUS_OK) {}
+    // Best-effort shutdown. Call close() explicitly to observe BUSY or other shutdown errors;
+    // on failure mg_last_error() retains the native status and mg_shutdown() may be retried.
     ~Runtime() { static_cast<void>(close()); }
 
     Runtime(const Runtime&) = delete;

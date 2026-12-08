@@ -5,6 +5,7 @@
 #include "memguard/report/json_report.hpp"
 
 #include <array>
+#include <exception>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -24,6 +25,16 @@ thread_local mg_status_t last_status = MG_STATUS_OK;
 memguard::policy::RuntimeConfig active_config{};
 bool config_active = false;
 std::mutex lifecycle_mutex;
+
+struct DrainedEventGuard {
+    std::size_t count{0};
+    bool persisted{false};
+    ~DrainedEventGuard() {
+        if (!persisted && count != 0) {
+            memguard::alloc::record_lost_events(count);
+        }
+    }
+};
 
 mg_status_t convert(memguard::alloc::Error e) noexcept {
     using E = memguard::alloc::Error;
@@ -151,8 +162,12 @@ mg_status_t mg_flush_reports(void) {
         { std::lock_guard<std::mutex> lock(lifecycle_mutex); if (!config_active) return publish(MG_STATUS_NOT_INITIALIZED); report_config = active_config; }
         std::vector<memguard::trace::Event> events;
         events.reserve(memguard::trace::EventBuffer::kCapacity);
+        DrainedEventGuard drained_guard{};
         memguard::trace::Event ev{};
-        while (events.size() < memguard::trace::EventBuffer::kCapacity && memguard::alloc::try_read_event(&ev)) events.push_back(ev);
+        while (events.size() < memguard::trace::EventBuffer::kCapacity && memguard::alloc::try_read_event(&ev)) {
+            events.push_back(ev);
+            ++drained_guard.count;
+        }
         memguard::alloc::Statistics stats{}; memguard::alloc::Error e{};
         if (!memguard::alloc::get_statistics(&stats, &e)) return publish(convert(e));
         std::string json;
@@ -163,6 +178,9 @@ mg_status_t mg_flush_reports(void) {
         if (!out || json.size() > report_config.max_report_bytes) return publish(MG_STATUS_IO_ERROR);
         out.write(json.data(), static_cast<std::streamsize>(json.size()));
         if (!out) return publish(MG_STATUS_IO_ERROR);
+        out.close();
+        if (out.fail()) return publish(MG_STATUS_IO_ERROR);
+        drained_guard.persisted = true;
         return publish(MG_STATUS_OK);
     } catch (...) { return publish(MG_STATUS_IO_ERROR); }
 }

@@ -24,7 +24,7 @@ The static library target is `memguard::core`; the shared library is also built 
 
 The CLI supports `memguard version`, `memguard capabilities`, `memguard doctor`, and `memguard config validate FILE`. `doctor` checks the current Windows/Linux virtual-memory adapter; it does not claim to validate allocator protections. The C API is declared in `memguard/memguard.h`. `memguard/memguard.hpp` provides C++ RAII allocation and standard allocator adapters; the lower-level allocator API and JSON report builder are available in the `memguard::alloc` and `memguard::report` namespaces while their design requirements are being completed.
 
-The Rust ownership wrapper is in `bindings/rust`. Build the shared library with CMake, then set `RUSTFLAGS` to include its import/library directory and add its runtime directory to `PATH` on Windows or `LD_LIBRARY_PATH` on Linux before running Cargo.
+The Rust ownership wrapper is in `bindings/rust`. Build the shared library with CMake, then set `RUSTFLAGS` to include its import/library directory and add its runtime directory to `PATH` on Windows or `LD_LIBRARY_PATH` on Linux before running Cargo. Both language wrappers require explicit `close()` when callers need to observe shutdown errors; their destructors make a best-effort shutdown, and a `BUSY` result remains available through the C API for retry after external allocations are freed.
 
 ## Platform scope
 

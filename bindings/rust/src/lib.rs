@@ -174,6 +174,9 @@ impl Runtime {
     }
 }
 
+/// Drop attempts shutdown. Call `close` to observe an error; if another C caller keeps
+/// allocations live, the C API reports `Busy` through `mg_last_error` and `mg_shutdown`
+/// can be retried after those allocations are released.
 impl Drop for Runtime {
     fn drop(&mut self) {
         if self.active {

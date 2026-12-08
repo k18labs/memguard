@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <thread>
 #include <vector>
 
@@ -76,6 +77,15 @@ void test_full_buffer_loss_and_reuse() {
     expect(buffer.dropped_count() == 2, "draining does not erase loss history");
     expect(!buffer.try_push(nullptr), "push rejects null input");
     expect(!buffer.try_pop(nullptr), "pop rejects null output");
+}
+
+void test_explicit_report_loss_is_saturating() {
+    memguard::trace::EventBuffer buffer;
+    buffer.record_dropped(7);
+    expect(buffer.dropped_count() == 7, "externally drained report events are counted as loss");
+    buffer.record_dropped(std::numeric_limits<std::size_t>::max());
+    expect(buffer.dropped_count() == std::numeric_limits<std::size_t>::max(),
+           "explicit dropped count saturates rather than wrapping");
 }
 
 void test_concurrent_producers_and_consumer() {
@@ -152,6 +162,7 @@ void test_event_vocabulary() {
 int main() {
     test_fifo_order();
     test_full_buffer_loss_and_reuse();
+    test_explicit_report_loss_is_saturating();
     test_concurrent_producers_and_consumer();
     test_event_vocabulary();
     if (failures != 0) {

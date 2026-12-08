@@ -9,6 +9,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <exception>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -191,7 +192,7 @@ bool release_slot(AllocatorState& runtime,
         emit(runtime, trace::EventType::METADATA_CORRUPTION,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
              trace::EventAction::terminate);
-        return false;
+        std::terminate();
     }
     return_slot(runtime, owner_index);
     return true;
@@ -537,6 +538,29 @@ struct ValidationContext {
     Error error;
 };
 
+struct GuardCountContext {
+    const AllocatorState* runtime;
+    std::size_t count{0};
+};
+
+bool count_guarded_record(const meta::AllocationRecord& record, void* const context_ptr) noexcept {
+    if (record.lifecycle != meta::LifecycleState::allocated) {
+        return true;
+    }
+    auto& context = *static_cast<GuardCountContext*>(context_ptr);
+    if (record.owner_index >= context.runtime->slots.size()) {
+        return false;
+    }
+    const auto& slot = context.runtime->slots[record.owner_index];
+    if (!slot.leased || slot.user_pointer != record.user_pointer) {
+        return false;
+    }
+    if (slot.guarded && context.count != std::numeric_limits<std::size_t>::max()) {
+        ++context.count;
+    }
+    return true;
+}
+
 bool validate_record(const meta::AllocationRecord& record, void* const context_ptr) noexcept {
     auto& context = *static_cast<ValidationContext*>(context_ptr);
     if (record.lifecycle != meta::LifecycleState::allocated) {
@@ -732,11 +756,12 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
         return false;
     }
     std::size_t guarded_count = 0;
-    for (const auto& slot : runtime.slots) {
-        if (slot.leased && slot.user_pointer != nullptr && slot.guarded) {
-            ++guarded_count;
-        }
+    GuardCountContext guard_context{&runtime, 0};
+    if (!meta::global_metadata_store().visit_records(count_guarded_record, &guard_context)) {
+        set_error(error, Error::metadata_corruption);
+        return false;
     }
+    guarded_count = guard_context.count;
     *result = Statistics{metadata.active_allocation_count,
                          metadata.active_requested_bytes,
                          runtime.peak_live_bytes,
@@ -749,6 +774,10 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
 
 bool try_read_event(trace::Event* const event) noexcept {
     return state().events.try_pop(event);
+}
+
+void record_lost_events(const std::size_t count) noexcept {
+    state().events.record_dropped(count);
 }
 
 } // namespace memguard::alloc
