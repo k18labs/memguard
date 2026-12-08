@@ -37,6 +37,8 @@ struct MetadataStatistics {
 // A fixed-size ownership index. It never allocates through the process allocator.
 class MetadataStore final {
 public:
+    using RecordVisitor = bool (*)(const AllocationRecord&, void*) noexcept;
+
     MetadataStore() = default;
     MetadataStore(const MetadataStore&) = delete;
     MetadataStore& operator=(const MetadataStore&) = delete;
@@ -47,6 +49,9 @@ public:
     [[nodiscard]] bool mark_quarantined(void* user_pointer) noexcept;
     [[nodiscard]] bool mark_reusable(void* user_pointer) noexcept;
     [[nodiscard]] bool statistics(MetadataStatistics* result) const noexcept;
+    // Invokes a non-allocating visitor while holding the table lock. The visitor must not
+    // call back into this store. Returning false stops traversal and returns false.
+    [[nodiscard]] bool visit_records(RecordVisitor visitor, void* context) const noexcept;
 
 private:
     [[nodiscard]] std::size_t find_slot(void* user_pointer) const noexcept;

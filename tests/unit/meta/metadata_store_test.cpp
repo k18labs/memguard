@@ -39,6 +39,12 @@ memguard::meta::AllocationRecord record_for(void* pointer) {
         memguard::meta::LifecycleState::allocated};
 }
 
+bool count_records(const memguard::meta::AllocationRecord&,
+                   void* context) noexcept {
+    ++*static_cast<std::size_t*>(context);
+    return true;
+}
+
 void test_lifecycle_transitions() {
     using memguard::meta::AllocationRecord;
     using memguard::meta::LifecycleState;
@@ -52,6 +58,10 @@ void test_lifecycle_transitions() {
     expect(store.find(pointer, &found), "inserted allocation can be found");
     expect(found.requested_size == 64 && found.lifecycle == LifecycleState::allocated,
            "allocation metadata is retained");
+    std::size_t visited = 0;
+    expect(store.visit_records(count_records, &visited), "record table can be visited");
+    expect(visited == 1, "visitor sees the retained allocation record");
+    expect(!store.visit_records(nullptr, nullptr), "record visitor must not be null");
     expect(!store.insert(allocation), "duplicate live pointer cannot be inserted");
     expect(store.mark_released(pointer), "allocated record can be released");
     expect(!store.mark_released(pointer), "released record cannot be released twice");

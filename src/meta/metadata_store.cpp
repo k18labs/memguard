@@ -164,6 +164,20 @@ bool MetadataStore::statistics(MetadataStatistics* const result) const noexcept 
     return true;
 }
 
+bool MetadataStore::visit_records(const RecordVisitor visitor,
+                                 void* const context) const noexcept {
+    if (visitor == nullptr) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& record : records_) {
+        if (record.lifecycle != LifecycleState::empty && !visitor(record, context)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 MetadataStore& global_metadata_store() noexcept {
     static MetadataStore store;
     return store;
