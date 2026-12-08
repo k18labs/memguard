@@ -114,6 +114,14 @@ elseif(MSVC)
 endif()
 
 if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
+    if(MEMGUARD_BUILD_SHARED AND UNIX AND NOT APPLE)
+        add_test(NAME memguard.shared_exports
+            COMMAND ${CMAKE_COMMAND}
+                "-DMEMGUARD_NM=${CMAKE_NM}"
+                "-DMEMGUARD_SHARED_LIBRARY=$<TARGET_FILE:memguard_shared>"
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi/check_elf_exports.cmake)
+    endif()
+
     add_executable(memguard_checked_math_test tests/unit/core/checked_math_test.cpp)
     target_link_libraries(memguard_checked_math_test PRIVATE memguard::core)
     add_test(NAME memguard.checked_math COMMAND memguard_checked_math_test)
