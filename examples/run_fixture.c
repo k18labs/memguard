@@ -1,11 +1,23 @@
 #include "memguard/memguard.h"
 
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 int main(int argc, char **argv) {
     if (mg_initialize(NULL) != MG_STATUS_OK) return 20;
+    if (argc > 1 && strcmp(argv[1], "--expect-access-fault") == 0) {
+        volatile unsigned char *const invalid_address = (volatile unsigned char *)(uintptr_t)1;
+        *invalid_address = 1;
+        return 31;
+    }
+    if (argc > 1 && strcmp(argv[1], "--expect-access-fault-after-shutdown") == 0) {
+        if (mg_shutdown() != MG_STATUS_OK) return 32;
+        volatile unsigned char *const invalid_address = (volatile unsigned char *)(uintptr_t)1;
+        *invalid_address = 1;
+        return 33;
+    }
     void *allocation = mg_malloc(128);
     if (allocation == NULL) {
         (void)mg_shutdown();

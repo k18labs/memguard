@@ -10,6 +10,7 @@ find_package(Threads REQUIRED)
 option(MEMGUARD_BUILD_TESTS "Build memguard's test suite" ${BUILD_TESTING})
 option(MEMGUARD_BUILD_SHARED "Build a shared memguard core library" ON)
 option(MEMGUARD_BUILD_EXAMPLES "Build the C and C++ integration examples" ON)
+option(MEMGUARD_ENABLE_FAULT_NOTIFICATIONS "Install process-wide OS access-fault notifications" ON)
 
 add_library(memguard_core STATIC
     src/core/checked_math.cpp
@@ -82,6 +83,12 @@ endif()
 
 if(MEMGUARD_BUILD_TESTS)
     target_compile_definitions(memguard_core PRIVATE MEMGUARD_ENABLE_TEST_HOOKS)
+endif()
+if(MEMGUARD_ENABLE_FAULT_NOTIFICATIONS)
+    target_compile_definitions(memguard_core PRIVATE MEMGUARD_ENABLE_FAULT_NOTIFICATIONS)
+    if(MEMGUARD_BUILD_SHARED)
+        target_compile_definitions(memguard_shared PRIVATE MEMGUARD_ENABLE_FAULT_NOTIFICATIONS)
+    endif()
 endif()
 
 add_executable(memguard_cli src/cli/main.cpp src/cli/launcher.cpp)
@@ -200,6 +207,14 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
                     "-DMEMGUARD_FIXTURE=$<TARGET_FILE:memguard_run_fixture>"
                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/run_critical_corruption.cmake)
             set_tests_properties(memguard.cli.run_critical_corruption PROPERTIES TIMEOUT 15)
+            if(MEMGUARD_ENABLE_FAULT_NOTIFICATIONS)
+                add_test(NAME memguard.cli.run_access_fault
+                    COMMAND ${CMAKE_COMMAND}
+                        "-DMEMGUARD_CLI=$<TARGET_FILE:memguard_cli>"
+                        "-DMEMGUARD_FIXTURE=$<TARGET_FILE:memguard_run_fixture>"
+                        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/run_access_fault.cmake)
+                set_tests_properties(memguard.cli.run_access_fault PROPERTIES TIMEOUT 15)
+            endif()
             add_test(NAME memguard.cli.run_exit_status
                 COMMAND ${CMAKE_COMMAND}
                     "-DMEMGUARD_CLI=$<TARGET_FILE:memguard_cli>"

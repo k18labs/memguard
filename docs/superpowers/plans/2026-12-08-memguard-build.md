@@ -109,6 +109,7 @@ Files: `src/trace/`, `src/report/`, `src/symbol/`, `tests/diagnostics/`, `schema
 - [x] Honor `allocation_tracking = false` by suppressing routine lifecycle events while retaining safety/protection events and allocator metadata.
 - [x] Add SARIF output with confidence/severity/action fields and explicit report diagnostics.
 - [x] Add emergency fault-safe reporting boundaries that avoid locks, ordinary allocation, and symbolization.
+- [ ] Add Linux SIGSEGV and Windows access-violation notification with a fixed generic message, previous-handler chaining, shutdown restoration, and explicit degraded coverage on install failure.
 - [x] Test event FIFO, capacity/loss count, reuse, vocabulary, and concurrent producer/consumer behavior.
 - [x] Test report byte limits, JSON/SARIF escaping, privacy exclusions, and failure isolation.
 
@@ -140,6 +141,8 @@ Files: `src/cli/`, `examples/`, `benchmarks/`, `docs/api/`, `docs/platform/`.
 - [x] Verify report inspection/formatting, benchmark, and C/C++ samples; CTest builds and runs the samples.
 
 Progress note: `inspect` validates bounded JSON syntax, the schema-v1 root and event fields, duplicate keys, UTF-8, nesting depth, and the 1 MiB file limit. Bounded JSON/SARIF output and the allocation/free comparison command are covered by CLI tests. The benchmark includes repeated throughput runs, sampled latency percentiles, a deterministic size mix from 16 bytes to 64 KiB, and configurable multi-thread contention; RSS, fragmentation, application workloads, hardware metadata, and alternative allocators remain open. The standalone `report` command reports only events in its own fresh process; linked applications persist reports with `mg_flush_reports`.
+
+Fault-notification progress: added a generic suspected-access-fault message using Linux SIGSEGV chaining and Windows vectored exception handling. Child-process tests cover direct and launched faults, plus handler removal after shutdown. Installation failure is reported as degraded coverage. The sanitizer preset disables the process-wide handler so AddressSanitizer keeps its own diagnostics; Debug CTest passed 47/47 and sanitizer CTest passed 46/46 on Windows. Native Linux verification remains pending.
 
 ### Task 8: CI, packaging, security documentation, and release gates
 

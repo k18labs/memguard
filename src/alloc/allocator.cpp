@@ -737,6 +737,13 @@ bool initialize(const policy::RuntimeConfig& config, Error* const error) noexcep
              trace::EventSeverity::warning, trace::EventConfidence::confirmed,
              trace::EventAction::record);
     }
+#if defined(MEMGUARD_ENABLE_FAULT_NOTIFICATIONS)
+    if (!platform::install_fault_notifications()) {
+        emit(runtime, trace::EventType::PROTECTION_DEGRADED,
+             trace::EventSeverity::warning, trace::EventConfidence::confirmed,
+             trace::EventAction::record);
+    }
+#endif
     return true;
 }
 
@@ -773,6 +780,9 @@ bool shutdown(Error* const error) noexcept {
         set_error(error, Error::resource_failure);
         return false;
     }
+#if defined(MEMGUARD_ENABLE_FAULT_NOTIFICATIONS)
+    platform::uninstall_fault_notifications();
+#endif
     runtime.config.reset();
     runtime.initialized = false;
     return true;
