@@ -14,22 +14,36 @@ jobs:
     name: Windows x64
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
       - name: Configure
         run: cmake -S . -B out/build/ci -A x64
       - name: Build
         run: cmake --build out/build/ci --config Debug --parallel
       - name: Test
         run: ctest --test-dir out/build/ci -C Debug --output-on-failure
+      - name: Rust integration
+        shell: pwsh
+        run: |
+          $env:MEMGUARD_LIB_DIR = (Resolve-Path out/build/ci/Debug).Path
+          $env:Path = "$env:MEMGUARD_LIB_DIR;$env:Path"
+          $env:RUSTFLAGS = "-L native=$env:MEMGUARD_LIB_DIR"
+          cargo test --target x86_64-pc-windows-msvc --manifest-path bindings/rust/Cargo.toml
 
   linux-x64:
     name: Linux x64
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
       - name: Configure
         run: cmake --preset debug
       - name: Build
         run: cmake --build --preset debug --parallel
       - name: Test
         run: ctest --preset debug
+      - name: Rust integration
+        env:
+          RUSTFLAGS: -L native=out/build/debug
+          LD_LIBRARY_PATH: ${{ github.workspace }}/out/build/debug
+        run: cargo test --manifest-path bindings/rust/Cargo.toml

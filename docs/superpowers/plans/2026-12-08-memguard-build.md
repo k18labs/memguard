@@ -114,6 +114,8 @@ Files: `include/memguard/memguard.h`, `src/abi/`, `include/memguard/memguard.hpp
 - [ ] Compile and run independent C, C++, and Rust clients; verify ABI layout and matching ownership.
 - [ ] Commit and push.
 
+Progress note: native C and C++ fixtures pass, and the Rust wrapper's two integration tests pass against the MSVC shared library. ABI layout review, cross-platform Rust CI, C++ standard-library edge cases, and optional Rust global allocator support remain open.
+
 ### Task 7: CLI, examples, and benchmarks
 
 Files: `src/cli/`, `examples/`, `benchmarks/`, `docs/api/`, `docs/platform/`.
