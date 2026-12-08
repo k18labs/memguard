@@ -65,6 +65,47 @@ void test_schema_fields_and_values() {
            "report uses exactly the available byte limit without truncation");
 }
 
+void test_allocator_statistics_are_included_when_available() {
+    memguard::alloc::Statistics statistics{};
+    statistics.live_allocations = 3;
+    statistics.live_bytes = 128;
+    statistics.peak_live_bytes = 256;
+    statistics.failed_allocations = 2;
+    statistics.quarantined_bytes = 512;
+    statistics.guarded_allocations = 1;
+    statistics.span_free_bytes = 4096;
+    statistics.span_largest_free_range_bytes = 3072;
+    statistics.span_fragmented_free_bytes = 1024;
+
+    std::string report;
+    expect(memguard::report::build_json_report({}, "balanced", 0, 4096, &report, &statistics),
+           "JSON report can include allocator statistics");
+    expect(report.find("\"allocator_statistics\":{\"live_allocations\":3,\"live_bytes\":128,") !=
+               std::string::npos,
+           "report includes current and peak allocation counters");
+    expect(report.find("\"span_free_bytes\":4096,\"span_largest_free_range_bytes\":3072,"
+                       "\"span_fragmented_free_bytes\":1024}") != std::string::npos,
+           "report includes explicitly scoped span fragmentation counters");
+
+    std::string exact_limit_report;
+    expect(memguard::report::build_json_report({}, "balanced", 0, report.size(),
+                                               &exact_limit_report, &statistics),
+           "statistics report fits its exact byte limit");
+    expect(exact_limit_report == report, "exact-limit statistics report is complete");
+    std::string unchanged = "preserve me";
+    expect(!memguard::report::build_json_report({}, "balanced", 0, report.size() - 1,
+                                                &unchanged, &statistics),
+           "statistics report fails when the complete summary cannot fit");
+    expect(unchanged == "preserve me", "failed statistics report leaves output unchanged");
+
+    std::string sarif;
+    expect(memguard::report::build_sarif_report({}, "balanced", 0, 4096, &sarif, &statistics),
+           "SARIF report can include allocator statistics");
+    expect(sarif.find("\"allocator_statistics\":{\"live_allocations\":3") !=
+               std::string::npos,
+           "SARIF run properties include allocator statistics");
+}
+
 void test_event_names_and_enum_values() {
     using memguard::trace::EventType;
     constexpr std::array<std::string_view, 11> names{
@@ -219,6 +260,7 @@ void test_privacy_and_invalid_arguments() {
 
 int main() {
     test_schema_fields_and_values();
+    test_allocator_statistics_are_included_when_available();
     test_event_names_and_enum_values();
     test_profile_json_escaping();
     test_dropped_events_are_reported();

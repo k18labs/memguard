@@ -1,5 +1,6 @@
 #pragma once
 
+#include "memguard/alloc/allocator.hpp"
 #include "memguard/trace/event_buffer.hpp"
 
 #include <cstddef>
@@ -17,12 +18,14 @@ namespace memguard::report {
                                      std::string_view profile,
                                      std::size_t dropped_event_count,
                                      std::size_t max_report_bytes,
-                                     std::string* output) noexcept;
+                                     std::string* output,
+                                     const alloc::Statistics* statistics = nullptr) noexcept;
 
 [[nodiscard]] bool build_sarif_report(std::span<const trace::Event> events,
                                       std::string_view profile,
                                       std::size_t dropped_event_count,
                                       std::size_t max_report_bytes,
-                                      std::string* output) noexcept;
+                                      std::string* output,
+                                      const alloc::Statistics* statistics = nullptr) noexcept;
 
 } // namespace memguard::report

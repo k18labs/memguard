@@ -914,9 +914,9 @@ int report_command(const int argc, char** const argv) {
         } else {
             const bool built = format == "json"
                 ? memguard::report::build_json_report(events, "balanced", statistics.dropped_events,
-                    static_cast<std::size_t>(config.max_report_bytes), &output)
+                    static_cast<std::size_t>(config.max_report_bytes), &output, &statistics)
                 : memguard::report::build_sarif_report(events, "balanced", statistics.dropped_events,
-                    static_cast<std::size_t>(config.max_report_bytes), &output);
+                    static_cast<std::size_t>(config.max_report_bytes), &output, &statistics);
             if (!built) {
                 std::cerr << "report: report exceeds configured byte limit\n";
                 result = 1;

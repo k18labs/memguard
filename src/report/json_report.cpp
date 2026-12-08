@@ -234,24 +234,51 @@ bool append_loss_event(std::string* const output,
     return true;
 }
 
+bool append_allocator_statistics(std::string* const output,
+                                 const alloc::Statistics& statistics,
+                                 const std::size_t max_bytes) {
+    return append_limited(output, ",\"allocator_statistics\":{\"live_allocations\":", max_bytes) &&
+           append_number(output, static_cast<std::uint64_t>(statistics.live_allocations), max_bytes) &&
+           append_limited(output, ",\"live_bytes\":", max_bytes) &&
+           append_number(output, static_cast<std::uint64_t>(statistics.live_bytes), max_bytes) &&
+           append_limited(output, ",\"peak_live_bytes\":", max_bytes) &&
+           append_number(output, static_cast<std::uint64_t>(statistics.peak_live_bytes), max_bytes) &&
+           append_limited(output, ",\"failed_allocations\":", max_bytes) &&
+           append_number(output, static_cast<std::uint64_t>(statistics.failed_allocations), max_bytes) &&
+           append_limited(output, ",\"quarantined_bytes\":", max_bytes) &&
+           append_number(output, static_cast<std::uint64_t>(statistics.quarantined_bytes), max_bytes) &&
+           append_limited(output, ",\"guarded_allocations\":", max_bytes) &&
+           append_number(output, static_cast<std::uint64_t>(statistics.guarded_allocations), max_bytes) &&
+           append_limited(output, ",\"span_free_bytes\":", max_bytes) &&
+           append_number(output, static_cast<std::uint64_t>(statistics.span_free_bytes), max_bytes) &&
+           append_limited(output, ",\"span_largest_free_range_bytes\":", max_bytes) &&
+           append_number(output, static_cast<std::uint64_t>(statistics.span_largest_free_range_bytes), max_bytes) &&
+           append_limited(output, ",\"span_fragmented_free_bytes\":", max_bytes) &&
+           append_number(output, static_cast<std::uint64_t>(statistics.span_fragmented_free_bytes), max_bytes) &&
+           append_limited(output, "}", max_bytes);
+}
+
 bool append_tail(std::string* const output,
                  const std::size_t dropped,
                  const std::size_t omitted,
                  const bool has_events,
-                 const std::size_t max_bytes) {
+                 const std::size_t max_bytes,
+                 const alloc::Statistics* const statistics) {
     const bool has_loss = dropped != 0 || omitted != 0;
     if (has_loss) {
         if (has_events && !append_limited(output, ",", max_bytes)) return false;
         if (!append_loss_event(output, dropped, omitted, max_bytes)) return false;
     }
 
-    return append_limited(output, "],\"event_loss\":{\"dropped\":", max_bytes) &&
-           append_number(output, static_cast<std::uint64_t>(dropped), max_bytes) &&
-           append_limited(output, ",\"omitted\":", max_bytes) &&
-           append_number(output, static_cast<std::uint64_t>(omitted), max_bytes) &&
-           append_limited(output,
-                          "},\"diagnostics\":{\"stack_trace_available\":false}}",
-                          max_bytes);
+    if (!append_limited(output, "],\"event_loss\":{\"dropped\":", max_bytes) ||
+        !append_number(output, static_cast<std::uint64_t>(dropped), max_bytes) ||
+        !append_limited(output, ",\"omitted\":", max_bytes) ||
+        !append_number(output, static_cast<std::uint64_t>(omitted), max_bytes) ||
+        !append_limited(output, "},\"diagnostics\":{\"stack_trace_available\":false", max_bytes)) {
+        return false;
+    }
+    return (statistics == nullptr || append_allocator_statistics(output, *statistics, max_bytes)) &&
+           append_limited(output, "}}", max_bytes);
 }
 
 const char* sarif_rule_id(const EventType type) noexcept {
@@ -320,7 +347,8 @@ bool build_json_report(const std::span<const Event> events,
                        const std::string_view profile,
                        const std::size_t dropped_event_count,
                        const std::size_t max_report_bytes,
-                       std::string* const output) noexcept {
+                       std::string* const output,
+                       const alloc::Statistics* const statistics) noexcept {
     if (output == nullptr || max_report_bytes == 0 || !valid_profile(profile) ||
         (events.size() != 0 && events.data() == nullptr)) {
         return false;
@@ -353,7 +381,7 @@ bool build_json_report(const std::span<const Event> events,
             std::string tail;
             tail.reserve(256);
             if (!append_tail(&tail, dropped_event_count, candidate_omitted,
-                             true, std::numeric_limits<std::size_t>::max())) {
+                             true, std::numeric_limits<std::size_t>::max(), statistics)) {
                 return false;
             }
 
@@ -376,7 +404,7 @@ bool build_json_report(const std::span<const Event> events,
 
         const std::size_t omitted_count = events.size() - included_count;
         if (!append_tail(&report, dropped_event_count, omitted_count,
-                         included_count != 0, max_report_bytes)) {
+                         included_count != 0, max_report_bytes, statistics)) {
             return false;
         }
 
@@ -391,7 +419,8 @@ bool build_sarif_report(const std::span<const Event> events,
                         const std::string_view profile,
                         const std::size_t dropped_event_count,
                         const std::size_t max_report_bytes,
-                        std::string* const output) noexcept {
+                        std::string* const output,
+                        const alloc::Statistics* const statistics) noexcept {
     if (output == nullptr || max_report_bytes == 0 || !valid_profile(profile) ||
         (events.size() != 0 && events.data() == nullptr)) {
         return false;
@@ -465,9 +494,12 @@ bool build_sarif_report(const std::span<const Event> events,
             !append_limited(&report, "\",\"dropped_events\":", max_report_bytes) ||
             !append_number(&report, static_cast<std::uint64_t>(dropped_event_count),
                            max_report_bytes) ||
-            !append_limited(&report, ",\"omitted_events\":0}}]}", max_report_bytes)) {
+            !append_limited(&report, ",\"omitted_events\":0", max_report_bytes)) {
             return false;
         }
+        if (statistics != nullptr &&
+            !append_allocator_statistics(&report, *statistics, max_report_bytes)) return false;
+        if (!append_limited(&report, "}}]}", max_report_bytes)) return false;
         output->swap(report);
         return true;
     } catch (...) {

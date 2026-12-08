@@ -290,10 +290,10 @@ mg_status_t mg_flush_reports(void) {
         const bool built = sarif
             ? memguard::report::build_sarif_report(
                   events, profile_name(report_config.profile), stats.dropped_events,
-                  static_cast<size_t>(report_config.max_report_bytes), &report)
+                  static_cast<size_t>(report_config.max_report_bytes), &report, &stats)
             : memguard::report::build_json_report(
                   events, profile_name(report_config.profile), stats.dropped_events,
-                  static_cast<size_t>(report_config.max_report_bytes), &report);
+                  static_cast<size_t>(report_config.max_report_bytes), &report, &stats);
         if (!built) return publish(MG_STATUS_RESOURCE_FAILURE);
         const auto path = std::filesystem::path(report_config.report_output) /
             (sarif ? "memguard-report.sarif" : "memguard-report.json");

@@ -144,6 +144,8 @@ Progress note: `inspect` validates bounded JSON syntax, the schema-v1 root and e
 
 Diagnostics progress: the C/C++ statistics API now reports span-pool free bytes, the largest contiguous range, and free bytes outside that range. The estimate excludes slabs, quarantined spans, dedicated mappings, and process RSS. The span-pool unit test verifies separated free ranges and coalescing; C ABI tests verify the exported accessors.
 
+Reports now include the allocator statistics snapshot in JSON diagnostics and SARIF run properties while retaining schema version 1 and accepting older reports. The fields remain bounded by the configured report byte limit.
+
 Fault-notification progress: added a generic suspected-access-fault message using Linux SIGSEGV chaining and Windows vectored exception handling. Child-process tests cover direct and launched faults, plus handler removal after shutdown. Installation failure is reported as degraded coverage. The sanitizer preset disables the process-wide handler so AddressSanitizer keeps its own diagnostics; Debug CTest passed 47/47 and sanitizer CTest passed 46/46 on Windows. Native Linux CI passed; macOS remains deferred as requested.
 
 ### Task 8: CI, packaging, security documentation, and release gates

@@ -104,6 +104,8 @@ int main(void) {
     assert(fclose(report) == 0);
     report_contents[report_size] = '\0';
     assert(strstr(report_contents, "\"event\":\"EVENT_LOSS\"") != NULL);
+    assert(strstr(report_contents, "\"allocator_statistics\"") != NULL);
+    assert(strstr(report_contents, "\"span_fragmented_free_bytes\"") != NULL);
 
     unsigned char *live_at_shutdown = (unsigned char *)mg_malloc(24);
     assert(live_at_shutdown != NULL);
@@ -128,6 +130,7 @@ int main(void) {
     assert(fclose(report) == 0);
     report_contents[sarif_size] = '\0';
     assert(strstr(report_contents, "\"version\":\"2.1.0\"") != NULL);
+    assert(strstr(report_contents, "\"allocator_statistics\"") != NULL);
     assert(mg_shutdown() == MG_STATUS_OK);
     assert(remove("memguard-c-abi-sarif/memguard-report.sarif") == 0);
     assert(remove_directory("memguard-c-abi-sarif") == 0);
