@@ -143,6 +143,26 @@ void test_slab_quarantine_is_logical_and_block_sized() {
     expect(alloc::shutdown(&error), "shutdown flushes mapping and slab quarantine");
 }
 
+void test_all_guard_mode_uses_dedicated_mappings() {
+    using namespace memguard;
+    policy::RuntimeConfig config{};
+    config.guard_pages = policy::GuardPageMode::all;
+    alloc::Error error{};
+    expect(alloc::initialize(config, &error), "all-guard runtime initializes");
+    void* guarded = alloc::allocate(128, 16, false, &error);
+    expect(guarded != nullptr, "guarded allocation succeeds");
+    alloc::Statistics stats{};
+    expect(alloc::get_statistics(&stats, &error) && stats.guarded_allocations == 1,
+           "all-guard mode reports the live guarded mapping");
+    expect(stats.small_slab_count == 0,
+           "guarded small requests do not share slab mappings");
+    expect(alloc::deallocate(guarded, &error),
+           "guarded allocation releases into quarantine");
+    expect(alloc::get_statistics(&stats, &error) && stats.guarded_allocations == 0,
+           "guard utilization excludes a released guarded allocation");
+    expect(alloc::shutdown(&error), "guarded mapping and quarantine release at shutdown");
+}
+
 void test_allocator_routes_medium_requests_to_spans() {
     using namespace memguard;
     policy::RuntimeConfig config{};
@@ -314,6 +334,7 @@ int main() {
     test_errors_and_event_reporting();
     test_allocator_routes_small_requests_to_shared_slabs();
     test_slab_quarantine_is_logical_and_block_sized();
+    test_all_guard_mode_uses_dedicated_mappings();
     test_allocator_routes_medium_requests_to_spans();
     test_quarantine_and_redzone_detection();
     test_byte_limit_and_failed_realloc_preservation();

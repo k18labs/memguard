@@ -79,6 +79,7 @@ Files: `src/alloc/`, `src/guard/`, `src/quarantine/`, `src/policy/`, public core
 - [x] Implement selective guarded allocations, checked redzones, secure clearing, and bounded quarantine; slab quarantine retains blocks logically without page-protecting shared pages.
 - [x] Cover failed oversized realloc preservation, double free detection while quarantined, and retryable busy shutdown when allocations remain live.
 - [x] Classify `realloc` on a retained released pointer as a double free and emit the matching diagnostic event.
+- [x] Verify all-guard mode routes small requests to dedicated guarded mappings and updates live guard utilization.
 - [ ] Complete lifecycle, invalid/double free while tracked, overflow, failed realloc preservation, concurrency, guards, redzones, and resource-exhaustion coverage.
 - [ ] Commit and push the verified allocator increments.
 
