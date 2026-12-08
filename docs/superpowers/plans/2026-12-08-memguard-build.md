@@ -83,19 +83,24 @@ Files: `src/alloc/`, `src/guard/`, `src/quarantine/`, `src/policy/`, public core
 
 Files: `configs/`, `schemas/`, `src/policy/`, `src/runtime/`, `tests/unit/config/`, `tests/unit/runtime/`.
 
-- [ ] Implement TOML schema version 1 parsing, profile defaults, bounded limits, precedence, and strict rejection of unknown security-sensitive keys.
+- [x] Implement TOML schema version 1 parsing, profile defaults, bounded limits, and rejection of all unknown keys, including when runtime `strict=false`.
+- [ ] Define precedence between API options, file config, and profile defaults; the parser currently applies profile defaults and then explicit file values.
 - [ ] Enforce mandatory protection initialization failures and report optional protection degradation.
-- [ ] Test malformed, unsupported, out-of-range, conflicting, and valid configurations and initialization failures.
+- [x] Test the documented config, defaults for every profile, malformed/unsupported schema, duplicate/unknown keys, invalid types, limits, compatibility rules, comments, strings, and privacy defaults.
+- [ ] Test initialization failures and protection degradation after the runtime coordinator exists.
 - [ ] Commit and push.
+
+Verification recorded: `memguard_config_test` passes on Windows x64; the current full debug/release/sanitizer runs cover the configuration CTest.
 
 ### Task 5: Bounded diagnostics and reports
 
 Files: `src/trace/`, `src/report/`, `src/symbol/`, `tests/diagnostics/`, `schemas/`.
 
 - [x] Add a fixed-capacity MPMC event ring with loss counting and privacy-safe numeric event records.
-- [ ] Add allocator counters, emit EVENT_LOSS, and produce offline JSON reporting with privacy-safe defaults.
+- [ ] Add allocator counters, emit EVENT_LOSS from the drop counter, and produce offline JSON reporting with privacy-safe defaults.
 - [ ] Add SARIF output, confidence/severity/action fields, explicit capability/degradation data, and fault-safe reporting boundaries.
-- [ ] Test full buffers, report byte limits, escaping, loss accounting, privacy exclusions, and failure isolation.
+- [x] Test event FIFO, capacity/loss count, reuse, vocabulary, and concurrent producer/consumer behavior.
+- [ ] Test report byte limits, JSON/SARIF escaping, privacy exclusions, and failure isolation.
 
 Verification recorded for the event buffer slice: Windows x64 direct C++20 compile/run and integrated `ctest --preset debug` (4/4 passed).
 - [ ] Commit and push.
@@ -113,17 +118,20 @@ Files: `include/memguard/memguard.h`, `src/abi/`, `include/memguard/memguard.hpp
 
 Files: `src/cli/`, `examples/`, `benchmarks/`, `docs/api/`, `docs/platform/`.
 
-- [ ] Implement version, capabilities, doctor, config validation, report inspection/formatting, benchmark, and explicit-link launch commands.
+- [x] Implement `version`, `capabilities`, `doctor`, and `config validate`; tests confirm the CLI reports allocator/runtime protections as not implemented.
+- [ ] Implement report inspection/formatting, benchmark, and explicitly linked application launch commands.
 - [ ] Preserve child exit status and distinguish launcher errors; reject unsupported integration instead of implying arbitrary binary protection.
 - [ ] Add runnable C/C++ examples and reproducible allocator comparison output with workload/compiler/OS/configuration metadata.
-- [ ] Verify CLI success/error cases and sample integrations; commit and push.
+- [x] Verify CLI success/error cases and package its early command set; CTest covers success, invalid schema, and downstream static/shared linking.
+- [ ] Verify sample applications and future report/benchmark/run commands; commit and push.
 
 ### Task 8: CI, packaging, security documentation, and release gates
 
 Files: `.github/workflows/`, `packaging/`, `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `LICENSE`, `docs/`.
 
 - [ ] Add native CI for Windows and Linux and report cross-build separately from native tests.
-- [ ] Add install/export/package metadata, SBOM generation, dependency audit, and signed release artifact workflow.
+- [x] Add install/export/package metadata and build a static and shared downstream CMake consumer with `find_package(memguard CONFIG REQUIRED)`.
+- [ ] Add SBOM generation, dependency audit, and signed release artifact workflow.
 - [ ] Document the threat model, limitations, support matrix, ABI/ownership rules, performance goals as unverified targets, and release review gates.
 - [ ] Run the full build, tests, fuzz smoke checks, examples, and packaging checks; review every design requirement; commit and push.
 
@@ -139,3 +147,4 @@ Files: `.github/workflows/`, `packaging/`, `README.md`, `SECURITY.md`, `CONTRIBU
 - Initial integration remains explicit linking, as specified; the launcher must validate support and never imply that arbitrary binaries are instrumented.
 - Performance thresholds in `DESIGN.md` remain goals until reproducible benchmark evidence exists.
 - macOS development and CI are explicitly deferred by the user; no macOS implementation or validation is part of this plan.
+- The schema-v1 parser rejects every unknown key even with `strict=false`. This avoids silently accepting misspelled hardening fields; `strict` remains a runtime enforcement setting.

@@ -3,6 +3,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <type_traits>
+#include <utility>
+
+static_assert(!std::is_copy_constructible_v<memguard::platform::VirtualRegion>);
+static_assert(!std::is_copy_assignable_v<memguard::platform::VirtualRegion>);
+static_assert(std::is_move_constructible_v<memguard::platform::VirtualRegion>);
 
 namespace {
 
@@ -30,20 +36,23 @@ void test_region_lifecycle() {
     VirtualRegion region{};
     expect(memguard::platform::reserve(page_size * 2, &region),
            "two pages can be reserved");
-    if (region.base == nullptr) {
+    if (region.data() == nullptr) {
         return;
     }
 
-    expect(region.size >= page_size * 2, "region covers requested pages");
-    expect(reinterpret_cast<std::uintptr_t>(region.base) % page_size == 0,
+    expect(region.size() >= page_size * 2, "region covers requested pages");
+    expect(reinterpret_cast<std::uintptr_t>(region.data()) % page_size == 0,
            "region is page aligned");
-    expect(!memguard::platform::commit(region, region.size, page_size),
+    expect(!memguard::platform::reserve(page_size, &region),
+           "reserve cannot overwrite an owned region");
+    expect(region.size() >= page_size * 2, "failed reserve preserves the owned region");
+    expect(!memguard::platform::commit(region, region.size(), page_size),
            "commit rejects a range outside the region");
     expect(!memguard::platform::commit(region, 1, page_size),
            "commit rejects an unaligned range");
     expect(memguard::platform::commit(region, 0, page_size), "first page can be committed");
 
-    auto* bytes = static_cast<unsigned char*>(region.base);
+    auto* bytes = static_cast<unsigned char*>(region.data());
     bytes[0] = 0x5a;
     expect(memguard::platform::protect(region, 0, page_size, PageAccess::read_only),
            "committed page can be made read-only");
@@ -53,10 +62,14 @@ void test_region_lifecycle() {
     expect(bytes[0] == 0x5a && bytes[1] == 0xa5,
            "committed data survives protection changes");
 
-    expect(memguard::platform::release(&region), "region can be released");
-    expect(region.base == nullptr && region.size == 0,
+    auto* original_base = region.data();
+    memguard::platform::VirtualRegion moved(std::move(region));
+    expect(!region && moved.data() == original_base,
+           "moving transfers the only owned region handle");
+    expect(memguard::platform::release(&moved), "region can be released");
+    expect(!moved && moved.size() == 0,
            "released region is cleared");
-    expect(!memguard::platform::release(&region), "empty region cannot be released twice");
+    expect(!memguard::platform::release(&moved), "empty region cannot be released twice");
 }
 
 void test_invalid_requests() {

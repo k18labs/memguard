@@ -1,0 +1,34 @@
+schema_version = 1
+
+[runtime]
+profile = "balanced"
+strict = true
+
+[allocator]
+thread_cache = false
+metadata_validation = true
+
+[protection]
+guard_pages = "sampled"
+redzones = true
+quarantine = true
+secure_clear = false
+
+[quarantine]
+max_bytes = 67108864
+
+[diagnostics]
+enabled = true
+allocation_tracking = true
+stack_traces = "sampled"
+format = "json"
+output = "./memguard-reports"
+max_report_bytes = 1048576
+
+[privacy]
+include_memory_contents = false
+include_environment = false
+include_absolute_paths = false
+
+[limits]
+max_tracked_bytes = 1073741824

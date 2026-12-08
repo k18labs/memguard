@@ -83,7 +83,7 @@ void test_concurrent_producers_and_consumer() {
     constexpr std::size_t events_per_producer = 64;
     constexpr std::size_t total_events = producer_count * events_per_producer;
     memguard::trace::EventBuffer buffer;
-    std::atomic<std::size_t> producers_finished{0};
+    std::atomic<bool> producer_threads_joined{false};
     std::atomic<std::size_t> consumed{0};
     std::atomic<std::uint64_t> sum{0};
     std::vector<std::thread> producers;
@@ -98,7 +98,7 @@ void test_concurrent_producers_and_consumer() {
                 }
                 sum.fetch_add(event.allocation_id, std::memory_order_relaxed);
                 consumed.fetch_add(1, std::memory_order_release);
-            } else if (producers_finished.load(std::memory_order_acquire) == producer_count) {
+            } else if (producer_threads_joined.load(std::memory_order_acquire)) {
                 break;
             } else {
                 std::this_thread::yield();
@@ -116,13 +116,13 @@ void test_concurrent_producers_and_consumer() {
                     sum.fetch_add(total_events, std::memory_order_relaxed);
                 }
             }
-            producers_finished.fetch_add(1, std::memory_order_release);
         });
     }
 
     for (auto& producer : producers) {
         producer.join();
     }
+    producer_threads_joined.store(true, std::memory_order_release);
     consumer.join();
 
     const std::uint64_t expected_sum = (total_events - 1) * total_events / 2;

@@ -3,6 +3,7 @@
 #include "memguard/core/checked_math.hpp"
 
 #include <cstdint>
+#include <utility>
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -34,16 +35,26 @@ bool valid_range(const VirtualRegion& region,
                  const std::size_t offset,
                  const std::size_t bytes) noexcept {
     const std::size_t page_size = memory_capabilities().page_size;
-    return region.base != nullptr && region.size != 0 && bytes != 0 && page_size != 0 &&
-           offset % page_size == 0 && bytes % page_size == 0 && offset <= region.size &&
-           bytes <= region.size - offset;
+    return region.data() != nullptr && region.size() != 0 && bytes != 0 && page_size != 0 &&
+           offset % page_size == 0 && bytes % page_size == 0 && offset <= region.size() &&
+           bytes <= region.size() - offset;
 }
 
 void* address_at(const VirtualRegion& region, const std::size_t offset) noexcept {
-    return static_cast<void*>(static_cast<std::byte*>(region.base) + offset);
+    return static_cast<void*>(static_cast<std::byte*>(region.data()) + offset);
 }
 
 } // namespace
+
+VirtualRegion::VirtualRegion(VirtualRegion&& other) noexcept
+    : base_(std::exchange(other.base_, nullptr)),
+      size_(std::exchange(other.size_, 0)) {}
+
+VirtualRegion::~VirtualRegion() noexcept {
+    if (base_ != nullptr) {
+        static_cast<void>(release(this));
+    }
+}
 
 MemoryCapabilities memory_capabilities() noexcept {
 #if defined(_WIN32)
@@ -65,7 +76,9 @@ bool reserve(const std::size_t bytes, VirtualRegion* const region) noexcept {
     if (region == nullptr) {
         return false;
     }
-    *region = VirtualRegion{nullptr, 0};
+    if (region->base_ != nullptr || region->size_ != 0) {
+        return false;
+    }
 
     std::size_t rounded = 0;
     if (bytes == 0 || !round_up_to_page(bytes, &rounded)) {
@@ -79,12 +92,17 @@ bool reserve(const std::size_t bytes, VirtualRegion* const region) noexcept {
     if (base == MAP_FAILED) {
         return false;
     }
+    if (base == nullptr) {
+        static_cast<void>(munmap(base, rounded));
+        return false;
+    }
 #endif
     if (base == nullptr) {
         return false;
     }
 
-    *region = VirtualRegion{base, rounded};
+    region->base_ = base;
+    region->size_ = rounded;
     return true;
 }
 
@@ -145,16 +163,17 @@ bool protect(const VirtualRegion& region,
 }
 
 bool release(VirtualRegion* const region) noexcept {
-    if (region == nullptr || region->base == nullptr || region->size == 0) {
+    if (region == nullptr || region->base_ == nullptr || region->size_ == 0) {
         return false;
     }
 #if defined(_WIN32)
-    const bool released = VirtualFree(region->base, 0, MEM_RELEASE) != 0;
+    const bool released = VirtualFree(region->base_, 0, MEM_RELEASE) != 0;
 #else
-    const bool released = munmap(region->base, region->size) == 0;
+    const bool released = munmap(region->base_, region->size_) == 0;
 #endif
     if (released) {
-        *region = VirtualRegion{nullptr, 0};
+        region->base_ = nullptr;
+        region->size_ = 0;
     }
     return released;
 }

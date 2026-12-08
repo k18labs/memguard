@@ -4,6 +4,7 @@ project(memguard VERSION 0.1.0 LANGUAGES C CXX)
 
 include(CTest)
 include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
 find_package(Threads REQUIRED)
 
 option(MEMGUARD_BUILD_TESTS "Build memguard's test suite" ${BUILD_TESTING})
@@ -12,6 +13,7 @@ option(MEMGUARD_BUILD_SHARED "Build a shared memguard core library" ON)
 add_library(memguard_core STATIC
     src/core/checked_math.cpp
     src/meta/metadata_store.cpp
+    src/policy/config.cpp
     src/platform/virtual_memory.cpp
 )
 add_library(memguard::core ALIAS memguard_core)
@@ -32,6 +34,7 @@ if(MEMGUARD_BUILD_SHARED)
     add_library(memguard_shared SHARED
         src/core/checked_math.cpp
         src/meta/metadata_store.cpp
+        src/policy/config.cpp
         src/platform/virtual_memory.cpp
     )
     add_library(memguard::shared ALIAS memguard_shared)
@@ -48,11 +51,19 @@ if(MEMGUARD_BUILD_SHARED)
         CXX_EXTENSIONS OFF
         VERSION ${PROJECT_VERSION}
         SOVERSION 0
+        WINDOWS_EXPORT_ALL_SYMBOLS ON
     )
     if(WIN32)
         set_target_properties(memguard_shared PROPERTIES PREFIX "")
     endif()
 endif()
+
+add_executable(memguard_cli src/cli/main.cpp)
+set_target_properties(memguard_cli PROPERTIES OUTPUT_NAME memguard)
+target_compile_features(memguard_cli PRIVATE cxx_std_20)
+target_link_libraries(memguard_cli PRIVATE memguard::core)
+target_compile_definitions(memguard_cli PRIVATE MEMGUARD_VERSION="${PROJECT_VERSION}")
+install(TARGETS memguard_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(memguard_core PRIVATE -Wall -Wextra -Wpedantic)
@@ -82,6 +93,38 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_executable(memguard_event_buffer_test tests/unit/trace/event_buffer_test.cpp)
     target_link_libraries(memguard_event_buffer_test PRIVATE memguard::core)
     add_test(NAME memguard.event_buffer COMMAND memguard_event_buffer_test)
+
+    add_executable(memguard_config_test tests/unit/config/config_test.cpp)
+    target_link_libraries(memguard_config_test PRIVATE memguard::core)
+    add_test(NAME memguard.config COMMAND memguard_config_test)
+
+    add_test(NAME memguard.cli.version COMMAND memguard_cli version)
+    add_test(NAME memguard.cli.help COMMAND memguard_cli help)
+    add_test(NAME memguard.cli.capabilities COMMAND memguard_cli capabilities)
+    add_test(NAME memguard.cli.doctor COMMAND memguard_cli doctor)
+    add_test(NAME memguard.cli.config_valid
+        COMMAND memguard_cli config validate ${CMAKE_CURRENT_SOURCE_DIR}/configs/default.toml)
+    add_test(NAME memguard.cli.config_invalid
+        COMMAND memguard_cli config validate ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/config/invalid-schema.toml)
+    set_tests_properties(memguard.cli.config_invalid PROPERTIES WILL_FAIL TRUE)
+
+    add_test(NAME memguard.package_consumer
+        COMMAND ${CMAKE_COMMAND}
+            "-DMEMGUARD_BUILD_DIR=${PROJECT_BINARY_DIR}"
+            "-DMEMGUARD_INSTALL_DIR=${PROJECT_BINARY_DIR}/package-install"
+            "-DMEMGUARD_CONSUMER_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/package_consumer"
+            "-DMEMGUARD_CONSUMER_BUILD=${PROJECT_BINARY_DIR}/package-consumer-${CMAKE_GENERATOR}"
+            "-DMEMGUARD_GENERATOR=${CMAKE_GENERATOR}"
+            "-DMEMGUARD_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+            "-DMEMGUARD_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+            "-DMEMGUARD_C_COMPILER=${CMAKE_C_COMPILER}"
+            "-DMEMGUARD_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            "-DMEMGUARD_CXX_FLAGS=${CMAKE_CXX_FLAGS}"
+            "-DMEMGUARD_EXE_LINKER_FLAGS=${CMAKE_EXE_LINKER_FLAGS}"
+            "-DMEMGUARD_MULTI_CONFIG=$<BOOL:${CMAKE_CONFIGURATION_TYPES}>"
+            "-DMEMGUARD_BUILD_CONFIG=$<CONFIG>"
+            "-DEXECUTABLE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/package_consumer/run.cmake)
 endif()
 
 install(TARGETS memguard_core
@@ -99,5 +142,21 @@ endif()
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(EXPORT memguardTargets
     NAMESPACE memguard::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/memguard
+)
+
+configure_package_config_file(
+    cmake/memguardConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/memguardConfig.cmake
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/memguard
+)
+write_basic_package_version_file(
+    ${CMAKE_CURRENT_BINARY_DIR}/memguardConfigVersion.cmake
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion
+)
+install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/memguardConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/memguardConfigVersion.cmake
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/memguard
 )

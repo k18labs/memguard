@@ -2,7 +2,7 @@
 
 Cross-platform heap hardening, allocation management, and runtime diagnostics for native applications.
 
-> **Status:** early development. The design is a specification, not a claim that the listed protections or platforms are already implemented. The current code contains checked arithmetic, Windows/Linux virtual-memory primitives, a bounded ownership metadata index, and a bounded diagnostic event queue; the production allocator and runtime policy are still under development.
+> **Status:** early development. The design is a specification, not a claim that the listed protections or platforms are already implemented. The current code contains checked arithmetic, Windows/Linux virtual-memory primitives, a bounded ownership metadata index, a bounded diagnostic event queue, and a strict schema-v1 configuration parser; the production allocator and runtime policy are still under development.
 
 ## Design
 
@@ -18,7 +18,11 @@ cmake --build --preset debug
 ctest --preset debug
 ```
 
-The static library target is `memguard::core`; the shared library is also built by default. CMake presets are provided for debug, release, sanitizer, and benchmark builds.
+The static library target is `memguard::core`; the shared library is also built by default. CMake presets are provided for debug, release, sanitizer, and benchmark builds. Install the package with `cmake --install out/build/debug --prefix out/install`. Then configure a consumer with `-DCMAKE_PREFIX_PATH=out/install`; `find_package(memguard CONFIG REQUIRED)` provides `memguard::core` and `memguard::shared`.
+
+## Current CLI
+
+The early CLI supports `memguard version`, `memguard capabilities`, `memguard doctor`, and `memguard config validate FILE`. `doctor` checks the current Windows/Linux virtual-memory adapter; it does not claim to validate allocator protections.
 
 ## Platform scope
 

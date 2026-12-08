@@ -47,6 +47,8 @@ public:
     [[nodiscard]] bool find(void* user_pointer, AllocationRecord* record) const noexcept;
     [[nodiscard]] bool mark_released(void* user_pointer) noexcept;
     [[nodiscard]] bool mark_quarantined(void* user_pointer) noexcept;
+    // Call only after the allocation's OS mapping has been released or its backing slot is safe
+    // to reuse. This transition permits the fixed table entry to be overwritten.
     [[nodiscard]] bool mark_reusable(void* user_pointer) noexcept;
     [[nodiscard]] bool statistics(MetadataStatistics* result) const noexcept;
     // Invokes a non-allocating visitor while holding the table lock. The visitor must not
