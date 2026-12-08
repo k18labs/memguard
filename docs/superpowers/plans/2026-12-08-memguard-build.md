@@ -50,9 +50,9 @@
 
 Files: `CMakeLists.txt`, `CMakePresets.json`, `include/memguard/core/checked_math.hpp`, `tests/unit/core/checked_math_test.cpp`, `.gitignore`.
 
-- [ ] Add a dependency-free CTest harness and C++20 static/shared library targets.
-- [ ] Add failing tests for checked add/multiply, zero, exact maximum, and overflow.
-- [ ] Implement constexpr checked arithmetic and rerun the tests.
+- [x] Add a dependency-free CTest harness and C++20 static/shared library targets.
+- [x] Add tests for checked add/multiply, zero, exact maximum, and overflow.
+- [x] Implement constexpr checked arithmetic and rerun the tests.
 - [x] Configure debug, release, sanitizer, and benchmark presets.
 - [x] Build and run CTest on Windows x64; commit and push.
 
@@ -81,8 +81,9 @@ Files: `src/alloc/`, `src/guard/`, `src/quarantine/`, `src/policy/`, public core
 - [x] Classify `realloc` on a retained released pointer as a double free and emit the matching diagnostic event.
 - [x] Verify all-guard mode routes small requests to dedicated guarded mappings and updates live guard utilization.
 - [x] Add a deterministic mixed allocation/free/realloc sequence that checks content preservation and heap invariants.
-- [ ] Complete lifecycle, invalid/double free while tracked, overflow, failed realloc preservation, concurrency, guards, redzones, and resource-exhaustion coverage.
-- [ ] Commit and push the verified allocator increments.
+- [x] Cover lifecycle, invalid/double free while tracked, checked overflow, failed realloc preservation, concurrency, guards, redzones, and bounded capacity exhaustion.
+- [ ] Add OS virtual-memory failure injection for allocator reservation/commit fallback paths.
+- [x] Commit and push the verified allocator increments.
 
 ### Task 4: Versioned configuration and runtime
 
@@ -90,12 +91,12 @@ Files: `configs/`, `schemas/`, `src/policy/`, `src/runtime/`, `tests/unit/config
 
 - [x] Implement TOML schema version 1 parsing, profile defaults, bounded limits, and rejection of all unknown keys, including when runtime `strict=false`.
 - [x] Define configuration call precedence: each API mutation replaces the full snapshot; TOML applies profile defaults then explicit file fields. C ABI tests verify order across profile selection and TOML loading.
-- [ ] Enforce mandatory protection initialization failures and report optional protection degradation.
+- [x] Enforce mandatory virtual-memory capability checks and report unavailable optional thread-cache/stack-trace features as degraded.
 - [x] Test the documented config, defaults for every profile, malformed/unsupported schema, duplicate/unknown keys, invalid types, limits, compatibility rules, comments, strings, privacy defaults, and direct typed-config enum/schema validation.
 - [x] Run a deterministic parser fuzz-smoke across a valid seed's single-byte mutations and truncations plus 2,048 bounded random byte inputs; accepted values are revalidated.
 - [x] Reject schema-v1 requests to include memory contents, environment values, or absolute paths until report sources support them.
 - [ ] Test initialization failures and protection degradation after the runtime coordinator exists.
-- [ ] Commit and push.
+- [x] Commit and push.
 
 Verification recorded: `memguard_config_test` passes on Windows x64; the current full debug/release/sanitizer runs cover the configuration CTest.
 
@@ -104,23 +105,25 @@ Verification recorded: `memguard_config_test` passes on Windows x64; the current
 Files: `src/trace/`, `src/report/`, `src/symbol/`, `tests/diagnostics/`, `schemas/`.
 
 - [x] Add a fixed-capacity MPMC event ring with loss counting and privacy-safe numeric event records.
-- [ ] Add allocator counters, emit EVENT_LOSS from the drop counter, and produce offline JSON reporting with privacy-safe defaults.
+- [x] Add allocator counters, report event loss from the drop counter, and produce bounded offline JSON reporting with privacy-safe defaults.
 - [x] Honor `allocation_tracking = false` by suppressing routine lifecycle events while retaining safety/protection events and allocator metadata.
-- [ ] Add SARIF output, confidence/severity/action fields, explicit capability/degradation data, and fault-safe reporting boundaries.
+- [x] Add SARIF output with confidence/severity/action fields and explicit report diagnostics.
+- [ ] Add emergency fault-safe reporting boundaries that avoid locks, ordinary allocation, and symbolization.
 - [x] Test event FIFO, capacity/loss count, reuse, vocabulary, and concurrent producer/consumer behavior.
-- [ ] Test report byte limits, JSON/SARIF escaping, privacy exclusions, and failure isolation.
+- [x] Test report byte limits, JSON/SARIF escaping, privacy exclusions, and failure isolation.
 
 Verification recorded for the event buffer slice: Windows x64 direct C++20 compile/run and integrated `ctest --preset debug` (4/4 passed).
-- [ ] Commit and push.
+- [x] Commit and push.
 
 ### Task 6: Stable C ABI and language adapters
 
 Files: `include/memguard/memguard.h`, `src/abi/`, `include/memguard/memguard.hpp`, `bindings/c/`, `bindings/cpp/`, `bindings/rust/`, `tests/abi/`, `tests/compatibility/`.
 
-- [ ] Define opaque config/stats lifetimes and accessors, null/zero semantics, error codes, and thread-safety contracts.
-- [ ] Implement exception-contained ABI calls; C++ RAII and allocator adapters; Rust ownership wrappers and optional global allocator.
-- [ ] Compile and run independent C, C++, and Rust clients; verify ABI layout and matching ownership.
-- [ ] Commit and push.
+- [x] Define opaque config/stats lifetimes and accessors, null/zero semantics, error codes, and thread-safety contracts.
+- [x] Implement exception-contained ABI calls; C++ RAII and allocator adapters; Rust ownership wrappers.
+- [ ] Review ABI compatibility before the v1.0 stability commitment; optional Rust global allocator remains future work.
+- [x] Compile and run independent C, C++, and Rust clients; verify matching ownership paths.
+- [x] Commit and push.
 
 Progress note: native C and C++ fixtures pass, and the Rust wrapper's two integration tests pass against the MSVC shared library. ABI layout review, cross-platform Rust CI, C++ standard-library edge cases, and optional Rust global allocator support remain open.
 
@@ -129,11 +132,12 @@ Progress note: native C and C++ fixtures pass, and the Rust wrapper's two integr
 Files: `src/cli/`, `examples/`, `benchmarks/`, `docs/api/`, `docs/platform/`.
 
 - [x] Implement `version`, `capabilities`, `doctor`, and `config validate`; capability output reports partial profile coverage and `doctor` limits claims to the virtual-memory checks it runs.
-- [ ] Implement report inspection/formatting, benchmark, and explicitly linked application launch commands.
+- [x] Implement bounded report inspection/formatting and a deterministic benchmark.
+- [ ] Implement an explicitly linked application launch command; standalone `report` still only sees the CLI process, while linked applications persist reports with `mg_flush_reports`.
 - [ ] Preserve child exit status and distinguish launcher errors; reject unsupported integration instead of implying arbitrary binary protection.
 - [x] Add runnable C ABI and C++ RAII examples; the benchmark remains a deterministic small-allocation comparison that prints workload/compiler/OS/configuration metadata.
 - [x] Verify CLI success/error cases and package its early command set; CTest covers success, invalid schema, and downstream static/shared linking.
-- [ ] Verify future report/benchmark/run commands; the new C and C++ samples are built and run by CTest.
+- [x] Verify report inspection/formatting, benchmark, and C/C++ samples; CTest builds and runs the samples.
 
 Progress note: `inspect` now validates bounded JSON syntax, the schema-v1 root and event fields, duplicate keys, UTF-8, nesting depth, and the 1 MiB file limit. Bounded JSON/SARIF output and a deterministic allocation/free comparison command are covered by CLI tests. The standalone `report` command currently reports only events in its own fresh process; config-backed report persistence, an explicit application launcher, sample applications, and richer profiling modes remain open.
 
@@ -141,10 +145,10 @@ Progress note: `inspect` now validates bounded JSON syntax, the schema-v1 root a
 
 Files: `.github/workflows/`, `packaging/`, `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `LICENSE`, `docs/`.
 
-- [ ] Add native CI for Windows and Linux and report cross-build separately from native tests.
+- [x] Add native CI for Windows x64 and Linux x64; CI reports native builds/tests separately per runner.
 - [x] Add install/export/package metadata and build a static and shared downstream CMake consumer with `find_package(memguard CONFIG REQUIRED)`.
 - [ ] Add SBOM generation, dependency audit, and signed release artifact workflow.
-- [ ] Document the threat model, limitations, support matrix, ABI/ownership rules, performance goals as unverified targets, and release review gates.
+- [x] Document the threat model, limitations, support matrix, ABI/ownership rules, performance goals as unverified targets, and release review gates.
 - [ ] Run the full build, tests, fuzz smoke checks, examples, and packaging checks; review every design requirement; commit and push.
 
 ## Verification
