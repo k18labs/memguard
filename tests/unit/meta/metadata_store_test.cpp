@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <thread>
 #include <vector>
 
@@ -164,6 +165,42 @@ void test_fast_release_to_reusable_transition() {
            "reallocated fast-path address receives a fresh generation");
 }
 
+void test_active_byte_totals_are_shard_local() {
+    using memguard::meta::MetadataStore;
+    static MetadataStore store;
+    constexpr std::uintptr_t base = 0x280000;
+    void* first_pointer = reinterpret_cast<void*>(base);
+    void* second_pointer = nullptr;
+    const auto first_shard = shard_for_test_pointer(first_pointer);
+    for (std::uintptr_t candidate = 1; candidate < 256; ++candidate) {
+        auto* const pointer = reinterpret_cast<void*>(base + candidate * 64);
+        if (shard_for_test_pointer(pointer) != first_shard) {
+            second_pointer = pointer;
+            break;
+        }
+    }
+    expect(second_pointer != nullptr, "fixture finds pointers in different metadata shards");
+    if (second_pointer == nullptr) return;
+
+    auto first = record_for(first_pointer);
+    first.requested_size = std::numeric_limits<std::size_t>::max();
+    auto second = record_for(second_pointer);
+    second.requested_size = 1;
+    expect(store.insert(first), "one shard accepts a representable active byte total");
+    expect(store.insert(second),
+           "a different shard retains metadata when aggregate byte statistics overflow");
+
+    memguard::meta::MetadataStatistics stats{7, 8, 9, 10};
+    expect(!store.statistics(&stats), "unrepresentable aggregate byte statistics are rejected");
+    expect(stats.active_allocation_count == 7 && stats.active_requested_bytes == 8 &&
+               stats.reusable_record_count == 9 && stats.capacity == 10,
+           "failed aggregate statistics leave the caller output unchanged");
+    expect(store.mark_released(first_pointer), "overflow fixture can release its large record");
+    expect(store.statistics(&stats) && stats.active_allocation_count == 1 &&
+               stats.active_requested_bytes == 1,
+           "per-shard byte totals recover after the large record is released");
+}
+
 void test_capacity_and_reuse() {
     using memguard::meta::AllocationRecord;
     static memguard::meta::MetadataStore overflow_store;
@@ -280,6 +317,7 @@ int main() {
     test_lifecycle_transitions();
     test_invalid_records();
     test_fast_release_to_reusable_transition();
+    test_active_byte_totals_are_shard_local();
     test_capacity_and_reuse();
     test_concurrent_lifecycle();
     if (failures != 0) {

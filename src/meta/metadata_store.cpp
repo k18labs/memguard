@@ -31,31 +31,19 @@ std::uint64_t hash_pointer(const void* const pointer) noexcept {
     return value;
 }
 
-bool reserve_active_bytes(std::atomic<std::size_t>& counter,
+bool reserve_active_bytes(std::size_t& counter,
                           const std::size_t bytes) noexcept {
-    std::size_t current = counter.load(std::memory_order_relaxed);
-    for (;;) {
-        std::size_t next = 0;
-        if (!core::checked_add(current, bytes, &next)) return false;
-        if (counter.compare_exchange_weak(current, next,
-                                          std::memory_order_relaxed,
-                                          std::memory_order_relaxed)) {
-            return true;
-        }
-    }
+    std::size_t next = 0;
+    if (!core::checked_add(counter, bytes, &next)) return false;
+    counter = next;
+    return true;
 }
 
-bool release_active_bytes(std::atomic<std::size_t>& counter,
+bool release_active_bytes(std::size_t& counter,
                           const std::size_t bytes) noexcept {
-    std::size_t current = counter.load(std::memory_order_relaxed);
-    for (;;) {
-        if (bytes > current) return false;
-        if (counter.compare_exchange_weak(current, current - bytes,
-                                          std::memory_order_relaxed,
-                                          std::memory_order_relaxed)) {
-            return true;
-        }
-    }
+    if (bytes > counter) return false;
+    counter -= bytes;
+    return true;
 }
 
 } // namespace
@@ -98,7 +86,7 @@ bool MetadataStore::insert(const AllocationRecord& input,
     auto& shard = shards_[shard_index(input.user_pointer)];
     std::lock_guard<std::mutex> lock(shard.mutex);
     if (shard.active_allocation_count == kRecordsPerMetadataShard ||
-        !reserve_active_bytes(active_requested_bytes_, input.requested_size)) {
+        !reserve_active_bytes(shard.active_requested_bytes, input.requested_size)) {
         return false;
     }
 
@@ -116,7 +104,7 @@ bool MetadataStore::insert(const AllocationRecord& input,
             next.lifecycle = LifecycleState::allocated;
             if (shard.records[target].lifecycle == LifecycleState::reusable) {
                 if (shard.reusable_record_count == 0) {
-                    static_cast<void>(release_active_bytes(active_requested_bytes_,
+                    static_cast<void>(release_active_bytes(shard.active_requested_bytes,
                                                            input.requested_size));
                     return false;
                 }
@@ -131,7 +119,7 @@ bool MetadataStore::insert(const AllocationRecord& input,
         if (record.user_pointer == input.user_pointer) {
             if (record.lifecycle != LifecycleState::reusable ||
                 record.generation == std::numeric_limits<std::uint64_t>::max()) {
-                static_cast<void>(release_active_bytes(active_requested_bytes_,
+                static_cast<void>(release_active_bytes(shard.active_requested_bytes,
                                                        input.requested_size));
                 return false;
             }
@@ -139,7 +127,7 @@ bool MetadataStore::insert(const AllocationRecord& input,
             next.generation = record.generation + 1;
             next.lifecycle = LifecycleState::allocated;
             if (shard.reusable_record_count == 0) {
-                static_cast<void>(release_active_bytes(active_requested_bytes_,
+                static_cast<void>(release_active_bytes(shard.active_requested_bytes,
                                                        input.requested_size));
                 return false;
             }
@@ -157,7 +145,8 @@ bool MetadataStore::insert(const AllocationRecord& input,
     }
 
     if (reusable_slot == kRecordsPerMetadataShard || shard.reusable_record_count == 0) {
-        static_cast<void>(release_active_bytes(active_requested_bytes_, input.requested_size));
+        static_cast<void>(release_active_bytes(shard.active_requested_bytes,
+                                               input.requested_size));
         return false;
     }
     auto next = input;
@@ -206,7 +195,7 @@ bool MetadataStore::mark_released_impl(void* const user_pointer,
         (check_identity && (record.generation != expected_generation ||
                             record.owner_index != expected_owner_index)) ||
         shard.active_allocation_count == 0 ||
-        !release_active_bytes(active_requested_bytes_, record.requested_size)) {
+        !release_active_bytes(shard.active_requested_bytes, record.requested_size)) {
         return false;
     }
     --shard.active_allocation_count;
@@ -255,7 +244,7 @@ bool MetadataStore::mark_reusable_after_fast_release(
         record.owner_index != expected_owner_index ||
         shard.active_allocation_count == 0 ||
         shard.reusable_record_count == kRecordsPerMetadataShard ||
-        !release_active_bytes(active_requested_bytes_, record.requested_size)) {
+        !release_active_bytes(shard.active_requested_bytes, record.requested_size)) {
         return false;
     }
     --shard.active_allocation_count;
@@ -271,12 +260,14 @@ bool MetadataStore::statistics(MetadataStatistics* const result) const noexcept 
         locks[index] = std::unique_lock<std::mutex>(shards_[index].mutex);
     }
 
-    MetadataStatistics current{0, active_requested_bytes_.load(std::memory_order_relaxed),
-                               0, kMaximumRecords};
+    MetadataStatistics current{0, 0, 0, kMaximumRecords};
     for (const auto& shard : shards_) {
         if (!core::checked_add(current.active_allocation_count,
                                shard.active_allocation_count,
                                &current.active_allocation_count) ||
+            !core::checked_add(current.active_requested_bytes,
+                               shard.active_requested_bytes,
+                               &current.active_requested_bytes) ||
             !core::checked_add(current.reusable_record_count,
                                shard.reusable_record_count,
                                &current.reusable_record_count)) {

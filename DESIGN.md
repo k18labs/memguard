@@ -236,6 +236,8 @@ The latest native Linux and Windows x86-64 allocator studies, run on merged `mai
 
 A local WSL2 pair-workload scaling baseline, including raw one- and four-worker runs, is recorded [here](docs/benchmark-results/2026-12-09-local-wsl-pair-scaling/README.md). It is diagnostic local evidence and does not replace native Linux measurements or representative application benchmarks.
 
+A seven-repeat paired WSL2 comparison of the metadata requested-byte accounting change, with raw one- and four-worker runs, is recorded [here](docs/benchmark-results/2026-12-09-local-wsl-metadata-sharding/README.md). The single-worker median was effectively unchanged; the four-worker median improved, while run variability and WSL2 host noise prevent a causal or portable performance claim.
+
 A paired same-host Windows experiment for commit `b193c24` measured 4.4–9.2% higher Memguard median throughput than its parent on pair and request-cache workloads. The [study report](docs/benchmark-results/2026-12-09-local-fast-release-transition-paired/README.md) includes raw runs and limits; it does not establish cross-platform performance or meet the design targets.
 
 ## 15. Repository layout

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -65,6 +64,8 @@ public:
     [[nodiscard]] bool mark_reusable_after_fast_release(void* user_pointer,
                                                         std::uint64_t expected_generation,
                                                         std::size_t expected_owner_index) noexcept;
+    // Returns false if a shard counter is inconsistent or a summed total overflows.
+    // On failure, result is left unchanged.
     [[nodiscard]] bool statistics(MetadataStatistics* result) const noexcept;
     // Invokes a non-allocating visitor while holding the table lock. The visitor must not
     // call back into this store. Returning false stops traversal and returns false.
@@ -75,6 +76,7 @@ private:
         mutable std::mutex mutex;
         std::array<AllocationRecord, kRecordsPerMetadataShard> records{};
         std::size_t active_allocation_count{0};
+        std::size_t active_requested_bytes{0};
         std::size_t reusable_record_count{0};
     };
 
@@ -88,7 +90,6 @@ private:
                                           std::size_t expected_owner_index) noexcept;
 
     std::array<Shard, kMetadataShardCount> shards_{};
-    std::atomic<std::size_t> active_requested_bytes_{0};
 };
 
 [[nodiscard]] MetadataStore& global_metadata_store() noexcept;
