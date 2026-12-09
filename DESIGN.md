@@ -14,7 +14,7 @@ Memory hardening, allocation management and runtime diagnostics for native appli
 | License | Apache-2.0 |
 | CLI | `memguard` |
 | Library | `libmemguard` / `memguard.dll` |
-| Platforms | Linux, Windows, macOS |
+| Platforms | Linux and Windows; macOS deferred |
 | Architectures | x86-64, ARM64 |
 | Configuration | TOML, versioned |
 | Reports | JSON, optional SARIF |
@@ -125,7 +125,7 @@ Balanced is the proposed default. Custom profiles must specify bounded resource 
 | Symbols | DWARF | PDB | DWARF / dSYM |
 | Integration | ELF linking | Explicit linking | Mach-O linking |
 
-Expose page size, allocation granularity, supported protection flags and diagnostic capabilities. Linux and Windows x86-64 are initial implementation targets; macOS ARM64 follows. Linux ARM64, Windows ARM64 and macOS x86-64 require native validation before support claims. Windows CRT and DLL ownership rules must be documented. macOS runtime integration is subject to platform restrictions. Never claim parity based solely on successful compilation.
+Expose page size, allocation granularity, supported protection flags and diagnostic capabilities. Linux and Windows x86-64 were the initial implementation targets. Linux and Windows ARM64 have completed native validation; release support floors are listed in `docs/platform/support-matrix.md`. macOS remains deferred at the user's direction and has no support claim. Windows CRT and DLL ownership rules are documented. Never claim parity based solely on successful compilation.
 
 ## 10. Public API contracts
 
@@ -278,7 +278,7 @@ memguard/
 
 Unit tests cover checked arithmetic, alignment, allocation lifecycle and configuration validation. Property tests exercise valid allocation sequences and invariants. Concurrency tests cover ownership transitions and multithreaded workloads. Use isolated synthetic fixtures for protection tests. Test resource exhaustion, initialization failures, reporting failures and bounded event storage. Verify C ABI layout and calling conventions with native clients. Test C++, C and Rust integration independently. Fuzz public parsers and allocation request handling in controlled test harnesses. Run compiler sanitizers on compatible internal test configurations; do not assume allocator replacement is compatible with every sanitizer.
 
-CI matrix: Linux x64/ARM64, Windows x64/ARM64, macOS ARM64/x64, phased according to runner availability. Distinguish cross-build success from native test success. Release gates include regression tests, documented limitations, dependency audit, SBOM, signed artifacts and independent security review before production claims.
+CI matrix: Linux x64/ARM64 and Windows x64/ARM64 with native tests. macOS ARM64/x64 remains deferred at the user's direction. Distinguish cross-build success from native test success. Release gates include regression tests, documented limitations, dependency audit, SBOM, signed provenance and SBOM attestations, and independent security review before production claims.
 
 ## 17. Competitive positioning
 
@@ -293,7 +293,7 @@ jemalloc and mimalloc emphasize allocation performance; Scudo and hardened_mallo
 | 0.3 | Native integration | C ABI and C++/Rust compatibility fixtures |
 | 0.4 | Diagnostics | Bounded collection, reports and fault classification |
 | 0.5 | Profiles | Validated configuration and published benchmarks |
-| 0.6 | Portability | macOS and phased ARM64 native validation |
+| 0.6 | Portability | Native Linux and Windows ARM64 validation; macOS deferred at the user's direction |
 | 0.7 | Developer tools | CLI, symbolization and CI integration |
 | 0.9 | Release candidate | ABI review, security review and documentation |
 | 1.0 | Stable release | Published support matrix and verified release gates |
@@ -322,4 +322,4 @@ Use the approved M4 protected-core icon, transparent SVG, 512 by 512 nominal dim
 
 ## 23. Open decisions and limitations
 
-C++20, M4, and Apache-2.0 are selected project decisions. CMake, the default profile, exact configuration defaults, ABI details and performance targets are engineering choices that remain subject to validation. Allocator thresholds, supported OS versions, dependency selection, native runner availability and integration methods require validation. Naming conflicts have not been checked. No production implementation or security audit is claimed by this specification.
+C++20, M4, and Apache-2.0 are selected project decisions. Supported 0.1 operating-system floors are listed in `docs/platform/support-matrix.md`; dependency selection and supply-chain controls are defined in `docs/dependency-policy.md`. CMake details, exact profile defaults, the stable ABI contract, and performance targets remain subject to validation. Allocator thresholds still need representative workload tuning. K18Labs sibling integration is deferred. Public name searches found unrelated same-name projects; legal name clearance remains open. Independent security review remains required before production claims. The user has deferred macOS implementation and validation.
