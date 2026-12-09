@@ -40,12 +40,14 @@ memguard symbolize memguard-report.json --module-base 0xBASE=IMAGE --output symb
 
 Replace `0xBASE` with a nonzero value from the report’s `stack_module_bases` array and `IMAGE` with the local symbol image for that module. Repeat `--module-base` for other modules. Each supplied base must occur in the report and can be mapped only once. The command accepts schema-v1 JSON and memguard SARIF 2.1.0 reports. It preserves a frame as `unresolved` when its base is unknown, its image or symbols are missing, or its module has no mapping. Older reports without module bases can be read with `memguard symbolize REPORT` and produce unresolved frames.
 
-The result is a separate JSON document containing raw return addresses, module bases, relative offsets, resolution status, and available function names, source basenames, and line numbers. Lookup uses the call site inside the mapped module. Module bases reflect the mappings when the report consumer reads each event, so a replacement image can be associated with a frame if it has reused the captured address range. Input and output are each limited to 1 MiB. The default destination is stdout. `--output` atomically writes a separate file and rejects a destination that refers to the source report.
+When stack capture is enabled, JSON and SARIF reports include up to eight raw return addresses and their corresponding module bases per event. The consumer resolves bases after dequeuing the event, outside the allocator and lifecycle locks. Events store no capture-time image identity, so a replacement image can be associated with a frame if it reuses the address range before dequeue.
+
+The result is a separate JSON document containing raw return addresses, module bases, known relative offsets, resolution status, and available function names, source basenames, and line numbers. Lookup uses the call site inside the mapped module. Input and output are each limited to 1 MiB. The default destination is stdout. `--output` atomically writes a separate file and rejects a destination that refers to the source report.
 
 - **Linux x86-64:** Map an ELF executable or shared library with DWARF data, or explicitly map its separate debug ELF. This backend is enabled when CMake finds elfutils `libdw` 0.171 or later and `libelf` through pkg-config. On Debian and Ubuntu these are provided by `libdw-dev` and its dependencies. A build without them still reads reports and lists raw frames, and reports symbol lookup as unavailable.
 - **Windows x86-64:** Map a PDB directly, or map a PE executable or DLL with a matching adjacent PDB. DbgHelp is supplied by the Windows SDK.
 
-Symbolization performs local file lookup only, and exposes no absolute paths. Run `memguard capabilities` to see the backend in your build.
+Symbol lookup runs only in the CLI against local files. The allocator core builds independently of the CLI symbol libraries, and allocation, enforcement, and emergency fault handling run without module or symbol lookup. Run `memguard capabilities` to see the backend in your build.
 
 ## Platform scope
 
@@ -57,7 +59,7 @@ memguard is an early in-process heap hardening implementation. It is not a proce
 
 ## Releases
 
-Version tags trigger native Linux and Windows Release builds, Rust dependency auditing, CycloneDX SBOM generation, and signed GitHub provenance attestations for the published archives. See [docs/RELEASING.md](docs/RELEASING.md) for package contents and verification commands. Attestations verify build provenance; they are not platform code signatures.
+Version tags trigger native Linux and Windows Release builds, Rust dependency auditing, CycloneDX SBOM generation, and signed GitHub provenance attestations for the published archives. See [docs/RELEASING.md](docs/RELEASING.md) for package contents and verification commands. Attestations verify build provenance; they are not platform code signatures. Tag-triggered publication has yet to run.
 
 ## License
 

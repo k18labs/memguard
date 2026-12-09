@@ -4,9 +4,9 @@
 
 Implement the offline symbolization requirement in `DESIGN.md` sections 4, 13, and 18 for the currently supported native targets: Linux x86-64 and Windows x86-64. A user should be able to take a JSON or SARIF report produced by memguard and resolve captured stack frames against local debug information, without contacting a service or changing the report's privacy defaults.
 
-## Current behavior
+## Pre-implementation behavior
 
-When configured, memguard captures up to eight raw process addresses in `trace::Event`. JSON and SARIF serialize these as `stack_trace` values. No module identity or relative offset is recorded, and the CLI reports that symbolization is unavailable. Fault notification itself uses the emergency path; symbolization must remain outside that path.
+Before this work, memguard captured up to eight raw process addresses in `trace::Event` when configured. JSON and SARIF serialized these as `stack_trace` values. Reports lacked module identity and relative offsets, and the CLI had no symbol lookup. Fault notification itself uses the emergency path; symbolization must remain outside that path.
 
 ## Goals
 
