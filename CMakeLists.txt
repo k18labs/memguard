@@ -338,9 +338,12 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi/check_elf_exports.cmake)
     endif()
     if(MEMGUARD_BUILD_SHARED AND WIN32 AND MSVC)
+        get_filename_component(MEMGUARD_COMPILER_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        find_program(MEMGUARD_DUMPBIN_EXECUTABLE NAMES dumpbin.exe dumpbin
+            HINTS "${MEMGUARD_COMPILER_BIN_DIR}" REQUIRED)
         add_test(NAME memguard.shared_exports
             COMMAND ${CMAKE_COMMAND}
-                "-DMEMGUARD_DUMPBIN=${CMAKE_DUMPBIN}"
+                "-DMEMGUARD_DUMPBIN=${MEMGUARD_DUMPBIN_EXECUTABLE}"
                 "-DMEMGUARD_SHARED_LIBRARY=$<TARGET_FILE:memguard_shared>"
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi/check_windows_exports.cmake)
     endif()

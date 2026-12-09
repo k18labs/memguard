@@ -9,7 +9,7 @@ execute_process(
     ERROR_VARIABLE dumpbin_error
 )
 if(NOT dumpbin_result EQUAL 0)
-    message(FATAL_ERROR "dumpbin failed: ${dumpbin_error}")
+    message(FATAL_ERROR "dumpbin '${MEMGUARD_DUMPBIN}' failed with exit code '${dumpbin_result}': ${dumpbin_error}")
 endif()
 
 set(expected_exports
