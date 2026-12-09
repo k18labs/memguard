@@ -14,6 +14,8 @@ Configuration calls build a complete snapshot rather than layering fields. A new
 
 `mg_initialize(NULL)` uses `MEMGUARD_CONFIG` to load and validate a schema-v1 TOML file, or `MEMGUARD_PROFILE` to select one profile. Setting both is rejected. An explicit config handle takes precedence over these environment settings. The `memguard run` launcher supplies one variable only after verifying a dynamic dependency on the memguard shared library; the application must call `mg_initialize(NULL)` to use it.
 
+With `runtime.strict = true`, initialization fails with `MG_STATUS_RESOURCE_FAILURE` if an explicitly requested optional feature is unavailable, such as the unimplemented thread cache, or if fault-notification installation fails in a build that enables notifications. With `strict = false`, initialization continues and records `PROTECTION_DEGRADED`. Mandatory virtual-memory capabilities always cause initialization failure when unavailable. Unknown and unsupported TOML keys are rejected in either mode.
+
 ## Allocation semantics
 
 - `mg_malloc(0)` and zero-sized `mg_calloc` requests fail with `MG_STATUS_INVALID_ARGUMENT`.

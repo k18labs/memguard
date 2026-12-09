@@ -13,5 +13,6 @@ void fail_next(Operation operation, std::size_t count = 1) noexcept;
 void clear_failures() noexcept;
 void override_capabilities(MemoryCapabilities capabilities) noexcept;
 void clear_capabilities_override() noexcept;
+void fail_next_fault_notification_install() noexcept;
 
 } // namespace memguard::platform::testing

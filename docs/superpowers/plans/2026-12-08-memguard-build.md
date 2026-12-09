@@ -95,7 +95,7 @@ Files: `configs/`, `schemas/`, `src/policy/`, `src/runtime/`, `tests/unit/config
 - [x] Test the documented config, defaults for every profile, malformed/unsupported schema, duplicate/unknown keys, invalid types, limits, compatibility rules, comments, strings, privacy defaults, and direct typed-config enum/schema validation.
 - [x] Run a deterministic parser fuzz-smoke across a valid seed's single-byte mutations and truncations plus 2,048 bounded random byte inputs; accepted values are revalidated.
 - [x] Reject schema-v1 requests to include memory contents, environment values, or absolute paths until report sources support them.
-- [x] Test initialization failures and protection degradation after the runtime coordinator exists.
+- [x] Test initialization failures, strict-mode rejection of unavailable requested features, and explicitly reported non-strict degradation.
 - [x] Commit and push.
 
 Verification recorded: `memguard_config_test` passes on Windows x64; the current full debug/release/sanitizer runs cover the configuration CTest.
@@ -171,4 +171,4 @@ Files: `.github/workflows/`, `packaging/`, `README.md`, `SECURITY.md`, `CONTRIBU
 - Initial integration remains explicit linking, as specified; the launcher must validate support and never imply that arbitrary binaries are instrumented.
 - Performance thresholds in `DESIGN.md` remain goals until reproducible benchmark evidence exists.
 - macOS development and CI are explicitly deferred by the user; no macOS implementation or validation is part of this plan.
-- The schema-v1 parser rejects every unknown key even with `strict=false`. This avoids silently accepting misspelled hardening fields; `strict` remains a runtime enforcement setting.
+- The schema-v1 parser rejects every unknown key even with `strict=false`. This avoids silently accepting misspelled hardening fields. At runtime, strict mode rejects initialization when requested thread-cache support or enabled fault notifications are unavailable; non-strict mode continues with `PROTECTION_DEGRADED` events. Mandatory virtual-memory protections always reject initialization when absent.

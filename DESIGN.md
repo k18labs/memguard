@@ -99,6 +99,8 @@ The trusted computing base includes the kernel, platform APIs, compiler and memg
 
 Mandatory protections must fail initialization if unavailable. Optional features may degrade only with explicit reporting. Confirmed critical corruption or metadata inconsistency must terminate execution; diagnostic failure must not suppress enforcement. Ordinary allocation failure follows the documented API contract. Unsupported configurations are rejected. No mandatory telemetry; diagnostic memory contents and environment variables are excluded by default.
 
+When `runtime.strict = true`, initialization also fails if an explicitly requested optional feature is unavailable, or if the enabled build's fault-notification handler cannot be installed. With `strict = false`, the runtime continues and emits a `PROTECTION_DEGRADED` event for each unavailable optional feature. Mandatory virtual-memory capability checks always fail initialization regardless of this setting. Unknown configuration keys are rejected in both modes.
+
 ## 8. Protection profiles
 
 | Feature | Performance | Balanced | Hardened | Diagnostic |
@@ -198,6 +200,8 @@ max_tracked_bytes = 1073741824
 ```
 
 Validate schema versions, types, bounds and incompatible combinations before initialization. Reject unknown security-sensitive fields. Document precedence between explicit API configuration, file configuration and profile defaults. The example values are proposed defaults, not measured optimums.
+
+`runtime.strict` controls runtime degradation as described in Section 7. It does not change parser behavior: unsupported, unknown or misspelled keys are rejected in both strict and non-strict configurations.
 
 ## 13. Diagnostics and observability
 

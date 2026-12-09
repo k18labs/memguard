@@ -502,10 +502,22 @@ void test_initialization_failure_and_protection_degradation() {
 
     policy::RuntimeConfig optional{};
     optional.thread_cache = true;
-    expect(alloc::initialize(optional, &error),
-           "runtime starts when optional thread cache is requested");
+    expect(!alloc::initialize(optional, &error),
+           "strict runtime rejects an unavailable requested thread cache");
+    expect(error == alloc::Error::resource_failure,
+           "strict optional-feature failure is classified as resource failure");
     trace::Event event{};
     bool saw_degradation = false;
+    while (alloc::try_read_event(&event)) {
+        saw_degradation |= event.type == trace::EventType::PROTECTION_DEGRADED;
+    }
+    expect(saw_degradation,
+           "strict initialization failure records which optional feature degraded");
+
+    optional.strict = false;
+    expect(alloc::initialize(optional, &error),
+           "non-strict runtime starts when optional thread cache is unavailable");
+    saw_degradation = false;
     while (alloc::try_read_event(&event)) {
         saw_degradation |= event.type == trace::EventType::PROTECTION_DEGRADED;
     }
@@ -526,6 +538,33 @@ void test_initialization_failure_and_protection_degradation() {
     expect(saw_degradation, "failed quarantine protection emits a degradation event");
     platform::testing::clear_failures();
     expect(alloc::shutdown(&error), "degraded protection runtime shuts down");
+
+#if defined(MEMGUARD_TEST_FAULT_NOTIFICATIONS)
+    policy::RuntimeConfig strict_faults{};
+    platform::testing::fail_next_fault_notification_install();
+    expect(!alloc::initialize(strict_faults, &error),
+           "strict runtime rejects failed fault-notification installation");
+    expect(error == alloc::Error::resource_failure,
+           "strict fault-notification failure is classified as resource failure");
+    saw_degradation = false;
+    while (alloc::try_read_event(&event)) {
+        saw_degradation |= event.type == trace::EventType::PROTECTION_DEGRADED;
+    }
+    expect(saw_degradation,
+           "strict fault-notification failure records degraded coverage");
+
+    strict_faults.strict = false;
+    platform::testing::fail_next_fault_notification_install();
+    expect(alloc::initialize(strict_faults, &error),
+           "non-strict runtime continues after fault-notification install failure");
+    saw_degradation = false;
+    while (alloc::try_read_event(&event)) {
+        saw_degradation |= event.type == trace::EventType::PROTECTION_DEGRADED;
+    }
+    expect(saw_degradation,
+           "non-strict fault-notification failure is reported as degraded coverage");
+    expect(alloc::shutdown(&error), "non-strict degraded runtime shuts down");
+#endif
 }
 
 } // namespace

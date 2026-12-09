@@ -1,5 +1,7 @@
 #include "emergency_report.hpp"
+#include "virtual_memory_test_hooks.hpp"
 
+#include <atomic>
 #include <cstdlib>
 
 #if defined(_WIN32)
@@ -16,6 +18,7 @@
 
 namespace memguard::platform {
 namespace {
+std::atomic<bool> fail_fault_notification_install{false};
 constexpr char kAccessFaultMessage[] =
     "MEMGUARD_FAULT: MEMORY_FAULT suspected (access violation)\n";
 
@@ -100,6 +103,9 @@ void emergency_report(const std::string_view message) noexcept {
 }
 
 bool install_fault_notifications() noexcept {
+    if (fail_fault_notification_install.exchange(false, std::memory_order_relaxed)) {
+        return false;
+    }
 #if defined(_WIN32)
     if (fault_handler_cookie == nullptr) {
         fault_handler_cookie = AddVectoredExceptionHandler(1, access_fault_handler);
@@ -130,6 +136,12 @@ bool install_fault_notifications() noexcept {
     return true;
 #endif
 }
+
+namespace testing {
+void fail_next_fault_notification_install() noexcept {
+    fail_fault_notification_install.store(true, std::memory_order_relaxed);
+}
+} // namespace testing
 
 void uninstall_fault_notifications() noexcept {
 #if defined(_WIN32)
