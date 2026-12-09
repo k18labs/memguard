@@ -108,8 +108,19 @@ def _run(command: list[str], timeout_seconds: int = COMMAND_TIMEOUT_SECONDS) -> 
                 os.killpg(process.pid, signal.SIGKILL)
                 stdout, stderr = process.communicate()
         else:
-            process.kill()
-            stdout, stderr = process.communicate()
+            try:
+                subprocess.run(
+                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    text=True, timeout=10, check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                process.kill()
+            try:
+                stdout, stderr = process.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                stdout, stderr = process.communicate()
         raise TimeoutError(f"command exceeded {timeout_seconds}s: {Path(command[0]).name}\n{stderr[-4000:]}")
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
