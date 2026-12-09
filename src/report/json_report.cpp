@@ -282,6 +282,8 @@ bool append_allocator_statistics(std::string* const output,
            append_number(output, static_cast<std::uint64_t>(statistics.span_largest_free_range_bytes), max_bytes) &&
            append_limited(output, ",\"span_fragmented_free_bytes\":", max_bytes) &&
            append_number(output, static_cast<std::uint64_t>(statistics.span_fragmented_free_bytes), max_bytes) &&
+           append_limited(output, ",\"reserved_virtual_bytes\":", max_bytes) &&
+           append_number(output, static_cast<std::uint64_t>(statistics.reserved_virtual_bytes), max_bytes) &&
            append_limited(output, "}", max_bytes);
 }
 

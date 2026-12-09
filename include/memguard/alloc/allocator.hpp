@@ -38,6 +38,8 @@ struct Statistics {
     std::size_t span_largest_free_range_bytes{0};
     // Total span free bytes outside the single largest contiguous free range.
     std::size_t span_fragmented_free_bytes{0};
+    // Total allocator-owned virtual address space, including pool arenas and dedicated mappings.
+    std::size_t reserved_virtual_bytes{0};
 };
 
 [[nodiscard]] bool initialize(const policy::RuntimeConfig& config,

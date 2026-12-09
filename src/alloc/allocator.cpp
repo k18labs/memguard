@@ -941,6 +941,21 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
         set_error(error, Error::metadata_corruption);
         return false;
     }
+    std::size_t reserved_virtual_bytes = 0;
+    const std::size_t slab_bytes = runtime.slabs.slab_count() * SlabPool::kSlabBytes;
+    const std::size_t span_bytes = runtime.spans.arena_count() * SpanPool::kArenaBytes;
+    if (!core::checked_add(slab_bytes, span_bytes, &reserved_virtual_bytes)) {
+        set_error(error, Error::metadata_corruption);
+        return false;
+    }
+    for (const auto& slot : runtime.slots) {
+        if (!slot.leased || slot.slab_backed || slot.span_backed) continue;
+        if (!core::checked_add(reserved_virtual_bytes, slot.mapping_size,
+                               &reserved_virtual_bytes)) {
+            set_error(error, Error::metadata_corruption);
+            return false;
+        }
+    }
     *result = Statistics{metadata.active_allocation_count,
                          metadata.active_requested_bytes,
                          runtime.peak_live_bytes,
@@ -952,7 +967,8 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
                          runtime.spans.active_count(),
                          span_statistics.free_bytes,
                          span_statistics.largest_free_range_bytes,
-                         span_statistics.free_bytes - span_statistics.largest_free_range_bytes};
+                         span_statistics.free_bytes - span_statistics.largest_free_range_bytes,
+                         reserved_virtual_bytes};
     return true;
 }
 

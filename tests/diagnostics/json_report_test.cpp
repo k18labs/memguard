@@ -76,6 +76,7 @@ void test_allocator_statistics_are_included_when_available() {
     statistics.span_free_bytes = 4096;
     statistics.span_largest_free_range_bytes = 3072;
     statistics.span_fragmented_free_bytes = 1024;
+    statistics.reserved_virtual_bytes = 2 * 1024 * 1024;
 
     std::string report;
     expect(memguard::report::build_json_report({}, "balanced", 0, 4096, &report, &statistics),
@@ -84,7 +85,7 @@ void test_allocator_statistics_are_included_when_available() {
                std::string::npos,
            "report includes current and peak allocation counters");
     expect(report.find("\"span_free_bytes\":4096,\"span_largest_free_range_bytes\":3072,"
-                       "\"span_fragmented_free_bytes\":1024}") != std::string::npos,
+                       "\"span_fragmented_free_bytes\":1024,\"reserved_virtual_bytes\":2097152}") != std::string::npos,
            "report includes explicitly scoped span fragmentation counters");
 
     std::string exact_limit_report;

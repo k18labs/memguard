@@ -19,7 +19,8 @@ set(expected_exports
     mg_stats_failed_allocations mg_stats_guarded_allocations mg_stats_live_allocations
     mg_stats_live_bytes mg_stats_medium_span_leases mg_stats_peak_live_bytes
     mg_stats_quarantined_bytes mg_stats_small_slab_count mg_stats_span_free_bytes
-    mg_stats_span_fragmented_free_bytes mg_stats_span_largest_free_range_bytes mg_validate_heap
+    mg_stats_span_fragmented_free_bytes mg_stats_span_largest_free_range_bytes
+    mg_stats_reserved_virtual_bytes mg_validate_heap
 )
 set(actual_exports)
 string(REPLACE "\n" ";" nm_lines "${nm_output}")
