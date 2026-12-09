@@ -152,7 +152,7 @@ void test_quarantine_ring_saturates_and_evicts_oldest() {
     constexpr std::size_t allocation_count = quarantine_capacity + 8;
     policy::RuntimeConfig config{};
     config.quarantine = true;
-    config.quarantine_max_bytes = 1024 * 1024;
+    config.quarantine_max_bytes = 16 * 1024 * 1024;
     config.stack_traces = policy::StackTraceMode::off;
     alloc::Error error{};
     expect(alloc::initialize(config, &error), "runtime initializes for quarantine saturation");
@@ -178,6 +178,8 @@ void test_quarantine_ring_saturates_and_evicts_oldest() {
     expect(alloc::get_statistics(&stats, &error) && stats.live_allocations == 0 &&
                stats.live_bytes == 0 && stats.quarantined_bytes <= config.quarantine_max_bytes,
            "quarantine accounting remains bounded after oldest-entry eviction");
+    expect(alloc::testing::quarantine_entry_count() == quarantine_capacity,
+           "quarantine entry ring remains full at its fixed capacity after eviction");
     expect(!alloc::deallocate(allocations.back(), &error) && error == alloc::Error::double_free,
            "newest released allocation remains protected after ring saturation");
     expect(alloc::validate_heap(&error), "heap remains valid after quarantine ring saturation");

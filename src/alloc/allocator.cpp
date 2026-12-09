@@ -1100,6 +1100,16 @@ bool try_read_event(trace::Event* const event) noexcept {
     return true;
 }
 
+#ifdef MEMGUARD_ENABLE_TEST_HOOKS
+namespace testing {
+std::size_t quarantine_entry_count() noexcept {
+    auto& runtime = state();
+    std::lock_guard<std::mutex> lock(runtime.mutex);
+    return runtime.quarantine_count;
+}
+} // namespace testing
+#endif
+
 void record_lost_events(const std::size_t count) noexcept {
     state().events.record_dropped(count);
 }
