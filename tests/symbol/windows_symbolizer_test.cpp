@@ -18,6 +18,18 @@ int memguard_symbol_data_fixture = 9;
 extern "C" __declspec(noinline) int memguard_symbol_fixture(int value) {
     return value + 1;
 }
+
+namespace fixture {
+
+struct Fraction {
+    int numerator;
+};
+
+__declspec(noinline) Fraction operator/(Fraction fraction, int divisor) {
+    return {fraction.numerator / divisor};
+}
+
+} // namespace fixture
 #line 15 "windows_symbolizer_test.cpp"
 
 int main(int argc, char* argv[]) {
@@ -52,6 +64,15 @@ int main(int argc, char* argv[]) {
     if (wrong_pdb.status != SymbolizationStatus::resolved ||
         wrong_pdb.file != "windows_mismatched_pdb_fixture.cpp") {
         std::cerr << "the unrelated PDB must have different line data at the same offset\n";
+        return 1;
+    }
+
+    const auto operator_offset = reinterpret_cast<std::uintptr_t>(&fixture::operator/) - runtime_base;
+    const auto division = symbolize_image(argv[1], reported_base, reported_base + operator_offset);
+    if ((fixture::Fraction{20} / 2).numerator != 10 ||
+        division.status != SymbolizationStatus::resolved || division.function != "fixture::operator/") {
+        std::cerr << "expected the fixture's division operator; got function " << division.function
+                  << ", file " << division.file << ", line " << division.line << '\n';
         return 1;
     }
 

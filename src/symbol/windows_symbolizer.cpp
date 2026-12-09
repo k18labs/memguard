@@ -78,6 +78,16 @@ std::wstring_view basename(std::wstring_view path) noexcept {
     return path;
 }
 
+bool is_path_free_function_name(std::wstring_view name) noexcept {
+    const auto separator = name.find_first_of(L"/\\");
+    if (separator == std::wstring_view::npos) return true;
+
+    const auto prefix = name.substr(0, separator);
+    const auto suffix = name.substr(separator);
+    return (prefix == L"operator" || prefix.ends_with(L"::operator")) &&
+           (suffix == L"/" || suffix == L"/=");
+}
+
 std::string utf8(std::wstring_view text) {
     if (text.empty() || text.size() > kMaximumSymbolTextBytes) return {};
     const auto wide_length = static_cast<int>(text.size());
@@ -112,8 +122,9 @@ SymbolizationResult symbolize_image(const std::filesystem::path& image,
         if (!session.initialized()) return {};
 
         DWORD image_size = std::numeric_limits<DWORD>::max();
-        if (_wcsicmp(pdb.extension().c_str(), L".pdb") != 0) {
-            SYMSRV_INDEX_INFOW image_index{};
+        const bool mapped_pe = _wcsicmp(pdb.extension().c_str(), L".pdb") != 0;
+        SYMSRV_INDEX_INFOW image_index{};
+        if (mapped_pe) {
             image_index.sizeofstruct = sizeof(image_index);
             if (!SymSrvGetFileIndexInfoW(pdb.c_str(), &image_index, 0)) return {};
             image_size = image_index.size;
@@ -128,12 +139,6 @@ SymbolizationResult symbolize_image(const std::filesystem::path& image,
             if (pdb_name.empty() || pdb_name.find_first_of(L":*?\"<>|") != std::wstring_view::npos) return {};
             pdb.replace_filename(pdb_name);
             if (_wcsicmp(pdb.extension().c_str(), L".pdb") != 0 || !is_local_file(pdb)) return {};
-            SYMSRV_INDEX_INFOW pdb_index{};
-            pdb_index.sizeofstruct = sizeof(pdb_index);
-            if (!SymSrvGetFileIndexInfoW(pdb.c_str(), &pdb_index, 0) ||
-                !IsEqualGUID(image_index.guid, pdb_index.guid) || image_index.age != pdb_index.age) {
-                return {};
-            }
         }
 
         if (SymLoadModuleExW(session.handle(), nullptr, pdb.c_str(), nullptr,
@@ -143,6 +148,11 @@ SymbolizationResult symbolize_image(const std::filesystem::path& image,
         IMAGEHLP_MODULEW64 module{};
         module.SizeOfStruct = sizeof(module);
         if (!SymGetModuleInfoW64(session.handle(), kSymbolBase, &module) || module.SymType != SymPdb) return {};
+        // Compare the loaded PDB with the PE's recorded identity. A pathname
+        // check before loading would miss a sidecar replaced during a rebuild.
+        if (mapped_pe && (!IsEqualGUID(image_index.guid, module.PdbSig70) || image_index.age != module.PdbAge)) {
+            return {};
+        }
 
         const auto linked_address = kSymbolBase + offset;
         alignas(SYMBOL_INFOW) std::array<std::byte,
@@ -158,7 +168,7 @@ SymbolizationResult symbolize_image(const std::filesystem::path& image,
         SymbolizationResult result;
         if (have_function && symbol->NameLen < symbol->MaxNameLen) {
             const std::wstring_view name(symbol->Name, symbol->NameLen);
-            if (name.find_first_of(L"/\\") == std::wstring_view::npos) result.function = utf8(name);
+            if (is_path_free_function_name(name)) result.function = utf8(name);
         }
         IMAGEHLP_LINEW64 line{};
         line.SizeOfStruct = sizeof(line);
