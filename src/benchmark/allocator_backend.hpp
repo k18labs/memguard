@@ -32,6 +32,8 @@ struct AllocatorAdapter {
     // allocate-copy-free fallback; the benchmark reports that wrapper cost.
     void* (*reallocate)(void* pointer, std::size_t old_size, std::size_t new_size,
                         std::size_t alignment) noexcept{};
+    // Named profile used for this backend, or empty for platform allocators.
+    std::string_view protection_profile{};
 };
 
 [[nodiscard]] std::span<const AllocatorAdapter> allocator_adapters() noexcept;

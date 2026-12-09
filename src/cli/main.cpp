@@ -246,6 +246,9 @@ void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdap
 
     output << "{\"allocator\":";
     print_json_string(output, allocator.id);
+    output << ",\"protection_profile\":";
+    if (allocator.protection_profile.empty()) output << "null";
+    else print_json_string(output, allocator.protection_profile);
     output << ",\"allocator_version\":";
     if (allocator.version == nullptr || allocator.version() == nullptr) output << "null";
     else print_json_string(output, allocator.version());
@@ -432,8 +435,9 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
 }
 
 int list_benchmark_allocators() {
-    constexpr std::array<std::string_view, 7> names{
-        "system_malloc", "memguard", "memguard_thread_cache", "mimalloc", "jemalloc", "scudo", "hardened_malloc"};
+    constexpr std::array<std::string_view, 8> names{
+        "system_malloc", "memguard", "memguard_thread_cache", "memguard_balanced",
+        "mimalloc", "jemalloc", "scudo", "hardened_malloc"};
     for (const auto name : names) {
         if (name == "scudo" || name == "hardened_malloc") {
             std::cout << name << "\t";

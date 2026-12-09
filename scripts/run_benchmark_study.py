@@ -19,9 +19,14 @@ from pathlib import Path
 from typing import Any
 
 
-LINUX_ALLOCATORS = ("system_malloc", "memguard", "memguard_thread_cache", "mimalloc", "jemalloc")
-WINDOWS_ALLOCATORS = ("system_malloc", "memguard", "memguard_thread_cache")
-MEMGUARD_ALLOCATORS = {"memguard", "memguard_thread_cache"}
+LINUX_ALLOCATORS = (
+    "system_malloc", "memguard", "memguard_thread_cache", "memguard_balanced", "mimalloc", "jemalloc",
+)
+WINDOWS_ALLOCATORS = (
+    "system_malloc", "memguard", "memguard_thread_cache", "memguard_balanced",
+)
+MEMGUARD_ALLOCATORS = {"memguard", "memguard_thread_cache", "memguard_balanced"}
+MEMGUARD_CACHE_ALLOCATORS = {"memguard_thread_cache"}
 PACKAGE_NAMES = (
     "cmake", "ninja-build", "pkg-config", "libdw-dev",
     "libmimalloc-dev", "libjemalloc-dev", "libclang-rt-18-dev", "libsqlite3-dev",
@@ -94,6 +99,13 @@ def validate_result(result: dict[str, Any], workload: str, allocators: list[str]
 
     logical_signatures: set[tuple[int, int, int, int, int]] = set()
     for allocator_result in results:
+        expected_profile = {
+            "memguard": "performance",
+            "memguard_thread_cache": "performance",
+            "memguard_balanced": "balanced",
+        }.get(allocator_result.get("allocator"))
+        if allocator_result.get("protection_profile") != expected_profile:
+            raise ValueError(f"{workload}: incorrect protection profile for {allocator_result.get('allocator')}")
         runs = allocator_result.get("runs")
         if not isinstance(runs, list) or len(runs) != repeats:
             raise ValueError(f"{workload}: {allocator_result.get('allocator')} returned the wrong repeat count")
@@ -271,6 +283,7 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
                 "workload": scenario["workload"],
                 "threads": scenario["threads"],
                 "allocator": allocator["allocator"],
+                "protection_profile": allocator.get("protection_profile"),
                 "allocator_version": allocator.get("allocator_version"),
                 "latency_sample_count": allocator.get("sample_count"),
                 "latency_p50_ns": latency.get("p50_ns"),
@@ -308,7 +321,9 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
                 (row["median_per_second"] / baseline_rate - 1.0) * 100.0
                 if baseline_rate else None
             )
-            cache_comparison = row["allocator"] in MEMGUARD_ALLOCATORS and memguard_baseline is not None
+            cache_comparison = (
+                row["allocator"] in MEMGUARD_CACHE_ALLOCATORS and memguard_baseline is not None
+            )
             row["memguard_uncached_median_per_second"] = (
                 memguard_baseline["median_per_second"] if memguard_baseline else None
             )
@@ -331,8 +346,8 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
         f"# Native {system} allocator benchmark study", "",
         "Repeated timings are informational. Dispersion is shown for each backend and is not a pass/fail threshold.",
         "All scenarios used the same iteration count and deterministic workload for every allocator.", "",
-        "| Workload | Workers | Allocator | Median ops/s | vs system | vs uncached memguard | p50/p95/p99 ns | Peak RSS MiB | Reserved MiB | After-run fragmented MiB | Staged fragmented MiB | Staged largest range MiB | Max/min | CV |",
-        "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Workload | Workers | Allocator | Profile | Median ops/s | vs system | vs uncached memguard | p50/p95/p99 ns | Peak RSS MiB | Reserved MiB | After-run fragmented MiB | Staged fragmented MiB | Staged largest range MiB | Max/min | CV |",
+        "|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for row in summary_rows:
         ratio = row["throughput_ratio_vs_system_malloc"]
@@ -343,7 +358,7 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
         latency_display = " / ".join(str(value) if value is not None else "n/a" for value in latencies)
         memory_display = lambda key: f"{row[key] / (1024 * 1024):.2f}" if row[key] is not None else "n/a"
         lines.append(
-            f"| {row['workload']} | {row['threads']} | {row['allocator']} | {row['median_per_second']:.2f} | "
+            f"| {row['workload']} | {row['threads']} | {row['allocator']} | {row['protection_profile'] or 'n/a'} | {row['median_per_second']:.2f} | "
             f"{ratio_display} | {cache_ratio_display} | {latency_display} | {memory_display('process_peak_rss_bytes_median')} | "
             f"{memory_display('allocator_reserved_virtual_bytes_median')} | "
             f"{memory_display('allocator_fragmented_free_bytes_median')} | "
@@ -352,7 +367,7 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
             f"{row['max_over_min']:.2f}x | "
             f"{row['coefficient_of_variation']:.3f} |"
         )
-    lines.extend(["", "For `fragmentation`, staged span counters are sampled while alternating allocations remain live. The after-run counters are sampled after cleanup. These allocator-internal values are available only for memguard and memguard_thread_cache; other allocators report `null`. The `vs uncached memguard` column compares the cached backend with the uncached backend under the same profile and workload. Process peak RSS is reported separately and is not an allocator fragmentation measure.",
+    lines.extend(["", "`protection_profile` in raw results identifies the memguard profile used. `memguard` and `memguard_thread_cache` use Performance; `memguard_balanced` uses Balanced with the same disabled diagnostic collection. Platform and optional allocator backends have no equivalent protection profile. For `fragmentation`, staged span counters are sampled while alternating allocations remain live. The after-run counters are sampled after cleanup. These allocator-internal values are available only for memguard and memguard_thread_cache and memguard_balanced; other allocators report `null`. The `vs uncached memguard` column compares the cached backend with the uncached Performance profile under the same workload. Process peak RSS is reported separately and is not an allocator fragmentation measure.",
                   "Raw per-scenario benchmark JSON is in `raw/`. Host, compiler, package and allocator metadata is in `metadata.json`.",
                   "These measurements do not establish DESIGN.md performance targets or general allocator rankings.", ""])
     (output_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")

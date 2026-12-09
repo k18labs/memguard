@@ -35,7 +35,7 @@ jobs:
           python scripts/run_benchmark_study.py
           --cli out/build/benchmark-study-windows/Release/memguard.exe
           --output-dir out/benchmark-study-windows
-          --allocators system_malloc memguard
+          --allocators system_malloc memguard memguard_thread_cache memguard_balanced
           --build-configuration Release
 
       - name: Upload raw results and metadata

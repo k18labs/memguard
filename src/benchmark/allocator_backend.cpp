@@ -79,18 +79,24 @@ bool system_shutdown(AllocatorMemoryStats* const statistics) noexcept {
     return true;
 }
 
-bool initialize_memguard(const bool thread_cache) noexcept {
-    constexpr std::string_view benchmark_config =
+bool initialize_memguard(const policy::Profile profile, const bool thread_cache) noexcept {
+    constexpr std::string_view performance_config =
         "schema_version = 1\n[runtime]\nprofile = \"performance\"\n"
         "[diagnostics]\nenabled = false\nallocation_tracking = false\n";
+    constexpr std::string_view balanced_config =
+        "schema_version = 1\n[runtime]\nprofile = \"balanced\"\n"
+        "[diagnostics]\nenabled = false\nallocation_tracking = false\nstack_traces = \"off\"\n";
+    const auto benchmark_config = profile == policy::Profile::performance
+        ? performance_config : balanced_config;
     policy::RuntimeConfig config{};
     if (!policy::parse_config(benchmark_config, &config, nullptr)) return false;
     config.thread_cache = thread_cache;
     return alloc::initialize(config);
 }
 
-bool memguard_initialize() noexcept { return initialize_memguard(false); }
-bool memguard_thread_cache_initialize() noexcept { return initialize_memguard(true); }
+bool memguard_initialize() noexcept { return initialize_memguard(policy::Profile::performance, false); }
+bool memguard_thread_cache_initialize() noexcept { return initialize_memguard(policy::Profile::performance, true); }
+bool memguard_balanced_initialize() noexcept { return initialize_memguard(policy::Profile::balanced, false); }
 
 bool memguard_snapshot(AllocatorMemoryStats* const statistics) noexcept {
     if (statistics == nullptr) return false;
@@ -137,8 +143,9 @@ bool memguard_shutdown(AllocatorMemoryStats* const statistics) noexcept {
 
 constexpr AllocatorAdapter kAdapters[]{
     {"system_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown, nullptr, system_reallocate},
-    {"memguard", memguard_version, memguard_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate},
-    {"memguard_thread_cache", memguard_version, memguard_thread_cache_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate},
+    {"memguard", memguard_version, memguard_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "performance"},
+    {"memguard_thread_cache", memguard_version, memguard_thread_cache_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "performance"},
+    {"memguard_balanced", memguard_version, memguard_balanced_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "balanced"},
 };
 #if defined(__linux__)
 // These worker-only adapter records call malloc/free after the selected replacement is preloaded.
@@ -170,6 +177,7 @@ const AllocatorAdapter* find_allocator_adapter(const std::string_view id) noexce
 
 bool is_known_allocator_name(const std::string_view id) noexcept {
     return id == "system_malloc" || id == "memguard" || id == "memguard_thread_cache" ||
+        id == "memguard_balanced" ||
         id == "mimalloc" || id == "jemalloc" ||
         id == "scudo" || id == "hardened_malloc";
 }

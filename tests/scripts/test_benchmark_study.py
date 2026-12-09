@@ -31,7 +31,8 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
                          "iterations": 10, "threads": 1, "total_operations_per_run": 10,
                          "repeats": 2},
             "results": [
-                {"allocator": name, "runs": [
+                {"allocator": name,
+                 "protection_profile": None if name == "system_malloc" else "performance", "runs": [
                     {"elapsed_ns": 100, "requests_per_second": 100_000,
                      "request_count": 10, "allocation_count": 21,
                      "eviction_count": 2, "update_count": 2, "checksum": 123},
@@ -51,11 +52,11 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
                          "iterations": 10, "threads": 1, "total_operations_per_run": 10,
                          "repeats": 1},
             "results": [
-                {"allocator": "system_malloc", "runs": [{
+                {"allocator": "system_malloc", "protection_profile": None, "runs": [{
                     "elapsed_ns": 100, "requests_per_second": 100_000,
                     "request_count": 10, "allocation_count": 21,
                     "eviction_count": 2, "update_count": 2, "checksum": 123}]},
-                {"allocator": "memguard", "runs": [{
+                {"allocator": "memguard", "protection_profile": "performance", "runs": [{
                     "elapsed_ns": 100, "requests_per_second": 100_000,
                     "request_count": 10, "allocation_count": 21,
                     "eviction_count": 2, "update_count": 2, "checksum": 124}]},
@@ -71,7 +72,8 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
                          "iterations": 10, "threads": 1, "total_operations_per_run": 10,
                          "repeats": 1},
             "results": [
-                {"allocator": name, "runs": [{
+                {"allocator": name,
+                 "protection_profile": None if name == "system_malloc" else "performance", "runs": [{
                     "elapsed_ns": 100, "requests_per_second": 100_000,
                     "request_count": 10, "allocation_count": 520,
                     "eviction_count": 0, "update_count": 2, "checksum": 456}]}
@@ -87,11 +89,11 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
                          "iterations": 10, "threads": 1, "total_operations_per_run": 10,
                          "repeats": 1},
             "results": [
-                {"allocator": "system_malloc", "runs": [{
+                {"allocator": "system_malloc", "protection_profile": None, "runs": [{
                     "elapsed_ns": 100, "requests_per_second": 100_000,
                     "request_count": 10, "allocation_count": 520,
                     "eviction_count": 0, "update_count": 2, "checksum": 456}]},
-                {"allocator": "memguard", "runs": [{
+                {"allocator": "memguard", "protection_profile": "performance", "runs": [{
                     "elapsed_ns": 100, "requests_per_second": 100_000,
                     "request_count": 10, "allocation_count": 520,
                     "eviction_count": 0, "update_count": 2, "checksum": 457}]},
@@ -108,7 +110,8 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
                          "iterations": 10, "threads": 1, "total_operations_per_run": 10,
                          "repeats": 1},
             "results": [
-                {"allocator": name, "runs": [{
+                {"allocator": name,
+                 "protection_profile": None if name == "system_malloc" else "performance", "runs": [{
                     "elapsed_ns": 100, "requests_per_second": 100_000,
                     "request_count": 10, "allocation_count": 1615,
                     "eviction_count": 0, "update_count": 2, "checksum": 456}]}
@@ -125,11 +128,11 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
                          "iterations": 10, "threads": 1, "total_operations_per_run": 10,
                          "repeats": 1},
             "results": [
-                {"allocator": "system_malloc", "runs": [{
+                {"allocator": "system_malloc", "protection_profile": None, "runs": [{
                     "elapsed_ns": 100, "requests_per_second": 100_000,
                     "request_count": 10, "allocation_count": 1615,
                     "eviction_count": 0, "update_count": 2, "checksum": 456}]},
-                {"allocator": "memguard", "runs": [{
+                {"allocator": "memguard", "protection_profile": "performance", "runs": [{
                     "elapsed_ns": 100, "requests_per_second": 100_000,
                     "request_count": 10, "allocation_count": 1615,
                     "eviction_count": 0, "update_count": 2, "checksum": 457}]},
@@ -145,19 +148,19 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
                          "iterations": 10, "threads": 1, "total_operations_per_run": 10,
                          "repeats": 1},
             "results": [
-                {"allocator": "system_malloc", "runs": [{
+                {"allocator": "system_malloc", "protection_profile": None, "runs": [{
                     "elapsed_ns": 100, "fragmentation_probes_per_second": 100_000,
                     "request_count": 10, "allocation_count": 522,
                     "eviction_count": 0, "update_count": 0, "checksum": 456,
                     "allocator_fragmentation_at_staged_holes": None}]},
-                {"allocator": "memguard", "runs": [{
+                {"allocator": "memguard", "protection_profile": "performance", "runs": [{
                     "elapsed_ns": 120, "fragmentation_probes_per_second": 83_333,
                     "request_count": 10, "allocation_count": 522,
                     "eviction_count": 0, "update_count": 0, "checksum": 456,
                     "allocator_fragmentation_at_staged_holes": {
                         "live_allocations": 256, "live_bytes": 2_500_000,
                         "span_fragmented_free_bytes": 1_000_000}}]},
-                {"allocator": "memguard_thread_cache", "runs": [{
+                {"allocator": "memguard_thread_cache", "protection_profile": "performance", "runs": [{
                     "elapsed_ns": 115, "fragmentation_probes_per_second": 86_956,
                     "request_count": 10, "allocation_count": 522,
                     "eviction_count": 0, "update_count": 0, "checksum": 456,
@@ -176,12 +179,12 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
                          "iterations": 10, "threads": 1, "total_operations_per_run": 10,
                          "repeats": 1},
             "results": [
-                {"allocator": "system_malloc", "runs": [{
+                {"allocator": "system_malloc", "protection_profile": None, "runs": [{
                     "elapsed_ns": 100, "fragmentation_probes_per_second": 100_000,
                     "request_count": 10, "allocation_count": 522,
                     "eviction_count": 0, "update_count": 0, "checksum": 456,
                     "allocator_fragmentation_at_staged_holes": {"span_fragmented_free_bytes": 5}}]},
-                {"allocator": "memguard", "runs": [{
+                {"allocator": "memguard", "protection_profile": "performance", "runs": [{
                     "elapsed_ns": 120, "fragmentation_probes_per_second": 83_333,
                     "request_count": 10, "allocation_count": 522,
                     "eviction_count": 0, "update_count": 0, "checksum": 456,
@@ -209,15 +212,15 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary_directory:
             benchmark_study._write_summary(Path(temporary_directory), [{
                 "workload": "pair", "threads": 1, "result": {"results": [
-                    {"allocator": "system_malloc", "runs": [{
+                    {"allocator": "system_malloc", "protection_profile": None, "runs": [{
                         "allocation_free_pairs_per_second": 100.0, "process_memory": {},
                         "allocator_memory": {},
                     }]},
-                    {"allocator": "memguard", "runs": [{
+                    {"allocator": "memguard", "protection_profile": "performance", "runs": [{
                         "allocation_free_pairs_per_second": 50.0, "process_memory": {},
                         "allocator_memory": {},
                     }]},
-                    {"allocator": "memguard_thread_cache", "runs": [{
+                    {"allocator": "memguard_thread_cache", "protection_profile": "performance", "runs": [{
                         "allocation_free_pairs_per_second": 60.0, "process_memory": {},
                         "allocator_memory": {},
                     }]},
@@ -253,11 +256,28 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
 
     def test_windows_default_allocator_set_needs_no_optional_packages(self):
         self.assertEqual(benchmark_study.WINDOWS_ALLOCATORS,
-                         ("system_malloc", "memguard", "memguard_thread_cache"))
+                         ("system_malloc", "memguard", "memguard_thread_cache", "memguard_balanced"))
         self.assertEqual(
             benchmark_study.LINUX_ALLOCATORS,
-            ("system_malloc", "memguard", "memguard_thread_cache", "mimalloc", "jemalloc"),
+            ("system_malloc", "memguard", "memguard_thread_cache", "memguard_balanced", "mimalloc", "jemalloc"),
         )
+
+    def test_rejects_memguard_allocator_with_mismatched_profile(self):
+        result = {
+            "workload": {"operation": "allocate-write-free", "iterations": 10,
+                         "threads": 1, "repeats": 1, "total_operations_per_run": 10},
+            "results": [
+                {"allocator": "system_malloc", "protection_profile": None, "runs": [{
+                    "elapsed_ns": 100, "allocation_free_pairs_per_second": 100.0,
+                }]},
+                {"allocator": "memguard_balanced", "protection_profile": "performance", "runs": [{
+                    "elapsed_ns": 200, "allocation_free_pairs_per_second": 50.0,
+                }]},
+            ],
+        }
+        with self.assertRaisesRegex(ValueError, "incorrect protection profile"):
+            benchmark_study.validate_result(
+                result, "pair", ["system_malloc", "memguard_balanced"], 10, 1, 1)
 
     def test_summary_identifies_native_platform_without_timing_claims(self):
         import tempfile
@@ -267,6 +287,7 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
             "threads": 1,
             "result": {"results": [{
                 "allocator": "system_malloc",
+                "protection_profile": None,
                 "sample_count": 10,
                 "latency_ns": {"p50_ns": 20, "p95_ns": 30, "p99_ns": 40},
                 "runs": [{"allocation_free_pairs_per_second": 10.0,
@@ -275,6 +296,7 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
                           "allocator_version": "unknown"}],
             }, {
                 "allocator": "memguard",
+                "protection_profile": "performance",
                 "sample_count": 10,
                 "latency_ns": {"p50_ns": 25, "p95_ns": 35, "p99_ns": 45},
                 "runs": [{"allocation_free_pairs_per_second": 12.0,
@@ -297,11 +319,13 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
         self.assertIn("1.20x", summary)
         self.assertIn("do not establish DESIGN.md performance targets", summary)
         self.assertEqual(summary_json["rows"][1]["throughput_ratio_vs_system_malloc"], 1.2)
+        self.assertEqual(summary_json["rows"][1]["protection_profile"], "performance")
         self.assertAlmostEqual(summary_json["rows"][1]["throughput_change_percent_vs_system_malloc"], 20.0)
         self.assertEqual(summary_json["rows"][1]["latency_p95_ns"], 35)
         self.assertEqual(summary_json["rows"][1]["process_peak_rss_bytes_median"], 3 * 1024 * 1024)
         self.assertEqual(summary_json["rows"][1]["allocator_reserved_virtual_bytes_median"], 4 * 1024 * 1024)
         self.assertIn("25 / 35 / 45", summary)
+        self.assertIn("Performance", summary)
         self.assertIn("4.00", summary)
 
 

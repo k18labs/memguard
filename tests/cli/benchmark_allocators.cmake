@@ -7,11 +7,26 @@ execute_process(
 if(NOT list_result EQUAL 0)
     message(FATAL_ERROR "allocator listing failed (${list_result}): ${list_error}")
 endif()
-foreach(required IN ITEMS system_malloc memguard memguard_thread_cache)
+foreach(required IN ITEMS system_malloc memguard memguard_thread_cache memguard_balanced)
     if(NOT list_output MATCHES "${required}")
         message(FATAL_ERROR "allocator listing omitted ${required}: ${list_output}")
     endif()
 endforeach()
+
+execute_process(
+    COMMAND "${MEMGUARD_CLI}" benchmark --allocator memguard_balanced --iterations 4 --repeats 1
+    RESULT_VARIABLE balanced_result
+    OUTPUT_VARIABLE balanced_output
+    ERROR_VARIABLE balanced_error
+)
+if(NOT balanced_result EQUAL 0)
+    message(FATAL_ERROR "balanced profile benchmark failed: ${balanced_error}")
+endif()
+string(JSON balanced_allocator GET "${balanced_output}" results 0 allocator)
+string(JSON balanced_profile GET "${balanced_output}" results 0 protection_profile)
+if(NOT balanced_allocator STREQUAL "memguard_balanced" OR NOT balanced_profile STREQUAL "balanced")
+    message(FATAL_ERROR "balanced profile was not recorded in benchmark output: ${balanced_output}")
+endif()
 
 execute_process(
     COMMAND "${MEMGUARD_CLI}" benchmark --allocator memguard --allocator system_malloc --iterations 4 --repeats 1
