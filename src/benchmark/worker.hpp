@@ -17,6 +17,7 @@ inline constexpr std::uint64_t kMaximumBenchmarkIterations = 1'000'000;
 inline constexpr std::uint64_t kMaximumBenchmarkThreads = 64;
 inline constexpr std::size_t kMaximumLatencySamples = 1024;
 inline constexpr std::size_t kChurnLiveSetSize = 16;
+inline constexpr std::size_t kRequestCacheCapacity = 32;
 
 struct BenchmarkWorkerRequest {
     std::uint32_t protocol_version{kBenchmarkProtocolVersion};
@@ -46,12 +47,16 @@ struct BenchmarkWorkerRecord {
     std::uint64_t rss_after_bytes{0};
     std::uint64_t peak_rss_bytes{0};
     AllocatorMemoryStats allocator_memory;
+    std::uint64_t request_count{0};
+    std::uint64_t allocation_count{0};
+    std::uint64_t eviction_count{0};
+    std::uint64_t checksum{0};
     // Retain the pooled latency summary across independent runs.
     std::array<std::uint64_t, kMaximumLatencySamples> latency_samples{};
 };
 
 static_assert(std::is_trivially_copyable_v<BenchmarkWorkerRecord>);
-static_assert(sizeof(BenchmarkWorkerRecord) == 8360);
+static_assert(sizeof(BenchmarkWorkerRecord) == 8392);
 
 [[nodiscard]] bool valid_worker_request(const BenchmarkWorkerRequest& request) noexcept;
 [[nodiscard]] bool valid_worker_record(const BenchmarkWorkerRequest& request,

@@ -76,3 +76,37 @@ foreach(optional IN ITEMS mimalloc jemalloc)
         endif()
     endif()
 endforeach()
+
+execute_process(
+    COMMAND "${MEMGUARD_CLI}" benchmark --allocator system_malloc --workload request-cache
+        --iterations 128 --repeats 1 --threads 1
+    RESULT_VARIABLE request_cache_baseline_result
+    OUTPUT_VARIABLE request_cache_baseline_output
+    ERROR_VARIABLE request_cache_baseline_error
+)
+if(NOT request_cache_baseline_result EQUAL 0)
+    message(FATAL_ERROR "system request-cache benchmark failed: ${request_cache_baseline_error}")
+endif()
+foreach(metric IN ITEMS request_count allocation_count eviction_count checksum)
+    string(JSON baseline_${metric} GET "${request_cache_baseline_output}" results 0 ${metric})
+endforeach()
+foreach(allocator IN ITEMS memguard mimalloc jemalloc)
+    if(list_output MATCHES "${allocator}[	 ]+available")
+        execute_process(
+            COMMAND "${MEMGUARD_CLI}" benchmark --allocator "${allocator}" --workload request-cache
+                --iterations 128 --repeats 1 --threads 1
+            RESULT_VARIABLE request_cache_allocator_result
+            OUTPUT_VARIABLE request_cache_allocator_output
+            ERROR_VARIABLE request_cache_allocator_error
+        )
+        if(NOT request_cache_allocator_result EQUAL 0)
+            message(FATAL_ERROR "${allocator} request-cache benchmark failed: ${request_cache_allocator_error}")
+        endif()
+        foreach(metric IN ITEMS request_count allocation_count eviction_count checksum)
+            string(JSON actual_${metric} GET "${request_cache_allocator_output}" results 0 ${metric})
+            if(NOT actual_${metric} STREQUAL baseline_${metric})
+                message(FATAL_ERROR "${allocator} request-cache ${metric} differs from system: ${request_cache_allocator_output}")
+            endif()
+        endforeach()
+    endif()
+endforeach()

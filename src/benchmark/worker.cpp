@@ -1,6 +1,7 @@
 #include "worker.hpp"
 
 #include "../cli/process_memory.hpp"
+#include "request_cache.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -54,11 +55,16 @@ bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adap
     const auto thread_count = static_cast<std::size_t>(request.threads);
     const auto seed = static_cast<std::size_t>(request.seed);
     const bool churn = request.workload == "churn";
+    const bool request_cache = request.workload == "request_cache";
     const std::size_t live_set_size = churn ? std::min(iterations, kChurnLiveSetSize) : 0;
     const std::size_t samples_per_thread = kMaximumLatencySamples / thread_count;
     const std::size_t stride = (iterations + samples_per_thread - 1) / samples_per_thread;
     std::vector<std::vector<std::uint64_t>> samples_by_thread(thread_count);
     for (auto& samples : samples_by_thread) samples.reserve(std::min(iterations, samples_per_thread));
+    if (request_cache) {
+        for (auto& samples : samples_by_thread) samples.resize(samples_per_thread);
+    }
+    std::vector<RequestCacheResult> cache_results(thread_count);
 
     std::atomic<std::size_t> ready_workers{0};
     std::atomic<std::size_t> completed_workers{0};
@@ -82,26 +88,39 @@ bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adap
                 ready_workers.fetch_add(1, std::memory_order_release);
                 while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
                 if (succeeded.load(std::memory_order_relaxed)) {
-                    for (std::size_t index = 0; index < iterations; ++index) {
-                        const bool sample = index % stride == 0;
-                        const auto start = sample ? Clock::now() : Clock::time_point{};
-                        bool operation_succeeded = false;
-                        if (churn) {
-                            auto& slot = live[index % live_set_size];
-                            if (deallocate(adapter, slot)) {
-                                slot = allocate_and_touch(adapter, index + thread_index + seed);
-                                operation_succeeded = slot.pointer != nullptr;
-                            }
-                        } else {
-                            const auto allocation = allocate_and_touch(adapter, index + thread_index + seed);
-                            operation_succeeded = allocation.pointer != nullptr &&
-                                deallocate(adapter, allocation);
-                        }
-                        if (!operation_succeeded) {
+                    if (request_cache) {
+                        const auto thread_seed = static_cast<std::uint64_t>(seed) ^
+                            (0x9e3779b97f4a7c15ULL * (thread_index + 1));
+                        auto& samples = samples_by_thread[thread_index];
+                        if (!run_request_cache(adapter, request.iterations, thread_seed,
+                                               samples, &cache_results[thread_index])) {
                             succeeded.store(false, std::memory_order_relaxed);
-                            break;
                         }
-                        if (sample) samples_by_thread[thread_index].push_back(duration_ns(start, Clock::now()));
+                        samples.resize(static_cast<std::size_t>(cache_results[thread_index].sample_count));
+                    } else {
+                        for (std::size_t index = 0; index < iterations; ++index) {
+                            const bool sample = index % stride == 0;
+                            const auto start = sample ? Clock::now() : Clock::time_point{};
+                            bool operation_succeeded = false;
+                            if (churn) {
+                                auto& slot = live[index % live_set_size];
+                                if (deallocate(adapter, slot)) {
+                                    slot = allocate_and_touch(adapter, index + thread_index + seed);
+                                    operation_succeeded = slot.pointer != nullptr;
+                                }
+                            } else {
+                                const auto allocation = allocate_and_touch(adapter, index + thread_index + seed);
+                                operation_succeeded = allocation.pointer != nullptr &&
+                                    deallocate(adapter, allocation);
+                            }
+                            if (!operation_succeeded) {
+                                succeeded.store(false, std::memory_order_relaxed);
+                                break;
+                            }
+                            if (sample) {
+                                samples_by_thread[thread_index].push_back(duration_ns(start, Clock::now()));
+                            }
+                        }
                     }
                 }
 
@@ -140,6 +159,22 @@ bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adap
 
     record->elapsed_ns = std::max<std::uint64_t>(1, duration_ns(start, finish));
     record->operations = request.iterations * request.threads;
+    if (request_cache) {
+        record->request_count = 0;
+        record->allocation_count = 0;
+        record->eviction_count = 0;
+        record->checksum = 0xcbf29ce484222325ULL;
+        for (std::size_t thread_index = 0; thread_index < cache_results.size(); ++thread_index) {
+            const auto& result = cache_results[thread_index];
+            if (result.outstanding_allocations != 0 || result.request_count != request.iterations) return false;
+            record->request_count += result.request_count;
+            record->allocation_count += result.allocation_count;
+            record->eviction_count += result.eviction_count;
+            record->checksum ^= result.checksum +
+                0x9e3779b97f4a7c15ULL * (thread_index + 1);
+            record->checksum *= 1099511628211ULL;
+        }
+    }
     auto next = record->latency_samples.begin();
     for (const auto& samples : samples_by_thread) {
         next = std::copy(samples.begin(), samples.end(), next);
@@ -185,7 +220,11 @@ bool valid_worker_record(const BenchmarkWorkerRequest& request,
         return false;
     }
     const auto* const samples = record.latency_samples.data();
-    return std::is_sorted(samples, samples + record.sample_count) &&
+    const bool logical_counts_valid = request.workload == "request_cache"
+        ? record.request_count == record.operations && record.allocation_count != 0
+        : record.request_count == 0 && record.allocation_count == 0 &&
+              record.eviction_count == 0 && record.checksum == 0;
+    return logical_counts_valid && std::is_sorted(samples, samples + record.sample_count) &&
         record.p50_ns == latency_percentile(samples, record.sample_count, 50) &&
         record.p95_ns == latency_percentile(samples, record.sample_count, 95) &&
         record.p99_ns == latency_percentile(samples, record.sample_count, 99);
@@ -214,7 +253,7 @@ int benchmark_worker_command(const int argc, char** const argv) noexcept {
         !parse_integer(argv[6], &request.threads) ||
         !parse_integer(argv[7], &request.seed) ||
         !valid_worker_request(request) ||
-        (request.workload != "pair" && request.workload != "churn")) {
+        (request.workload != "pair" && request.workload != "churn" && request.workload != "request_cache")) {
         return 2;
     }
     const auto* const adapter = find_allocator_adapter(request.allocator);

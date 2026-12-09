@@ -107,7 +107,7 @@ else()
     set(MEMGUARD_BENCH_PROCESS_RUNNER src/benchmark/process_runner_linux.cpp)
 endif()
 add_library(memguard_benchmark OBJECT src/benchmark/allocator_backend.cpp src/benchmark/optional_backends.cpp
-    src/benchmark/worker.cpp
+    src/benchmark/request_cache.cpp src/benchmark/worker.cpp
     src/cli/process_memory.cpp ${MEMGUARD_BENCH_PROCESS_RUNNER})
 target_compile_features(memguard_benchmark PUBLIC cxx_std_20)
 target_include_directories(memguard_benchmark PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/benchmark)
@@ -437,6 +437,10 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     target_link_libraries(memguard_benchmark_optional_test PRIVATE memguard_benchmark
         ${MEMGUARD_BENCH_OPTIONAL_RUNTIME_LIBRARIES})
     add_test(NAME memguard.benchmark.optional_backends COMMAND memguard_benchmark_optional_test)
+    add_executable(memguard_benchmark_request_cache_test tests/benchmark/request_cache_test.cpp)
+    target_link_libraries(memguard_benchmark_request_cache_test PRIVATE memguard_benchmark
+        ${MEMGUARD_BENCH_OPTIONAL_RUNTIME_LIBRARIES})
+    add_test(NAME memguard.benchmark.request_cache COMMAND memguard_benchmark_request_cache_test)
     add_test(NAME memguard.cli.benchmark_schema
         COMMAND ${CMAKE_COMMAND} -DMEMGUARD_CLI=$<TARGET_FILE:memguard_cli>
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/benchmark_schema.cmake)

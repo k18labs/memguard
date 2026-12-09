@@ -164,6 +164,89 @@ if(NOT mislabeled_pair_rate_position EQUAL -1)
 endif()
 
 execute_process(
+    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 128 --repeats 1 --threads 1 --workload request-cache
+    RESULT_VARIABLE request_cache_result
+    OUTPUT_VARIABLE request_cache_output
+    ERROR_VARIABLE request_cache_error
+)
+if(NOT request_cache_result EQUAL 0)
+    message(FATAL_ERROR "request-cache benchmark failed (${request_cache_result}): ${request_cache_error}")
+endif()
+string(JSON request_cache_operation GET "${request_cache_output}" workload operation)
+string(JSON request_cache_capacity GET "${request_cache_output}" workload cache_capacity)
+string(JSON request_cache_result_count LENGTH "${request_cache_output}" results)
+if(NOT request_cache_operation STREQUAL "request-cache-insert-lookup-update-evict" OR
+   NOT request_cache_capacity EQUAL 32 OR NOT request_cache_result_count EQUAL 2)
+    message(FATAL_ERROR "request-cache workload identity or result count is invalid: ${request_cache_output}")
+endif()
+foreach(allocator_index RANGE 0 1)
+    foreach(metric IN ITEMS request_count allocation_count eviction_count checksum)
+        string(JSON metric_type TYPE "${request_cache_output}" results ${allocator_index} ${metric})
+        if(NOT metric_type STREQUAL "NUMBER")
+            message(FATAL_ERROR "request-cache result is missing numeric ${metric}: ${request_cache_output}")
+        endif()
+        string(JSON run_metric_type TYPE "${request_cache_output}" results ${allocator_index} runs 0 ${metric})
+        if(NOT run_metric_type STREQUAL "NUMBER")
+            message(FATAL_ERROR "request-cache run is missing numeric ${metric}: ${request_cache_output}")
+        endif()
+    endforeach()
+    string(JSON request_count GET "${request_cache_output}" results ${allocator_index} request_count)
+    string(JSON evictions GET "${request_cache_output}" results ${allocator_index} eviction_count)
+    string(JSON sample_count GET "${request_cache_output}" results ${allocator_index} sample_count)
+    if(NOT request_count EQUAL 128 OR NOT evictions EQUAL 12 OR NOT sample_count EQUAL 128)
+        message(FATAL_ERROR "request-cache counters or sampled latency count are invalid: ${request_cache_output}")
+    endif()
+endforeach()
+string(JSON system_cache_checksum GET "${request_cache_output}" results 0 checksum)
+string(JSON memguard_cache_checksum GET "${request_cache_output}" results 1 checksum)
+string(JSON memguard_cache_allocations GET "${request_cache_output}" results 1 allocator_memory live_allocations_after_run)
+string(JSON memguard_cache_bytes GET "${request_cache_output}" results 1 allocator_memory live_bytes_after_run)
+if(NOT system_cache_checksum STREQUAL memguard_cache_checksum OR
+   NOT memguard_cache_allocations EQUAL 0 OR NOT memguard_cache_bytes EQUAL 0)
+    message(FATAL_ERROR "system and memguard request-cache results differ or leaked allocations: ${request_cache_output}")
+endif()
+
+execute_process(
+    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 128 --repeats 2 --threads 4 --workload request-cache
+    RESULT_VARIABLE parallel_cache_result
+    OUTPUT_VARIABLE parallel_cache_output
+    ERROR_VARIABLE parallel_cache_error
+)
+if(NOT parallel_cache_result EQUAL 0)
+    message(FATAL_ERROR "parallel request-cache benchmark failed: ${parallel_cache_error}")
+endif()
+string(JSON parallel_cache_samples GET "${parallel_cache_output}" results 0 sample_count)
+if(NOT parallel_cache_samples EQUAL 1024)
+    message(FATAL_ERROR "parallel request-cache latency samples exceeded or missed the per-run cap: ${parallel_cache_output}")
+endif()
+foreach(allocator_index RANGE 0 1)
+    foreach(run_index RANGE 0 1)
+        foreach(metric IN ITEMS request_count allocation_count eviction_count checksum)
+            string(JSON parallel_${metric}_${allocator_index}_${run_index} GET "${parallel_cache_output}"
+                results ${allocator_index} runs ${run_index} ${metric})
+        endforeach()
+        string(JSON parallel_requests GET "${parallel_cache_output}" results ${allocator_index} runs ${run_index} request_count)
+        string(JSON parallel_evictions GET "${parallel_cache_output}" results ${allocator_index} runs ${run_index} eviction_count)
+        if(NOT parallel_requests EQUAL 512 OR NOT parallel_evictions EQUAL 48)
+            message(FATAL_ERROR "parallel request-cache logical counts are invalid: ${parallel_cache_output}")
+        endif()
+    endforeach()
+endforeach()
+foreach(run_index RANGE 0 1)
+    foreach(metric IN ITEMS request_count allocation_count eviction_count checksum)
+        if(NOT parallel_${metric}_0_${run_index} STREQUAL parallel_${metric}_1_${run_index})
+            message(FATAL_ERROR "parallel request-cache ${metric} differs by allocator: ${parallel_cache_output}")
+        endif()
+    endforeach()
+endforeach()
+foreach(metric IN ITEMS request_count allocation_count eviction_count checksum)
+    if(NOT parallel_${metric}_0_0 STREQUAL parallel_${metric}_0_1 OR
+       NOT parallel_${metric}_1_0 STREQUAL parallel_${metric}_1_1)
+        message(FATAL_ERROR "request-cache ${metric} depends on worker scheduling or repeat: ${parallel_cache_output}")
+    endif()
+endforeach()
+
+execute_process(
     COMMAND "${MEMGUARD_CLI}" benchmark --iterations 16 --repeats 1
     RESULT_VARIABLE default_result
     OUTPUT_VARIABLE default_output
@@ -177,7 +260,7 @@ if(default_threads_position EQUAL -1)
     message(FATAL_ERROR "benchmark must default to one worker thread: ${default_output}")
 endif()
 
-foreach(benchmark_output IN ITEMS "${default_output}" "${output}" "${churn_output}")
+foreach(benchmark_output IN ITEMS "${default_output}" "${output}" "${churn_output}" "${request_cache_output}" "${parallel_cache_output}")
     string(LENGTH "${benchmark_output}" json_size)
     string(JSON schema_version GET "${benchmark_output}" schema_version)
     string(JSON result_count LENGTH "${benchmark_output}" results)

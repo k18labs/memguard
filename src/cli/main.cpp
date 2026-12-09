@@ -61,7 +61,7 @@ void print_usage(std::ostream& output) {
               "  memguard symbolize REPORT [--module-base 0xBASE=IMAGE ...] [--output FILE]\n"
               "  memguard report --format json|sarif [--config FILE]\n"
               "  memguard run [--profile PROFILE|--config FILE] -- PROGRAM [ARGS...]\n"
-              "  memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn] [--allocator NAME ...]\n"
+              "  memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn|request-cache] [--allocator NAME ...]\n"
               "  memguard benchmark --list-allocators\n";
 }
 
@@ -201,11 +201,12 @@ void print_allocator_memory(std::ostream& output, const benchmark::AllocatorMemo
            << statistics.reserved_overhead_and_free_estimate_bytes << '}';
 }
 
-void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdapter& allocator, const bool churn,
+void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdapter& allocator,
+                            const bool churn, const bool request_cache,
                             const std::size_t threads,
                             const std::vector<benchmark::BenchmarkWorkerRecord>& runs) {
-    const char* const rate_key = churn
-        ? "live_set_rotations_per_second" : "allocation_free_pairs_per_second";
+    const char* const rate_key = request_cache ? "requests_per_second" : (churn
+        ? "live_set_rotations_per_second" : "allocation_free_pairs_per_second");
     std::vector<std::uint64_t> elapsed;
     std::vector<std::uint64_t> latency;
     elapsed.reserve(runs.size());
@@ -237,14 +238,27 @@ void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdap
            << ",\"sample_count\":" << latency.size()
            << ",\"latency_ns\":{\"p50_ns\":" << percentile(50)
            << ",\"p95_ns\":" << percentile(95) << ",\"p99_ns\":" << percentile(99)
-           << "},\"allocator_memory\":";
+           << '}';
+    if (request_cache) {
+        output << ",\"request_count\":" << median_run->request_count
+               << ",\"allocation_count\":" << median_run->allocation_count
+               << ",\"eviction_count\":" << median_run->eviction_count
+               << ",\"checksum\":" << median_run->checksum;
+    }
+    output << ",\"allocator_memory\":";
     print_allocator_memory(output, median_run->allocator_memory);
     output << ",\"runs\":[";
     for (std::size_t index = 0; index < runs.size(); ++index) {
         const auto& run = runs[index];
         if (index != 0) output << ',';
-        output << "{\"elapsed_ns\":" << run.elapsed_ns << ",\"" << rate_key << "\":" << throughput(run)
-               << ",\"allocator_memory\":";
+        output << "{\"elapsed_ns\":" << run.elapsed_ns << ",\"" << rate_key << "\":" << throughput(run);
+        if (request_cache) {
+            output << ",\"request_count\":" << run.request_count
+                   << ",\"allocation_count\":" << run.allocation_count
+                   << ",\"eviction_count\":" << run.eviction_count
+                   << ",\"checksum\":" << run.checksum;
+        }
+        output << ",\"allocator_memory\":";
         print_allocator_memory(output, run.allocator_memory);
         output << ",\"process_memory\":";
         print_process_memory(output, run.memory_flags, run.rss_before_bytes, run.rss_after_bytes, run.peak_rss_bytes);
@@ -254,7 +268,7 @@ void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdap
 }
 
 int run_benchmark(const std::size_t iterations, const std::size_t repeats,
-                  const std::size_t thread_count, const bool churn,
+                  const std::size_t thread_count, const bool churn, const bool request_cache,
                   const std::span<const std::string_view> selected_allocators) {
     using Record = benchmark::BenchmarkWorkerRecord;
     const auto memory_before = memguard::cli::process_memory_snapshot();
@@ -268,7 +282,7 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
     for (auto& runs : results) runs.resize(repeats);
 
     benchmark::BenchmarkWorkerRequest request{
-        .workload = churn ? "churn" : "pair",
+        .workload = request_cache ? "request_cache" : (churn ? "churn" : "pair"),
         .iterations = iterations,
         .threads = thread_count,
     };
@@ -325,13 +339,17 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
            << "\"process_memory\":";
     print_process_memory(output, memory_flags, memory_before.resident_bytes, memory_after.resident_bytes,
                          memory_after.peak_resident_bytes);
-    output << ",\"workload\":{\"operation\":\"" << (churn ? "live-set-churn" : "allocate-write-free")
+    output << ",\"workload\":{\"operation\":\""
+           << (request_cache ? "request-cache-insert-lookup-update-evict" :
+               (churn ? "live-set-churn" : "allocate-write-free"))
            << "\",\"live_set_allocations_per_thread\":"
            << (churn ? std::min(iterations, benchmark::kChurnLiveSetSize) : 0)
            << ",\"iterations\":" << iterations
            << ",\"iterations_per_thread\":" << iterations << ",\"threads\":" << thread_count
            << ",\"total_operations_per_run\":" << iterations * thread_count << ",\"repeats\":" << repeats
-           << ",\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536]},"
+           << (request_cache
+                ? ",\"key_size_bytes_range\":[3,42],\"value_size_bytes_range\":[24,128],\"cache_capacity\":32},"
+                : ",\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536]},")
            << "\"results\":[";
     for (std::size_t backend = 0; backend < allocators.size(); ++backend) {
         if (backend != 0) output << ',';
@@ -340,7 +358,7 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
             std::cerr << "benchmark: allocator became unavailable during the run\n";
             return 1;
         }
-        print_benchmark_result(output, *adapter, churn, thread_count, results[backend]);
+        print_benchmark_result(output, *adapter, churn, request_cache, thread_count, results[backend]);
     }
     output << "]}\n";
 
@@ -384,6 +402,7 @@ int benchmark_command(const int argc, char** const argv) {
     bool have_threads = false;
     bool have_workload = false;
     bool churn = false;
+    bool request_cache = false;
     std::vector<std::string_view> allocators;
     for (int index = 2; index < argc;) {
         const std::string_view option(argv[index++]);
@@ -415,11 +434,12 @@ int benchmark_command(const int argc, char** const argv) {
             continue;
         }
         if (option == "--workload") {
-            if (have_workload || (value != "pair" && value != "churn")) {
-                std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn]\n";
+            if (have_workload || (value != "pair" && value != "churn" && value != "request-cache")) {
+                std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn|request-cache]\n";
                 return 2;
             }
             churn = value == "churn";
+            request_cache = value == "request-cache";
             have_workload = true;
             continue;
         }
@@ -439,11 +459,11 @@ int benchmark_command(const int argc, char** const argv) {
             thread_count = parsed_value;
             have_threads = true;
         } else {
-            std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn]\n";
+            std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn|request-cache]\n";
             return 2;
         }
     }
-    return run_benchmark(iterations, repeats, thread_count, churn, allocators);
+    return run_benchmark(iterations, repeats, thread_count, churn, request_cache, allocators);
 }
 
 const char* platform_name() noexcept {
