@@ -32,6 +32,13 @@ constexpr std::size_t kMaximumQuarantineEntries = 4096;
 constexpr std::size_t kRedzoneBytes = 16;
 constexpr unsigned char kRedzonePattern = 0xfa;
 constexpr std::size_t kFastShardCount = 8;
+constexpr std::size_t kThreadCacheLanesPerShard = 8;
+constexpr std::size_t kThreadCacheLaneCount = kFastShardCount * kThreadCacheLanesPerShard;
+constexpr std::size_t kThreadCacheTokensPerLane = 8;
+constexpr std::size_t kThreadCacheMaximumBlockBytes = 2048;
+constexpr std::size_t kThreadCacheMaximumRetainedBytes = 1024 * 1024;
+static_assert(kThreadCacheLaneCount * kThreadCacheTokensPerLane *
+              kThreadCacheMaximumBlockBytes <= kThreadCacheMaximumRetainedBytes);
 constexpr std::size_t kFastSlotCount = meta::kMaximumRecords / 2;
 constexpr std::size_t kFastSlotsPerShard = kFastSlotCount / kFastShardCount;
 constexpr std::size_t kFastMaximumSpanRequestBytes = 128 * 1024;
@@ -66,6 +73,12 @@ struct FastShard {
     FastSpanPool spans;
     std::array<std::size_t, kFastSlotsPerShard> free_slots{};
     std::size_t free_slot_count{0};
+    struct CachedSlabToken { void* block{nullptr}; AllocationToken token{}; };
+    struct ThreadCacheLane {
+        std::array<CachedSlabToken, kThreadCacheTokensPerLane> tokens{};
+        std::size_t count{0};
+    };
+    std::array<ThreadCacheLane, kThreadCacheLanesPerShard> thread_cache{};
 };
 
 struct QuarantineEntry {
@@ -328,7 +341,8 @@ bool release_slot(AllocatorState& runtime,
                   const std::size_t owner_index,
                   const void* const expected_pointer,
                   const platform::FaultRegionKind prior_fault_kind,
-                  const bool owning_shard_locked = false) noexcept {
+                  const bool owning_shard_locked = false,
+                  const std::size_t cache_lane = kThreadCacheLaneCount) noexcept {
     if (owner_index >= runtime.slots.size()) {
         return false;
     }
@@ -346,14 +360,24 @@ bool release_slot(AllocatorState& runtime,
 #if defined(MEMGUARD_ENABLE_FAULT_NOTIFICATIONS)
     if (registry_managed && !platform::clear_fault_region(owner_index)) return false;
 #endif
-    const bool released = slot.slab_backed
+    bool cached = false;
+    if (cache_lane < kThreadCacheLaneCount && slot.fast_backed && slot.slab_backed &&
+        slot.slab_token.capacity <= kThreadCacheMaximumBlockBytes) {
+        const auto shard_index = owner_index / kFastSlotsPerShard;
+        auto& lane = runtime.fast_shards[shard_index].thread_cache[cache_lane / kFastShardCount];
+        if (lane.count < lane.tokens.size()) {
+            lane.tokens[lane.count++] = {slot.backing_base, slot.slab_token};
+            cached = true;
+        }
+    }
+    const bool released = cached || (slot.slab_backed
         ? (slot.fast_backed
             ? runtime.fast_shards[owner_index / kFastSlotsPerShard].slabs.release(slot.slab_token)
             : runtime.slabs.release(slot.slab_token))
         : slot.span_backed ? (slot.fast_backed
             ? runtime.fast_shards[owner_index / kFastSlotsPerShard].spans.release(slot.span_token)
             : runtime.spans.release(slot.span_token))
-        : platform::release(&slot.region);
+        : platform::release(&slot.region));
     if (!released) {
         if (registry_managed) {
             static_cast<void>(publish_slot_fault_region(owner_index, slot, prior_fault_kind));
@@ -408,6 +432,13 @@ std::size_t current_fast_shard() noexcept {
     return shard;
 }
 
+std::size_t current_thread_cache_lane() noexcept {
+    static std::atomic<std::size_t> next_lane{0};
+    thread_local const std::size_t lane =
+        next_lane.fetch_add(1, std::memory_order_relaxed) % kThreadCacheLaneCount;
+    return lane;
+}
+
 // Returns true when the request was handled by the performance-profile fast path,
 // including a reported allocation failure. False leaves the request for the
 // serialized general allocator.
@@ -435,7 +466,11 @@ bool try_allocate_fast(AllocatorState& runtime,
         required_bytes <= kFastMaximumSpanRequestBytes;
     if (!slab_backed && !span_backed) return false;
 
-    auto& shard = runtime.fast_shards[current_fast_shard()];
+    const bool use_cache = runtime.config->thread_cache && slab_backed &&
+        required_bytes <= kThreadCacheMaximumBlockBytes;
+    const auto cache_lane = use_cache ? current_thread_cache_lane() : kThreadCacheLaneCount;
+    const auto shard_index = use_cache ? cache_lane % kFastShardCount : current_fast_shard();
+    auto& shard = runtime.fast_shards[shard_index];
     std::lock_guard<std::mutex> shard_lock(shard.mutex);
     if (shard.free_slot_count == 0) return false;
 
@@ -451,9 +486,25 @@ bool try_allocate_fast(AllocatorState& runtime,
     auto& slot = runtime.slots[owner_index];
     AllocationToken token{};
     SpanToken span_token{};
-    void* const block = slab_backed
-        ? shard.slabs.allocate(required_bytes, &token)
-        : shard.spans.allocate(required_bytes, &span_token);
+    void* block = nullptr;
+    if (use_cache) {
+        const auto preferred_lane = cache_lane / kFastShardCount;
+        for (std::size_t offset = 0; offset < kThreadCacheLanesPerShard && block == nullptr; ++offset) {
+            auto& lane = shard.thread_cache[(preferred_lane + offset) % kThreadCacheLanesPerShard];
+            for (std::size_t index = lane.count; index > 0; --index) {
+                const auto cached = lane.tokens[index - 1];
+                if (cached.token.capacity < required_bytes) continue;
+                lane.tokens[index - 1] = lane.tokens[--lane.count];
+                block = cached.block;
+                token = cached.token;
+                break;
+            }
+        }
+    }
+    if (block == nullptr) {
+        block = slab_backed ? shard.slabs.allocate(required_bytes, &token)
+                            : shard.spans.allocate(required_bytes, &span_token);
+    }
     if (block == nullptr) {
         shard.free_slots[shard.free_slot_count++] = owner_index;
         return false;
@@ -582,8 +633,12 @@ bool try_deallocate_fast(AllocatorState& runtime,
         set_error(error, Error::metadata_corruption);
         return false;
     }
+    const auto cache_lane = runtime.config.has_value() && runtime.config->thread_cache &&
+        slot.slab_backed && slot.slab_token.capacity <= kThreadCacheMaximumBlockBytes &&
+        current_thread_cache_lane() % kFastShardCount == shard_index
+        ? current_thread_cache_lane() : kThreadCacheLaneCount;
     if (!release_slot(runtime, record.owner_index, pointer,
-                      platform::FaultRegionKind::none, true)) {
+                      platform::FaultRegionKind::none, true, cache_lane)) {
         emit(runtime, trace::EventType::METADATA_CORRUPTION,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
              trace::EventAction::terminate, record.generation);
@@ -1147,7 +1202,9 @@ bool initialize(const policy::RuntimeConfig& config, Error* const error) noexcep
     runtime.quarantine_start = 0;
     runtime.quarantine_count = 0;
     runtime.quarantine_bytes = 0;
-    if (config.thread_cache) {
+    const bool thread_cache_unavailable = config.thread_cache &&
+        (config.profile != policy::Profile::performance || config.secure_clear);
+    if (thread_cache_unavailable) {
         emit(runtime, trace::EventType::PROTECTION_DEGRADED,
              trace::EventSeverity::warning, trace::EventConfidence::confirmed,
              trace::EventAction::record);
@@ -1203,6 +1260,16 @@ bool shutdown(Error* const error) noexcept {
         return false;
     }
     for (auto& shard : runtime.fast_shards) {
+        for (auto& lane : shard.thread_cache) {
+            while (lane.count != 0) {
+                const auto& cached = lane.tokens[lane.count - 1];
+                if (!shard.slabs.release(cached.token)) {
+                    set_error(error, Error::resource_failure);
+                    return false;
+                }
+                --lane.count;
+            }
+        }
         if (!shard.slabs.clear() || !shard.spans.clear()) {
             set_error(error, Error::resource_failure);
             return false;
@@ -1479,6 +1546,24 @@ std::size_t quarantine_entry_count() noexcept {
     auto& runtime = state();
     std::lock_guard<std::mutex> lock(runtime.mutex);
     return runtime.quarantine_count;
+}
+
+std::size_t cached_slab_token_count() noexcept {
+    auto& runtime = state();
+    std::shared_lock<std::shared_mutex> lifecycle_lock(runtime.lifecycle_mutex);
+    std::array<std::unique_lock<std::mutex>, kFastShardCount> locks{};
+    for (std::size_t index = 0; index < locks.size(); ++index) {
+        locks[index] = std::unique_lock<std::mutex>(runtime.fast_shards[index].mutex);
+    }
+    std::size_t count = 0;
+    for (const auto& shard : runtime.fast_shards) {
+        for (const auto& lane : shard.thread_cache) count += lane.count;
+    }
+    return count;
+}
+
+std::size_t thread_cache_lane_index() noexcept {
+    return current_thread_cache_lane();
 }
 } // namespace testing
 #endif

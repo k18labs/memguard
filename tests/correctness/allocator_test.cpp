@@ -894,6 +894,337 @@ void test_virtual_memory_failure_fallbacks() {
            "failed reserve and commit paths leave runtime cleanly stoppable");
 }
 
+memguard::policy::RuntimeConfig thread_cache_config(bool strict) {
+    using namespace memguard;
+    policy::RuntimeConfig config{};
+    config.profile = policy::Profile::performance;
+    config.strict = strict;
+    config.guard_pages = policy::GuardPageMode::off;
+    config.redzones = false;
+    config.quarantine = false;
+    config.quarantine_max_bytes = 0;
+    config.stack_traces = policy::StackTraceMode::off;
+    config.thread_cache = true;
+    return config;
+}
+
+void test_thread_cache_is_supported_in_strict_mode() {
+    using namespace memguard;
+    alloc::Error error{};
+    const bool initialized = alloc::initialize(thread_cache_config(true), &error);
+    expect(initialized, "strict runtime accepts a requested thread cache");
+    if (initialized) {
+        expect(error == alloc::Error::none, "strict thread cache initialization clears the error");
+        expect(alloc::shutdown(&error), "strict thread cache runtime shuts down");
+    }
+}
+
+void test_thread_cache_requires_an_eligible_profile() {
+    using namespace memguard;
+    auto config = policy::RuntimeConfig{};
+    config.thread_cache = true;
+    alloc::Error error{};
+    expect(!alloc::initialize(config, &error) && error == alloc::Error::resource_failure,
+           "strict cache request fails when the selected profile cannot use it");
+    auto secure_clear_config = thread_cache_config(true);
+    secure_clear_config.secure_clear = true;
+    expect(!alloc::initialize(secure_clear_config, &error) &&
+               error == alloc::Error::resource_failure,
+           "strict cache request fails when secure clearing is enabled");
+
+    config.strict = false;
+    const bool degraded_initialized = alloc::initialize(config, &error);
+    expect(degraded_initialized, "non-strict incompatible cache request continues");
+    if (degraded_initialized) {
+        trace::Event event{};
+        bool saw_degradation = false;
+        while (alloc::try_read_event(&event)) {
+            saw_degradation |= event.type == trace::EventType::PROTECTION_DEGRADED;
+        }
+        expect(saw_degradation, "non-strict incompatible cache request records degradation");
+        expect(alloc::shutdown(&error), "non-strict incompatible cache runtime shuts down");
+    }
+    const bool initialized = alloc::initialize(thread_cache_config(false), &error);
+    expect(initialized, "unsupported strict cache request leaves the runtime available");
+    if (initialized) {
+        expect(alloc::shutdown(&error), "runtime after an unsupported request shuts down");
+    }
+}
+
+void test_thread_cache_reuses_and_bounds_slab_tokens() {
+    using namespace memguard;
+    alloc::Error error{};
+    const bool initialized = alloc::initialize(thread_cache_config(false), &error);
+    expect(initialized, "non-strict runtime initializes for thread cache reuse");
+    if (!initialized) return;
+
+    std::array<void*, 9> blocks{};
+    for (void*& block : blocks) {
+        block = alloc::allocate(8, 16, false, &error);
+        expect(block != nullptr, "a 32-byte allocation succeeds for the thread cache");
+    }
+    for (void* block : blocks) {
+        if (block != nullptr) {
+            expect(alloc::deallocate(block, &error), "thread cache test block can be freed");
+        }
+    }
+    expect(alloc::testing::cached_slab_token_count() == 8,
+           "freeing nine slab blocks retains eight thread cache tokens");
+    alloc::Statistics stats{};
+    expect(alloc::get_statistics(&stats, &error) &&
+               stats.live_allocations == 0 && stats.live_bytes == 0,
+           "retained slab tokens do not count as live allocations or bytes");
+    expect(alloc::validate_heap(&error), "heap validates with retained slab tokens");
+
+    void* reused = alloc::allocate(32, 16, false, &error);
+    expect(reused != nullptr, "a cached 32-byte block can be allocated");
+    expect(alloc::testing::cached_slab_token_count() == 7,
+           "allocating a cached slab block consumes one token");
+    if (reused != nullptr) {
+        expect(alloc::deallocate(reused, &error), "a reused slab block can be freed");
+    }
+    expect(alloc::testing::cached_slab_token_count() == 8,
+           "freeing a reused slab block restores the cached token");
+    expect(alloc::shutdown(&error), "thread cache runtime shuts down");
+    expect(alloc::testing::cached_slab_token_count() == 0,
+           "shutdown drains all cached slab tokens");
+}
+
+void test_thread_cache_reuses_tokens_across_lanes_in_same_shard() {
+    using namespace memguard;
+    alloc::Error error{};
+    const bool initialized = alloc::initialize(thread_cache_config(false), &error);
+    expect(initialized, "non-strict runtime initializes for cross-lane cache reuse");
+    if (!initialized) return;
+
+    constexpr std::size_t shard_count = 8;
+    const auto main_lane = alloc::testing::thread_cache_lane_index();
+    bool matched_lane = false;
+    std::uintptr_t worker_address = 0;
+    bool worker_freed_block = false;
+    for (std::size_t attempt = 0; attempt < 8 && !matched_lane; ++attempt) {
+        std::thread worker([&] {
+            const auto worker_lane = alloc::testing::thread_cache_lane_index();
+            if (worker_lane == main_lane || worker_lane % shard_count != main_lane % shard_count) {
+                return;
+            }
+            matched_lane = true;
+            alloc::Error worker_error{};
+            void* block = alloc::allocate(32, 16, false, &worker_error);
+            if (block != nullptr) {
+                worker_address = reinterpret_cast<std::uintptr_t>(block);
+                worker_freed_block = alloc::deallocate(block, &worker_error);
+            }
+        });
+        worker.join();
+    }
+    expect(matched_lane, "a worker has another cache lane in the main thread's shard");
+    expect(worker_freed_block, "the worker releases its 32-byte block");
+    if (worker_freed_block) {
+        expect(alloc::testing::cached_slab_token_count() == 1,
+               "the worker's slab token remains cached after thread exit");
+        void* reused = alloc::allocate(32, 16, false, &error);
+        expect(reused != nullptr && reinterpret_cast<std::uintptr_t>(reused) == worker_address,
+               "allocation reuses the worker's address from another cache lane");
+        expect(alloc::testing::cached_slab_token_count() == 0,
+               "cross-lane allocation consumes the worker's cached token");
+        if (reused != nullptr) {
+            expect(alloc::deallocate(reused, &error), "the cross-lane reused block can be freed");
+        }
+    }
+    expect(alloc::shutdown(&error), "cross-lane cache runtime shuts down");
+}
+
+void test_thread_cache_cross_thread_frees_follow_the_owner_shard() {
+    using namespace memguard;
+    alloc::Error error{};
+    const bool initialized = alloc::initialize(thread_cache_config(false), &error);
+    expect(initialized, "runtime initializes for cross-thread cache frees");
+    if (!initialized) return;
+
+    constexpr std::size_t shard_count = 8;
+    const auto owner_lane = alloc::testing::thread_cache_lane_index();
+    const auto owner_shard = owner_lane % shard_count;
+    void* other_shard_block = alloc::allocate(32, 16, false, &error);
+    void* owner_shard_block = alloc::allocate(32, 16, false, &error);
+    expect(other_shard_block != nullptr && owner_shard_block != nullptr,
+           "both blocks are allocated in the owner shard");
+    const auto owner_shard_address = reinterpret_cast<std::uintptr_t>(owner_shard_block);
+    for (std::size_t attempt = 0;
+         attempt <= shard_count && (other_shard_block != nullptr || owner_shard_block != nullptr);
+         ++attempt) {
+        std::thread worker([&] {
+            const auto worker_lane = alloc::testing::thread_cache_lane_index();
+            if (worker_lane == owner_lane) return;
+            void*& block = worker_lane % shard_count == owner_shard
+                ? owner_shard_block : other_shard_block;
+            alloc::Error worker_error{};
+            if (block != nullptr && alloc::deallocate(block, &worker_error)) block = nullptr;
+        });
+        worker.join();
+    }
+    expect(other_shard_block == nullptr, "a worker in another shard can free the block");
+    expect(owner_shard_block == nullptr, "a worker in the owner shard can free the block");
+    expect(alloc::testing::cached_slab_token_count() == 1,
+           "only the free by a worker in the owner shard retains a token");
+
+    alloc::Statistics stats{};
+    expect(alloc::get_statistics(&stats, &error) &&
+               stats.live_allocations == 0 && stats.live_bytes == 0,
+           "cross-thread cache frees return live accounting to zero");
+    expect(alloc::validate_heap(&error), "heap validates after cross-thread cache frees");
+
+    void* reused = alloc::allocate(32, 16, false, &error);
+    expect(reused != nullptr && reinterpret_cast<std::uintptr_t>(reused) == owner_shard_address,
+           "the allocation shard reuses the block freed by its worker");
+    expect(alloc::testing::cached_slab_token_count() == 0,
+           "the allocation shard consumes its retained token");
+    for (void* block : {other_shard_block, owner_shard_block, reused}) {
+        if (block != nullptr) expect(alloc::deallocate(block, &error), "test block can be freed");
+    }
+    expect(alloc::shutdown(&error), "cross-thread cache runtime shuts down");
+}
+
+void test_thread_cache_preserves_the_live_byte_limit() {
+    using namespace memguard;
+    auto config = thread_cache_config(false);
+    config.max_tracked_bytes = 80;
+    alloc::Error error{};
+    const bool initialized = alloc::initialize(config, &error);
+    expect(initialized, "runtime initializes for the cached live-byte limit");
+    if (!initialized) return;
+
+    std::array<void*, 3> seed_blocks{};
+    for (void*& block : seed_blocks) {
+        block = alloc::allocate(8, 16, false, &error);
+        expect(block != nullptr, "a slab block is allocated to seed the cache");
+    }
+    for (void* block : seed_blocks) {
+        if (block != nullptr) expect(alloc::deallocate(block, &error), "seed block can be freed");
+    }
+    expect(alloc::testing::cached_slab_token_count() == 3,
+           "three tokens are available before testing the live-byte limit");
+
+    void* other = alloc::allocate(48, 16, false, &error);
+    expect(other != nullptr, "48 live bytes fit while both 32-byte blocks are cached");
+    expect(alloc::testing::cached_slab_token_count() == 2,
+           "the first small allocation consumes one cached token");
+    void* reused = alloc::allocate(32, 16, false, &error);
+    expect(reused != nullptr, "a cached block can be reused at the exact live-byte limit");
+    expect(alloc::testing::cached_slab_token_count() == 1,
+           "reaching the live-byte limit consumes one cached token");
+    alloc::Statistics stats{};
+    expect(alloc::get_statistics(&stats, &error) &&
+               stats.live_allocations == 2 && stats.live_bytes == 80,
+           "live accounting includes the reused block's requested bytes");
+
+    void* denied = alloc::allocate(32, 16, false, &error);
+    expect(denied == nullptr && error == alloc::Error::limit_exceeded,
+           "a remaining cached token cannot bypass the live-byte limit");
+    expect(alloc::testing::cached_slab_token_count() == 1,
+           "a denied allocation leaves the cached token available");
+    for (void* block : {other, reused, denied}) {
+        if (block != nullptr) expect(alloc::deallocate(block, &error), "limited block can be freed");
+    }
+    expect(alloc::shutdown(&error), "limited thread cache runtime shuts down");
+}
+
+void test_thread_cache_preserves_realloc_behavior() {
+    using namespace memguard;
+    alloc::Error error{};
+    const bool initialized = alloc::initialize(thread_cache_config(false), &error);
+    expect(initialized, "runtime initializes for cached realloc");
+    if (!initialized) return;
+
+    void* seed = alloc::allocate(32, 16, false, &error);
+    expect(seed != nullptr, "a slab block is allocated to seed cached realloc");
+    if (seed != nullptr) expect(alloc::deallocate(seed, &error), "realloc seed block can be freed");
+    expect(alloc::testing::cached_slab_token_count() == 1,
+           "a cached token is available for the realloc source allocation");
+
+    auto* original = static_cast<unsigned char*>(alloc::allocate(32, 16, false, &error));
+    expect(original != nullptr, "the realloc source allocation succeeds");
+    expect(alloc::testing::cached_slab_token_count() == 0,
+           "the realloc source allocation consumes the cached token");
+    if (original != nullptr) {
+        for (std::size_t index = 0; index < 32; ++index) {
+            original[index] = static_cast<unsigned char>(index + 1);
+        }
+        auto* grown = static_cast<unsigned char*>(alloc::reallocate(original, 128, &error));
+        expect(grown != nullptr && error == alloc::Error::none, "realloc grows a reused block");
+        if (grown != nullptr) {
+            for (std::size_t index = 0; index < 32; ++index) {
+                expect(grown[index] == index + 1, "realloc preserves the reused block's contents");
+            }
+            expect(alloc::reallocate(grown, 0, &error) == nullptr && error == alloc::Error::none,
+                   "realloc to zero releases the grown block");
+        } else {
+            expect(alloc::deallocate(original, &error), "the original block can still be freed");
+        }
+    }
+    alloc::Statistics stats{};
+    expect(alloc::get_statistics(&stats, &error) &&
+               stats.live_allocations == 0 && stats.live_bytes == 0,
+           "realloc to zero returns live accounting to zero");
+    expect(alloc::validate_heap(&error), "heap validates after cached realloc");
+    expect(alloc::shutdown(&error), "cached realloc runtime shuts down");
+}
+
+void test_thread_cache_disabled_retains_no_tokens() {
+    using namespace memguard;
+    auto config = thread_cache_config(false);
+    config.thread_cache = false;
+    alloc::Error error{};
+    const bool initialized = alloc::initialize(config, &error);
+    expect(initialized, "performance runtime initializes with the thread cache disabled");
+    if (!initialized) return;
+
+    void* block = alloc::allocate(32, 16, false, &error);
+    expect(block != nullptr, "small performance allocation succeeds with the cache disabled");
+    alloc::Statistics stats{};
+    expect(alloc::get_statistics(&stats, &error) && stats.small_slab_count == 1,
+           "the allocation uses a slab with the cache disabled");
+    if (block != nullptr) expect(alloc::deallocate(block, &error), "uncached block can be freed");
+    expect(alloc::testing::cached_slab_token_count() == 0,
+           "disabling the cache prevents slab-token retention");
+    expect(alloc::shutdown(&error), "cache-disabled runtime shuts down");
+}
+
+void test_thread_cache_drains_only_on_successful_shutdown() {
+    using namespace memguard;
+    const auto config = thread_cache_config(false);
+    alloc::Error error{};
+    const bool initialized = alloc::initialize(config, &error);
+    expect(initialized, "runtime initializes for thread cache shutdown");
+    if (!initialized) return;
+
+    void* live = alloc::allocate(32, 16, false, &error);
+    void* seed = alloc::allocate(32, 16, false, &error);
+    expect(live != nullptr && seed != nullptr, "both shutdown test blocks are allocated");
+    if (seed != nullptr) expect(alloc::deallocate(seed, &error), "shutdown seed block can be freed");
+    expect(alloc::testing::cached_slab_token_count() == 1, "one token is cached before shutdown");
+    if (live != nullptr) {
+        expect(!alloc::shutdown(&error) && error == alloc::Error::busy,
+               "shutdown with a live allocation reports busy");
+        expect(alloc::testing::cached_slab_token_count() == 1,
+               "busy shutdown preserves the cached token");
+        expect(alloc::deallocate(live, &error), "live block can be freed after busy shutdown");
+    }
+    const bool stopped = alloc::shutdown(&error);
+    expect(stopped, "shutdown succeeds when all blocks have been freed");
+    if (!stopped) return;
+    expect(alloc::testing::cached_slab_token_count() == 0,
+           "successful shutdown drains the thread cache");
+
+    const bool restarted = alloc::initialize(config, &error);
+    expect(restarted, "runtime reinitializes after draining the thread cache");
+    if (!restarted) return;
+    expect(alloc::testing::cached_slab_token_count() == 0,
+           "reinitialization starts with no cached tokens");
+    expect(alloc::validate_heap(&error), "the reinitialized heap validates");
+    expect(alloc::shutdown(&error), "the reinitialized runtime shuts down");
+}
+
 void test_initialization_failure_and_protection_degradation() {
     using namespace memguard;
     using platform::testing::Operation;
@@ -917,30 +1248,6 @@ void test_initialization_failure_and_protection_degradation() {
            "missing non-executable page support is classified as resource failure");
     clear_capabilities_override();
 
-    policy::RuntimeConfig optional{};
-    optional.thread_cache = true;
-    expect(!alloc::initialize(optional, &error),
-           "strict runtime rejects an unavailable requested thread cache");
-    expect(error == alloc::Error::resource_failure,
-           "strict optional-feature failure is classified as resource failure");
-    trace::Event event{};
-    bool saw_degradation = false;
-    while (alloc::try_read_event(&event)) {
-        saw_degradation |= event.type == trace::EventType::PROTECTION_DEGRADED;
-    }
-    expect(saw_degradation,
-           "strict initialization failure records which optional feature degraded");
-
-    optional.strict = false;
-    expect(alloc::initialize(optional, &error),
-           "non-strict runtime starts when optional thread cache is unavailable");
-    saw_degradation = false;
-    while (alloc::try_read_event(&event)) {
-        saw_degradation |= event.type == trace::EventType::PROTECTION_DEGRADED;
-    }
-    expect(saw_degradation, "unavailable optional feature emits a degradation event");
-    expect(alloc::shutdown(&error), "optional-feature runtime shuts down");
-
     expect(alloc::initialize(policy::RuntimeConfig{}, &error),
            "runtime initializes for protection degradation test");
     void* allocation = alloc::allocate(128, alignof(std::max_align_t), false, &error);
@@ -948,7 +1255,8 @@ void test_initialization_failure_and_protection_degradation() {
     fail_next(Operation::protect);
     expect(alloc::deallocate(allocation, &error),
            "failed quarantine protection does not suppress release");
-    saw_degradation = false;
+    trace::Event event{};
+    bool saw_degradation = false;
     while (alloc::try_read_event(&event)) {
         saw_degradation |= event.type == trace::EventType::PROTECTION_DEGRADED;
     }
@@ -1000,6 +1308,15 @@ int main(int argc, char** argv) {
     test_performance_allocator_sharded_concurrency();
     test_virtual_memory_failure_fallbacks();
     test_initialization_failure_and_protection_degradation();
+    test_thread_cache_is_supported_in_strict_mode();
+    test_thread_cache_requires_an_eligible_profile();
+    test_thread_cache_reuses_and_bounds_slab_tokens();
+    test_thread_cache_reuses_tokens_across_lanes_in_same_shard();
+    test_thread_cache_cross_thread_frees_follow_the_owner_shard();
+    test_thread_cache_preserves_the_live_byte_limit();
+    test_thread_cache_preserves_realloc_behavior();
+    test_thread_cache_disabled_retains_no_tokens();
+    test_thread_cache_drains_only_on_successful_shutdown();
     if (failures != 0) {
         std::cerr << failures << " allocator assertion(s) failed\n";
         return 1;
