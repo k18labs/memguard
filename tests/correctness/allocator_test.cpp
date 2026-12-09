@@ -1,6 +1,7 @@
 #include "memguard/alloc/allocator.hpp"
 #include "allocator_test_hooks.hpp"
 #include "virtual_memory_test_hooks.hpp"
+#include "stack_trace_test_hooks.hpp"
 #include "memguard/memguard.h"
 
 #include <algorithm>
@@ -1279,6 +1280,32 @@ void test_initialization_failure_and_protection_degradation() {
 #endif
 }
 
+void test_stack_capture_strictness_and_degradation() {
+    using namespace memguard;
+    policy::RuntimeConfig config{};
+    config.stack_traces = policy::StackTraceMode::all;
+    config.strict = true;
+    alloc::Error error{};
+    platform::testing::fail_next_stack_trace_capture();
+    expect(!alloc::initialize(config, &error),
+           "strict initialization rejects unavailable requested stack capture");
+    expect(error == alloc::Error::resource_failure,
+           "unavailable strict stack capture reports resource failure");
+
+    config.strict = false;
+    platform::testing::fail_next_stack_trace_capture();
+    expect(alloc::initialize(config, &error),
+           "non-strict initialization continues without requested stack capture");
+    trace::Event event{};
+    bool saw_degradation = false;
+    while (alloc::try_read_event(&event)) {
+        saw_degradation |= event.type == trace::EventType::PROTECTION_DEGRADED;
+    }
+    expect(saw_degradation,
+           "unavailable non-strict stack capture emits a degradation event");
+    expect(alloc::shutdown(&error), "degraded stack-capture runtime shuts down");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1308,6 +1335,7 @@ int main(int argc, char** argv) {
     test_performance_allocator_sharded_concurrency();
     test_virtual_memory_failure_fallbacks();
     test_initialization_failure_and_protection_degradation();
+    test_stack_capture_strictness_and_degradation();
     test_thread_cache_is_supported_in_strict_mode();
     test_thread_cache_requires_an_eligible_profile();
     test_thread_cache_reuses_and_bounds_slab_tokens();

@@ -22,6 +22,7 @@ namespace memguard::platform {
 #ifdef MEMGUARD_ENABLE_TEST_HOOKS
 namespace {
 std::atomic<std::size_t> module_base_lookups{0};
+std::atomic<bool> fail_next_capture{false};
 thread_local void (*module_base_lookup_hook)() noexcept = nullptr;
 } // namespace
 
@@ -31,6 +32,10 @@ std::size_t testing::module_base_lookup_count() noexcept {
 
 void testing::set_module_base_lookup_hook(void (*const hook)() noexcept) noexcept {
     module_base_lookup_hook = hook;
+}
+
+void testing::fail_next_stack_trace_capture() noexcept {
+    fail_next_capture.store(true, std::memory_order_relaxed);
 }
 #endif
 
@@ -64,6 +69,9 @@ std::uint64_t module_base_for_address(const std::uint64_t address) noexcept {
 std::size_t capture_stack_trace(std::uint64_t* const frames,
                                 const std::size_t capacity) noexcept {
     if (frames == nullptr || capacity == 0) return 0;
+#ifdef MEMGUARD_ENABLE_TEST_HOOKS
+    if (fail_next_capture.exchange(false, std::memory_order_relaxed)) return 0;
+#endif
 #if defined(_WIN32) || defined(__linux__)
     const std::size_t bounded_capacity = std::min(capacity, kMaximumStackTraceFrames);
     std::array<void*, kMaximumStackTraceFrames> addresses{};

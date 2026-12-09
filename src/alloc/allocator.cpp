@@ -1149,9 +1149,11 @@ bool testing::toggle_slot_mapping_size(void* const pointer) noexcept {
 bool initialize(const policy::RuntimeConfig& config, Error* const error) noexcept {
     // Linux backtrace() can load its unwind support on first use. Warm it before
     // taking the allocator lock so that initialization cannot re-enter emit().
+    bool stack_trace_unavailable = false;
     if (config.stack_traces != policy::StackTraceMode::off) {
         std::array<std::uint64_t, platform::kMaximumStackTraceFrames> frames{};
-        static_cast<void>(platform::capture_stack_trace(frames.data(), frames.size()));
+        stack_trace_unavailable =
+            platform::capture_stack_trace(frames.data(), frames.size()) == 0;
     }
     auto& runtime = state();
     std::unique_lock<std::shared_mutex> lifecycle_lock(runtime.lifecycle_mutex);
@@ -1208,6 +1210,17 @@ bool initialize(const policy::RuntimeConfig& config, Error* const error) noexcep
     runtime.quarantine_start = 0;
     runtime.quarantine_count = 0;
     runtime.quarantine_bytes = 0;
+    if (stack_trace_unavailable) {
+        emit(runtime, trace::EventType::PROTECTION_DEGRADED,
+             trace::EventSeverity::warning, trace::EventConfidence::confirmed,
+             trace::EventAction::record);
+        if (config.strict) {
+            runtime.initialized = false;
+            runtime.config.reset();
+            set_error(error, Error::resource_failure);
+            return false;
+        }
+    }
     const bool thread_cache_unavailable = config.thread_cache &&
         (config.profile != policy::Profile::performance || config.secure_clear);
     if (thread_cache_unavailable) {
