@@ -514,11 +514,6 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
             add_executable(${fixture} tests/symbol/linux_symbolizer_test.cpp)
             target_link_libraries(${fixture} PRIVATE memguard_linux_symbolizer ${CMAKE_DL_LIBS})
             target_compile_options(${fixture} PRIVATE -g -O0)
-            if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-                # Keep the fixture's target frame stable so DWARF assertions
-                # describe the fixture source rather than sanitizer wrappers.
-                target_compile_options(${fixture} PRIVATE -fno-sanitize=all)
-            endif()
             if(image_kind STREQUAL "pie")
                 target_compile_options(${fixture} PRIVATE -fPIE)
                 target_link_options(${fixture} PRIVATE -pie)
@@ -580,9 +575,6 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     if(TARGET memguard_linux_symbolizer OR TARGET memguard_windows_symbolizer_test)
         add_executable(memguard_capture_symbolization_fixture tests/cli/capture_symbolization_fixture.cpp)
         target_link_libraries(memguard_capture_symbolization_fixture PRIVATE memguard::core)
-        if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-            target_compile_options(memguard_capture_symbolization_fixture PRIVATE -fno-sanitize=all)
-        endif()
         set(symbolization_image "$<TARGET_FILE:memguard_capture_symbolization_fixture>")
         if(MSVC)
             set_target_properties(memguard_capture_symbolization_fixture
@@ -603,6 +595,14 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
                 "-DIMAGE=${symbolization_image}"
                 "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/symbolize-native-$<CONFIG>"
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/symbolize_native.cmake)
+    endif()
+
+    if(CMAKE_CXX_FLAGS MATCHES "-fsanitize")
+        # Sanitizer-instrumented code changes instruction-to-line mappings in
+        # fixture prologues. The same DWARF integration assertions run in the
+        # regular Linux test job, where exact source locations are meaningful.
+        set_tests_properties(memguard.symbol.linux_pie memguard.symbol.linux_exec
+            memguard.cli.symbolize_native PROPERTIES DISABLED TRUE)
     endif()
 
     add_executable(memguard_symbolization_report_test tests/cli/symbolization_report_test.cpp
