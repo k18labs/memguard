@@ -1,0 +1,638 @@
+{
+  "schema_version": 1,
+  "measurement": "microbenchmark",
+  "profile": "performance",
+  "platform": "Windows",
+  "architecture": "x86-64",
+  "compiler": "MSVC",
+  "build_type": "release",
+  "host": {
+    "os_version": "Windows 10.0.20348",
+    "cpu_model": "AMD EPYC 9V45 96-Core Processor"
+  },
+  "hardware": {
+    "logical_processors": 4
+  },
+  "process_memory": {
+    "rss_before_bytes": 3366912,
+    "rss_after_bytes": 4108288,
+    "peak_rss_bytes": 4108288
+  },
+  "workload": {
+    "operation": "live-set-churn",
+    "live_set_allocations_per_thread": 16,
+    "iterations": 200000,
+    "iterations_per_thread": 200000,
+    "threads": 4,
+    "total_operations_per_run": 800000,
+    "repeats": 7,
+    "sizes_bytes": [
+      16,
+      32,
+      48,
+      64,
+      80,
+      96,
+      112,
+      128,
+      256,
+      512,
+      1024,
+      2048,
+      4096,
+      8192,
+      16384,
+      65536
+    ]
+  },
+  "results": [
+    {
+      "allocator": "system_malloc",
+      "protection_profile": null,
+      "allocator_version": null,
+      "threads": 4,
+      "elapsed_ns": 41649500,
+      "live_set_rotations_per_second": 19207913.66,
+      "sample_count": 7168,
+      "latency_ns": {
+        "p50_ns": 100,
+        "p95_ns": 300,
+        "p99_ns": 3600
+      },
+      "allocator_memory": null,
+      "runs": [
+        {
+          "elapsed_ns": 45010100,
+          "live_set_rotations_per_second": 17773788.55,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 3424256,
+            "rss_after_bytes": 4558848,
+            "peak_rss_bytes": 4616192
+          }
+        },
+        {
+          "elapsed_ns": 30806700,
+          "live_set_rotations_per_second": 25968377.01,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 3424256,
+            "rss_after_bytes": 4546560,
+            "peak_rss_bytes": 4718592
+          }
+        },
+        {
+          "elapsed_ns": 68145500,
+          "live_set_rotations_per_second": 11739586.62,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 3428352,
+            "rss_after_bytes": 4640768,
+            "peak_rss_bytes": 4792320
+          }
+        },
+        {
+          "elapsed_ns": 24696700,
+          "live_set_rotations_per_second": 32392991.78,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 3424256,
+            "rss_after_bytes": 4509696,
+            "peak_rss_bytes": 4567040
+          }
+        },
+        {
+          "elapsed_ns": 45664200,
+          "live_set_rotations_per_second": 17519194.47,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 3432448,
+            "rss_after_bytes": 4579328,
+            "peak_rss_bytes": 4681728
+          }
+        },
+        {
+          "elapsed_ns": 31887500,
+          "live_set_rotations_per_second": 25088200.71,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 3436544,
+            "rss_after_bytes": 4513792,
+            "peak_rss_bytes": 4575232
+          }
+        },
+        {
+          "elapsed_ns": 41649500,
+          "live_set_rotations_per_second": 19207913.66,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 3440640,
+            "rss_after_bytes": 4521984,
+            "peak_rss_bytes": 4579328
+          }
+        }
+      ]
+    },
+    {
+      "allocator": "memguard",
+      "protection_profile": "performance",
+      "allocator_version": "0.1.0",
+      "threads": 4,
+      "elapsed_ns": 98793000,
+      "live_set_rotations_per_second": 8097739.72,
+      "sample_count": 7168,
+      "latency_ns": {
+        "p50_ns": 400,
+        "p95_ns": 1100,
+        "p99_ns": 2300
+      },
+      "allocator_memory": {
+        "peak_live_requested_bytes": 394496,
+        "live_allocations_after_run": 0,
+        "live_bytes_after_run": 0,
+        "quarantined_bytes_after_run": 0,
+        "span_free_bytes_after_run": 4194304,
+        "span_largest_free_range_bytes_after_run": 1048576,
+        "span_fragmented_free_bytes_after_run": 3145728,
+        "reserved_virtual_bytes_after_run": 5767168,
+        "reserved_overhead_and_free_estimate_bytes_after_run": 5767168
+      },
+      "runs": [
+        {
+          "elapsed_ns": 100998000,
+          "live_set_rotations_per_second": 7920948.93,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 4194304,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3145728,
+            "reserved_virtual_bytes_after_run": 5767168,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5767168
+          },
+          "process_memory": {
+            "rss_before_bytes": 3424256,
+            "rss_after_bytes": 11948032,
+            "peak_rss_bytes": 12128256
+          }
+        },
+        {
+          "elapsed_ns": 103727400,
+          "live_set_rotations_per_second": 7712523.4,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 4194304,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3145728,
+            "reserved_virtual_bytes_after_run": 5767168,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5767168
+          },
+          "process_memory": {
+            "rss_before_bytes": 3428352,
+            "rss_after_bytes": 11952128,
+            "peak_rss_bytes": 12132352
+          }
+        },
+        {
+          "elapsed_ns": 96003400,
+          "live_set_rotations_per_second": 8333038.2,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 4194304,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3145728,
+            "reserved_virtual_bytes_after_run": 5767168,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5767168
+          },
+          "process_memory": {
+            "rss_before_bytes": 3424256,
+            "rss_after_bytes": 11948032,
+            "peak_rss_bytes": 12128256
+          }
+        },
+        {
+          "elapsed_ns": 98793000,
+          "live_set_rotations_per_second": 8097739.72,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 4194304,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3145728,
+            "reserved_virtual_bytes_after_run": 5767168,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5767168
+          },
+          "process_memory": {
+            "rss_before_bytes": 3424256,
+            "rss_after_bytes": 11935744,
+            "peak_rss_bytes": 12115968
+          }
+        },
+        {
+          "elapsed_ns": 102199400,
+          "live_set_rotations_per_second": 7827834.61,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 4194304,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3145728,
+            "reserved_virtual_bytes_after_run": 5767168,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5767168
+          },
+          "process_memory": {
+            "rss_before_bytes": 3440640,
+            "rss_after_bytes": 11968512,
+            "peak_rss_bytes": 12148736
+          }
+        },
+        {
+          "elapsed_ns": 94215600,
+          "live_set_rotations_per_second": 8491162.82,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 4194304,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3145728,
+            "reserved_virtual_bytes_after_run": 5767168,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5767168
+          },
+          "process_memory": {
+            "rss_before_bytes": 3428352,
+            "rss_after_bytes": 11952128,
+            "peak_rss_bytes": 12132352
+          }
+        },
+        {
+          "elapsed_ns": 93606700,
+          "live_set_rotations_per_second": 8546396.79,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 4194304,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3145728,
+            "reserved_virtual_bytes_after_run": 5767168,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5767168
+          },
+          "process_memory": {
+            "rss_before_bytes": 3432448,
+            "rss_after_bytes": 11956224,
+            "peak_rss_bytes": 12136448
+          }
+        }
+      ]
+    },
+    {
+      "allocator": "memguard_thread_cache",
+      "protection_profile": "performance",
+      "allocator_version": "0.1.0",
+      "threads": 4,
+      "elapsed_ns": 117701100,
+      "live_set_rotations_per_second": 6796877.85,
+      "sample_count": 7168,
+      "latency_ns": {
+        "p50_ns": 400,
+        "p95_ns": 1400,
+        "p99_ns": 2700
+      },
+      "allocator_memory": {
+        "peak_live_requested_bytes": 394496,
+        "live_allocations_after_run": 0,
+        "live_bytes_after_run": 0,
+        "quarantined_bytes_after_run": 0,
+        "span_free_bytes_after_run": 4194304,
+        "span_largest_free_range_bytes_after_run": 1048576,
+        "span_fragmented_free_bytes_after_run": 3145728,
+        "reserved_virtual_bytes_after_run": 5767168,
+        "reserved_overhead_and_free_estimate_bytes_after_run": 5767168
+      },
+      "runs": [
+        {
+          "elapsed_ns": 118099800,
+          "live_set_rotations_per_second": 6773931.88,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 4194304,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3145728,
+            "reserved_virtual_bytes_after_run": 5767168,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5767168
+          },
+          "process_memory": {
+            "rss_before_bytes": 3428352,
+            "rss_after_bytes": 11948032,
+            "peak_rss_bytes": 12128256
+          }
+        },
+        {
+          "elapsed_ns": 105839200,
+          "live_set_rotations_per_second": 7558636.12,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 4194304,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3145728,
+            "reserved_virtual_bytes_after_run": 5767168,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5767168
+          },
+          "process_memory": {
+            "rss_before_bytes": 3424256,
+            "rss_after_bytes": 11948032,
+            "peak_rss_bytes": 12128256
+          }
+        },
+        {
+          "elapsed_ns": 117701100,
+          "live_set_rotations_per_second": 6796877.85,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 4194304,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3145728,
+            "reserved_virtual_bytes_after_run": 5767168,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5767168
+          },
+          "process_memory": {
+            "rss_before_bytes": 3424256,
+            "rss_after_bytes": 11939840,
+            "peak_rss_bytes": 12120064
+          }
+        },
+        {
+          "elapsed_ns": 103311900,
+          "live_set_rotations_per_second": 7743541.64,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 4194304,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3145728,
+            "reserved_virtual_bytes_after_run": 5767168,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5767168
+          },
+          "process_memory": {
+            "rss_before_bytes": 3424256,
+            "rss_after_bytes": 11943936,
+            "peak_rss_bytes": 12124160
+          }
+        },
+        {
+          "elapsed_ns": 117697800,
+          "live_set_rotations_per_second": 6797068.42,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 4194304,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3145728,
+            "reserved_virtual_bytes_after_run": 5767168,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5767168
+          },
+          "process_memory": {
+            "rss_before_bytes": 3432448,
+            "rss_after_bytes": 11960320,
+            "peak_rss_bytes": 12140544
+          }
+        },
+        {
+          "elapsed_ns": 120778600,
+          "live_set_rotations_per_second": 6623689.96,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 4194304,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3145728,
+            "reserved_virtual_bytes_after_run": 5767168,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5767168
+          },
+          "process_memory": {
+            "rss_before_bytes": 3428352,
+            "rss_after_bytes": 11952128,
+            "peak_rss_bytes": 12132352
+          }
+        },
+        {
+          "elapsed_ns": 118054100,
+          "live_set_rotations_per_second": 6776554.14,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 4194304,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3145728,
+            "reserved_virtual_bytes_after_run": 5767168,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5767168
+          },
+          "process_memory": {
+            "rss_before_bytes": 3432448,
+            "rss_after_bytes": 11952128,
+            "peak_rss_bytes": 12132352
+          }
+        }
+      ]
+    },
+    {
+      "allocator": "memguard_balanced",
+      "protection_profile": "balanced",
+      "allocator_version": "0.1.0",
+      "threads": 4,
+      "elapsed_ns": 2891984200,
+      "live_set_rotations_per_second": 276626.68,
+      "sample_count": 7168,
+      "latency_ns": {
+        "p50_ns": 1600,
+        "p95_ns": 39000,
+        "p99_ns": 412000
+      },
+      "allocator_memory": {
+        "peak_live_requested_bytes": 394496,
+        "live_allocations_after_run": 0,
+        "live_bytes_after_run": 0,
+        "quarantined_bytes_after_run": 30120017,
+        "span_free_bytes_after_run": 480303,
+        "span_largest_free_range_bytes_after_run": 46285,
+        "span_fragmented_free_bytes_after_run": 434018,
+        "reserved_virtual_bytes_after_run": 30953472,
+        "reserved_overhead_and_free_estimate_bytes_after_run": 833455
+      },
+      "runs": [
+        {
+          "elapsed_ns": 3057249600,
+          "live_set_rotations_per_second": 261673.11,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 30097420,
+            "span_free_bytes_after_run": 2776500,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 1727924,
+            "reserved_virtual_bytes_after_run": 33226752,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 3129332
+          },
+          "process_memory": {
+            "rss_before_bytes": 3424256,
+            "rss_after_bytes": 11952128,
+            "peak_rss_bytes": 21348352
+          }
+        },
+        {
+          "elapsed_ns": 3031192200,
+          "live_set_rotations_per_second": 263922.56,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 30061981,
+            "span_free_bytes_after_run": 534115,
+            "span_largest_free_range_bytes_after_run": 54477,
+            "span_fragmented_free_bytes_after_run": 479638,
+            "reserved_virtual_bytes_after_run": 30941184,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 879203
+          },
+          "process_memory": {
+            "rss_before_bytes": 3424256,
+            "rss_after_bytes": 11952128,
+            "peak_rss_bytes": 21286912
+          }
+        },
+        {
+          "elapsed_ns": 2999818600,
+          "live_set_rotations_per_second": 266682.79,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 30072399,
+            "span_free_bytes_after_run": 846257,
+            "span_largest_free_range_bytes_after_run": 202356,
+            "span_fragmented_free_bytes_after_run": 643901,
+            "reserved_virtual_bytes_after_run": 31305728,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 1233329
+          },
+          "process_memory": {
+            "rss_before_bytes": 3428352,
+            "rss_after_bytes": 11948032,
+            "peak_rss_bytes": 21569536
+          }
+        },
+        {
+          "elapsed_ns": 2815023900,
+          "live_set_rotations_per_second": 284189.42,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 30211465,
+            "span_free_bytes_after_run": 843383,
+            "span_largest_free_range_bytes_after_run": 98539,
+            "span_fragmented_free_bytes_after_run": 744844,
+            "reserved_virtual_bytes_after_run": 31461376,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 1249911
+          },
+          "process_memory": {
+            "rss_before_bytes": 3432448,
+            "rss_after_bytes": 11956224,
+            "peak_rss_bytes": 21458944
+          }
+        },
+        {
+          "elapsed_ns": 2891984200,
+          "live_set_rotations_per_second": 276626.68,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 30120017,
+            "span_free_bytes_after_run": 480303,
+            "span_largest_free_range_bytes_after_run": 46285,
+            "span_fragmented_free_bytes_after_run": 434018,
+            "reserved_virtual_bytes_after_run": 30953472,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 833455
+          },
+          "process_memory": {
+            "rss_before_bytes": 3424256,
+            "rss_after_bytes": 11935744,
+            "peak_rss_bytes": 21295104
+          }
+        },
+        {
+          "elapsed_ns": 2760307400,
+          "live_set_rotations_per_second": 289822.79,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 29992110,
+            "span_free_bytes_after_run": 622226,
+            "span_largest_free_range_bytes_after_run": 62575,
+            "span_fragmented_free_bytes_after_run": 559651,
+            "reserved_virtual_bytes_after_run": 31072256,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 1080146
+          },
+          "process_memory": {
+            "rss_before_bytes": 3428352,
+            "rss_after_bytes": 11952128,
+            "peak_rss_bytes": 21405696
+          }
+        },
+        {
+          "elapsed_ns": 2846570700,
+          "live_set_rotations_per_second": 281039.92,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 394496,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 30109553,
+            "span_free_bytes_after_run": 743951,
+            "span_largest_free_range_bytes_after_run": 82155,
+            "span_fragmented_free_bytes_after_run": 661796,
+            "reserved_virtual_bytes_after_run": 31203328,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 1093775
+          },
+          "process_memory": {
+            "rss_before_bytes": 3436544,
+            "rss_after_bytes": 11964416,
+            "peak_rss_bytes": 21512192
+          }
+        }
+      ]
+    }
+  ]
+}
