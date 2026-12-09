@@ -2,7 +2,7 @@
 
 **Status:** screening notes only; no legal clearance opinion.
 
-**Screen date:** 2026-12-09  
+**Screen date:** 2026-12-09
 **Intended scope:** worldwide, all intended markets, as specified by the project owner.
 
 ## Product and mark scope for counsel
