@@ -234,6 +234,8 @@ Provisional targets: performance profile <=10% application runtime overhead, bal
 
 The latest native Linux and Windows x86-64 allocator studies, run on merged `main` at `609854c`, are recorded in [the benchmark report](docs/benchmark-results/2026-12-09-ci-48356069094/README.md), with repeated raw samples and host metadata. The earlier seven-repeat study remains available [here](docs/benchmark-results/2026-12-09-ci-48342339092/README.md). A 100-pair Windows x64 comparison of vNET production-config validation is in [the vNET CLI report](docs/benchmark-results/2026-12-09-vnet-validation-win-x64/README.md); it covers process startup and config parsing, not network traffic or dataplane work. The application-shaped route-index and SQLite-library workloads remain harness studies. Current measurements are below the provisional throughput and RSS goals; the goals remain unmet and allocator thresholds remain provisional pending representative application and allocator-wide fragmentation evidence.
 
+A local WSL2 pair-workload scaling baseline, including raw one- and four-worker runs, is recorded [here](docs/benchmark-results/2026-12-09-local-wsl-pair-scaling/README.md). It is diagnostic local evidence and does not replace native Linux measurements or representative application benchmarks.
+
 A paired same-host Windows experiment for commit `b193c24` measured 4.4–9.2% higher Memguard median throughput than its parent on pair and request-cache workloads. The [study report](docs/benchmark-results/2026-12-09-local-fast-release-transition-paired/README.md) includes raw runs and limits; it does not establish cross-platform performance or meet the design targets.
 
 ## 15. Repository layout
