@@ -70,6 +70,7 @@ struct AllocatorState {
     std::size_t quarantine_count{0};
     std::size_t quarantine_bytes{0};
     std::size_t guard_sequence{0};
+    std::size_t active_live_bytes{0};
     std::size_t peak_live_bytes{0};
     std::size_t failed_allocations{0};
     trace::EventBuffer events;
@@ -338,19 +339,19 @@ void* allocate_locked(AllocatorState& runtime,
     alignment = std::max(alignment, alignof(std::max_align_t));
 
     auto& metadata = meta::global_metadata_store();
-    meta::MetadataStatistics current{};
-    if (!metadata.statistics(&current)) {
-        count_failure(runtime);
-        set_error(error, Error::metadata_corruption);
-        return nullptr;
-    }
     const auto max_tracked = runtime.config->max_tracked_bytes;
-    if (current.active_requested_bytes > max_tracked ||
-        size > max_tracked - current.active_requested_bytes) {
+    if (runtime.active_live_bytes > max_tracked ||
+        size > max_tracked - runtime.active_live_bytes) {
         count_failure(runtime);
         emit(runtime, trace::EventType::LIMIT_EXCEEDED,
              trace::EventSeverity::error, trace::EventConfidence::confirmed,
              trace::EventAction::record, 0, size, max_tracked);
+        set_error(error, Error::limit_exceeded);
+        return nullptr;
+    }
+    std::size_t next_active_bytes = 0;
+    if (!core::checked_add(runtime.active_live_bytes, size, &next_active_bytes)) {
+        count_failure(runtime);
         set_error(error, Error::limit_exceeded);
         return nullptr;
     }
@@ -561,11 +562,8 @@ void* allocate_locked(AllocatorState& runtime,
     if (zero_initialize) {
         std::memset(slot.user_pointer, 0, size);
     }
-    meta::MetadataStatistics updated{};
-    if (metadata.statistics(&updated) &&
-        updated.active_requested_bytes > runtime.peak_live_bytes) {
-        runtime.peak_live_bytes = updated.active_requested_bytes;
-    }
+    runtime.active_live_bytes = next_active_bytes;
+    runtime.peak_live_bytes = std::max(runtime.peak_live_bytes, runtime.active_live_bytes);
     emit(runtime, trace::EventType::ALLOC,
          trace::EventSeverity::info, trace::EventConfidence::confirmed,
          trace::EventAction::record, record.generation, size, alignment);
@@ -646,6 +644,13 @@ bool deallocate_locked(AllocatorState& runtime,
         }
     }
 
+    if (record.requested_size > runtime.active_live_bytes) {
+        emit(runtime, trace::EventType::METADATA_CORRUPTION,
+             trace::EventSeverity::critical, trace::EventConfidence::confirmed,
+             trace::EventAction::terminate, record.generation);
+        set_error(error, Error::metadata_corruption);
+        return false;
+    }
     if (runtime.config->secure_clear) {
         secure_clear(pointer, record.requested_size);
     }
@@ -656,6 +661,7 @@ bool deallocate_locked(AllocatorState& runtime,
         set_error(error, Error::metadata_corruption);
         return false;
     }
+    runtime.active_live_bytes -= record.requested_size;
 
     if (can_quarantine && !slot.slab_backed && !slot.span_backed) {
         if (!platform::protect(slot.region, slot.accessible_offset, slot.accessible_size,
@@ -837,6 +843,7 @@ bool initialize(const policy::RuntimeConfig& config, Error* const error) noexcep
     }
     runtime.initialized = true;
     runtime.guard_sequence = 0;
+    runtime.active_live_bytes = 0;
     runtime.peak_live_bytes = 0;
     runtime.failed_allocations = 0;
     runtime.quarantine_start = 0;
@@ -1026,6 +1033,10 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
     }
     meta::MetadataStatistics metadata{};
     if (!meta::global_metadata_store().statistics(&metadata)) {
+        set_error(error, Error::metadata_corruption);
+        return false;
+    }
+    if (metadata.active_requested_bytes != runtime.active_live_bytes) {
         set_error(error, Error::metadata_corruption);
         return false;
     }
