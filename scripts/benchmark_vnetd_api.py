@@ -323,6 +323,27 @@ def summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
         summary["memguard"]["requests_per_second_median"]
         / summary["system_malloc"]["requests_per_second_median"]
     )
+    by_pair: dict[int, dict[str, dict[str, Any]]] = {}
+    for run in runs:
+        by_pair.setdefault(run["pair"], {})[run["backend"]] = run
+    paired_ratios = [
+        pair["memguard"]["requests_per_second"]
+        / pair["system_malloc"]["requests_per_second"]
+        for pair in by_pair.values()
+        if "memguard" in pair and "system_malloc" in pair
+    ]
+    summary["paired_throughput_ratio_median"] = statistics.median(paired_ratios)
+    summary["paired_throughput_ratio_min"] = min(paired_ratios)
+    summary["paired_throughput_ratio_max"] = max(paired_ratios)
+    paired_rss_deltas = [
+        pair["memguard"]["initial_working_set_bytes"]
+        - pair["system_malloc"]["initial_working_set_bytes"]
+        for pair in by_pair.values()
+        if "memguard" in pair and "system_malloc" in pair
+    ]
+    summary["paired_initial_working_set_delta_bytes_median"] = int(
+        statistics.median(paired_rss_deltas)
+    )
     return summary
 
 
@@ -373,6 +394,7 @@ def main() -> int:
     payload = {
         "schema_version": 1,
         "workload": "vnetd_authenticated_get_networks",
+        "memguard_profile": os.environ.get("MEMGUARD_BENCHMARK_PROFILE", "not declared"),
         "application_scope": "vNET control-plane HTTP and SQLite path; no Linux dataplane traffic",
         "host": {
             "platform": platform.platform(),
@@ -391,6 +413,15 @@ def main() -> int:
         "summary": summarize(runs),
         "runs": runs,
     }
+    native_library = os.environ.get("MEMGUARD_NATIVE_LIBRARY")
+    if native_library:
+        library_path = Path(native_library).resolve()
+        if not library_path.is_file():
+            parser.error(f"native library does not exist: {library_path}")
+        payload["memguard_native_library"] = {
+            "filename": library_path.name,
+            "sha256": sha256(library_path),
+        }
     output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {output}")
     print(json.dumps(payload["summary"], indent=2))

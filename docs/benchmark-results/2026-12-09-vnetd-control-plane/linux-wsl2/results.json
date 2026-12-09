@@ -38,7 +38,11 @@
       "peak_working_set_bytes_median": 21524480
     },
     "memguard_minus_system_initial_working_set_bytes": 10727424,
-    "memguard_to_system_throughput_ratio": 0.438125142728492
+    "memguard_to_system_throughput_ratio": 0.438125142728492,
+    "paired_throughput_ratio_median": 0.438125142728492,
+    "paired_throughput_ratio_min": 0.34372832959037164,
+    "paired_throughput_ratio_max": 0.49952962135765194,
+    "paired_initial_working_set_delta_bytes_median": 10735616
   },
   "runs": [
     {
@@ -231,5 +235,10 @@
       "pair": 5,
       "order": "system_malloc -> memguard"
     }
-  ]
+  ],
+  "memguard_profile": "Balanced",
+  "memguard_native_library": {
+    "filename": "libmemguard.so",
+    "sha256": "5d9dd6138e06fa8bec931dda073fb7452f41d2d8ec68cab029d6fee4b2e9e27d"
+  }
 }
