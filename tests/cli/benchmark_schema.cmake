@@ -22,12 +22,27 @@ foreach(expected IN ITEMS
         "\"process_memory\":{\"rss_before_bytes\":"
         "\"rss_after_bytes\":"
         "\"peak_rss_bytes\":"
+        "\"allocator_memory\":"
+        "\"peak_live_requested_bytes\":"
+        "\"span_fragmented_free_bytes_after_run\":"
         "\"runs\":[")
     string(FIND "${output}" "${expected}" position)
     if(position EQUAL -1)
         message(FATAL_ERROR "benchmark JSON is missing ${expected}: ${output}")
     endif()
 endforeach()
+string(JSON system_memory_type TYPE "${output}" results 0 allocator_memory)
+string(JSON memguard_memory_type TYPE "${output}" results 1 allocator_memory)
+if(NOT system_memory_type STREQUAL "NULL" OR NOT memguard_memory_type STREQUAL "OBJECT")
+    message(FATAL_ERROR "allocator-specific memory fields must distinguish system RSS from memguard statistics: ${output}")
+endif()
+string(JSON memguard_peak_live_bytes GET "${output}" results 1 allocator_memory peak_live_requested_bytes)
+string(JSON memguard_live_allocations_after_run GET "${output}" results 1 allocator_memory live_allocations_after_run)
+string(JSON memguard_live_bytes_after_run GET "${output}" results 1 allocator_memory live_bytes_after_run)
+if(memguard_peak_live_bytes LESS 1 OR NOT memguard_live_allocations_after_run EQUAL 0 OR
+   NOT memguard_live_bytes_after_run EQUAL 0)
+    message(FATAL_ERROR "memguard benchmark statistics must show measured peak use and clean teardown: ${output}")
+endif()
 string(JSON os_version GET "${output}" host os_version)
 string(JSON cpu_model GET "${output}" host cpu_model)
 if(os_version STREQUAL "" OR cpu_model STREQUAL "")
@@ -130,6 +145,11 @@ foreach(expected IN ITEMS
         message(FATAL_ERROR "live-set churn JSON is missing ${expected}: ${churn_output}")
     endif()
 endforeach()
+string(JSON churn_memguard_memory_type TYPE "${churn_output}" results 1 allocator_memory)
+string(JSON churn_memguard_peak_live_bytes GET "${churn_output}" results 1 allocator_memory peak_live_requested_bytes)
+if(NOT churn_memguard_memory_type STREQUAL "OBJECT" OR churn_memguard_peak_live_bytes LESS 1)
+    message(FATAL_ERROR "churn benchmark must include memguard's allocator-specific peak statistics: ${churn_output}")
+endif()
 string(FIND "${churn_output}" "\"allocation_free_pairs_per_second\"" mislabeled_pair_rate_position)
 if(NOT mislabeled_pair_rate_position EQUAL -1)
     message(FATAL_ERROR "live-set churn must not label rotation rates as allocation/free pairs")

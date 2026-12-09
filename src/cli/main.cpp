@@ -591,7 +591,8 @@ bool measure_system_allocator(const std::size_t iterations, const std::size_t th
 
 bool measure_memguard_allocator(const std::size_t iterations, const std::size_t thread_count,
                                 std::uint64_t* const elapsed_ns,
-                                std::vector<std::uint64_t>* const latency_samples) {
+                                std::vector<std::uint64_t>* const latency_samples,
+                                memguard::alloc::Statistics* const statistics) {
     memguard::policy::RuntimeConfig config{};
     memguard::policy::ConfigError config_error{};
     constexpr std::string_view benchmark_config =
@@ -631,8 +632,10 @@ bool measure_memguard_allocator(const std::size_t iterations, const std::size_t 
                         std::chrono::steady_clock::now() - operation_start).count()));
             }
         });
+    const bool statistics_succeeded =
+        memguard::alloc::get_statistics(statistics, &error);
     const bool shutdown_succeeded = memguard::alloc::shutdown(&error);
-    return succeeded && shutdown_succeeded;
+    return succeeded && statistics_succeeded && shutdown_succeeded;
 }
 
 void* churn_allocate(const bool use_memguard, const std::size_t size) noexcept {
@@ -653,7 +656,8 @@ bool churn_free(const bool use_memguard, void* const pointer) noexcept {
 
 bool measure_churn_allocator(const bool use_memguard, const std::size_t iterations,
                              const std::size_t thread_count, std::uint64_t* const elapsed_ns,
-                             std::vector<std::uint64_t>* const latency_samples) {
+                             std::vector<std::uint64_t>* const latency_samples,
+                             memguard::alloc::Statistics* const statistics) {
     if (use_memguard) {
         memguard::policy::RuntimeConfig config{};
         memguard::policy::ConfigError config_error{};
@@ -765,6 +769,11 @@ bool measure_churn_allocator(const bool use_memguard, const std::size_t iteratio
     bool shutdown_succeeded = true;
     if (use_memguard) {
         memguard::alloc::Error error{};
+        shutdown_succeeded = memguard::alloc::get_statistics(statistics, &error);
+        if (!shutdown_succeeded) {
+            static_cast<void>(memguard::alloc::shutdown(&error));
+            return false;
+        }
         shutdown_succeeded = memguard::alloc::shutdown(&error);
     }
     return succeeded.load(std::memory_order_relaxed) && shutdown_succeeded;
@@ -807,20 +816,26 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
     std::vector<std::uint64_t> memguard_latencies;
     std::vector<std::uint64_t> system_elapsed;
     std::vector<std::uint64_t> memguard_elapsed;
+    std::vector<memguard::alloc::Statistics> memguard_statistics;
     system_latencies.reserve(std::min(iterations, kMaximumLatencySamples) * repeats);
     memguard_latencies.reserve(std::min(iterations, kMaximumLatencySamples) * repeats);
+    memguard_statistics.reserve(repeats);
     for (std::size_t run = 0; run < repeats; ++run) {
         std::uint64_t system_ns = 0;
         std::uint64_t memguard_ns = 0;
+        memguard::alloc::Statistics run_statistics{};
         const auto measure_system = [&] {
             return churn
-                ? measure_churn_allocator(false, iterations, thread_count, &system_ns, &system_latencies)
+                ? measure_churn_allocator(false, iterations, thread_count, &system_ns,
+                                           &system_latencies, nullptr)
                 : measure_system_allocator(iterations, thread_count, &system_ns, &system_latencies);
         };
         const auto measure_memguard = [&] {
             return churn
-                ? measure_churn_allocator(true, iterations, thread_count, &memguard_ns, &memguard_latencies)
-                : measure_memguard_allocator(iterations, thread_count, &memguard_ns, &memguard_latencies);
+                ? measure_churn_allocator(true, iterations, thread_count, &memguard_ns,
+                                          &memguard_latencies, &run_statistics)
+                : measure_memguard_allocator(iterations, thread_count, &memguard_ns,
+                                             &memguard_latencies, &run_statistics);
         };
         const bool measured = run % 2 == 0
             ? measure_system() && measure_memguard()
@@ -831,15 +846,40 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
         }
         system_elapsed.push_back(system_ns);
         memguard_elapsed.push_back(memguard_ns);
+        memguard_statistics.push_back(run_statistics);
     }
     const auto print_result = [iterations, thread_count, churn](const char* name,
             const std::vector<std::uint64_t>& elapsed,
-            const std::vector<std::uint64_t>& latency) {
+            const std::vector<std::uint64_t>& latency,
+            const std::vector<memguard::alloc::Statistics>* const allocator_statistics) {
         const char* const rate_key = churn
             ? "live_set_rotations_per_second" : "allocation_free_pairs_per_second";
         std::vector<std::uint64_t> sorted_elapsed = elapsed;
         std::sort(sorted_elapsed.begin(), sorted_elapsed.end());
         const auto median_elapsed = sorted_elapsed[sorted_elapsed.size() / 2];
+        std::size_t median_run_index = 0;
+        for (std::size_t index = 0; index < elapsed.size(); ++index) {
+            if (elapsed[index] == median_elapsed) {
+                median_run_index = index;
+                break;
+            }
+        }
+        const auto print_allocator_memory = [&](const std::size_t run_index) {
+            if (allocator_statistics == nullptr || allocator_statistics->empty()) {
+                std::cout << "null";
+                return;
+            }
+            const auto& statistics = (*allocator_statistics)[run_index];
+            std::cout << "{\"peak_live_requested_bytes\":" << statistics.peak_live_bytes
+                      << ",\"live_allocations_after_run\":" << statistics.live_allocations
+                      << ",\"live_bytes_after_run\":" << statistics.live_bytes
+                      << ",\"quarantined_bytes_after_run\":" << statistics.quarantined_bytes
+                      << ",\"span_free_bytes_after_run\":" << statistics.span_free_bytes
+                      << ",\"span_largest_free_range_bytes_after_run\":"
+                      << statistics.span_largest_free_range_bytes
+                      << ",\"span_fragmented_free_bytes_after_run\":"
+                      << statistics.span_fragmented_free_bytes << '}';
+        };
         const double median_rate = static_cast<double>(iterations * thread_count) * 1'000'000'000.0 /
             static_cast<double>(std::max<std::uint64_t>(median_elapsed, 1));
         std::cout << "{\"allocator\":\"" << name << "\",\"threads\":" << thread_count
@@ -848,14 +888,19 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
                   << median_rate << ",\"sample_count\":" << latency.size()
                   << ",\"latency_ns\":{\"p50_ns\":" << percentile(latency, 50)
                   << ",\"p95_ns\":" << percentile(latency, 95)
-                  << ",\"p99_ns\":" << percentile(latency, 99) << "},\"runs\":[";
+                  << ",\"p99_ns\":" << percentile(latency, 99)
+                  << "},\"allocator_memory\":";
+        print_allocator_memory(median_run_index);
+        std::cout << ",\"runs\":[";
         for (std::size_t index = 0; index < elapsed.size(); ++index) {
             if (index != 0) std::cout << ',';
             std::cout << "{\"elapsed_ns\":" << elapsed[index]
                       << ",\"" << rate_key << "\":"
                       << static_cast<double>(iterations * thread_count) * 1'000'000'000.0 /
                           static_cast<double>(std::max<std::uint64_t>(elapsed[index], 1))
-                      << '}';
+                      << ",\"allocator_memory\":";
+            print_allocator_memory(index);
+            std::cout << '}';
         }
         std::cout << "]}";
     };
@@ -894,9 +939,9 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
               << iterations * thread_count << ",\"repeats\":" << repeats
               << ",\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536]},"
               << "\"results\":[";
-    print_result("system_malloc", system_elapsed, system_latencies);
+    print_result("system_malloc", system_elapsed, system_latencies, nullptr);
     std::cout << ',';
-    print_result("memguard", memguard_elapsed, memguard_latencies);
+    print_result("memguard", memguard_elapsed, memguard_latencies, &memguard_statistics);
     std::cout << "]}\n";
     return 0;
 }
