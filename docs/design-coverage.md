@@ -26,7 +26,7 @@ This checklist records the current implementation against `DESIGN.md`. “Implem
 | 20. K18Labs integration | Deferred | Component boundaries are documented; integration with sibling projects is not implemented. |
 | 21. MVP acceptance | Implemented | All current MVP checklist items in DESIGN.md are marked complete, with benchmark limitations stated. This does not satisfy all later roadmap or v1.0 release gates. |
 | 22. Branding | Implemented | The approved protected-core M4 icon is included at `assets/branding/memguard-icon.svg` with transparent background, 512 by 512 nominal size, 100 by 100 viewBox, #EDEDED strokes, and #F87171 nodes. |
-| 23. Open decisions | Partial | Native runner baselines are now pinned and listed in [the platform support matrix](platform/support-matrix.md). Minimum supported OS and glibc versions, allocator thresholds, dependency policy, naming checks, and release/security assurance still require validation. |
+| 23. Open decisions | Partial | Native runner baselines are pinned and listed in [the platform support matrix](platform/support-matrix.md). Ubuntu 22.04/glibc 2.35 is the validated Linux x86-64 baseline; older glibc and Windows versions, the Linux ARM64 minimum, allocator thresholds, dependency policy, naming checks, and release/security assurance still require validation. |
 
 ## Verified build state
 
