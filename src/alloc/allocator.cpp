@@ -63,6 +63,7 @@ struct AllocationSlot {
     std::size_t accessible_offset{0};
     std::size_t accessible_size{0};
     std::size_t redzone_size{0};
+    std::uint64_t metadata_generation{0};
     bool guarded{false};
     bool leased{false};
     bool fast_backed{false};
@@ -289,6 +290,7 @@ void return_slot(AllocatorState& runtime, const std::size_t owner_index) noexcep
     slot.accessible_offset = 0;
     slot.accessible_size = 0;
     slot.redzone_size = 0;
+    slot.metadata_generation = 0;
     slot.guarded = false;
     slot.leased = false;
     slot.fast_backed = false;
@@ -343,7 +345,8 @@ bool release_slot(AllocatorState& runtime,
                   const void* const expected_pointer,
                   const platform::FaultRegionKind prior_fault_kind,
                   const bool owning_shard_locked = false,
-                  const std::size_t cache_lane = kThreadCacheLaneCount) noexcept {
+                  const std::size_t cache_lane = kThreadCacheLaneCount,
+                  const meta::AllocationRecord* const fast_release_record = nullptr) noexcept {
     if (owner_index >= runtime.slots.size()) {
         return false;
     }
@@ -385,7 +388,12 @@ bool release_slot(AllocatorState& runtime,
         }
         return false;
     }
-    if (!meta::global_metadata_store().mark_reusable(slot.user_pointer)) {
+    const bool metadata_reusable = fast_release_record != nullptr
+        ? meta::global_metadata_store().mark_reusable_after_fast_release(
+              slot.user_pointer, fast_release_record->generation,
+              fast_release_record->owner_index)
+        : meta::global_metadata_store().mark_reusable(slot.user_pointer);
+    if (!metadata_reusable) {
         emit(runtime, trace::EventType::METADATA_CORRUPTION,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
              trace::EventAction::terminate);
@@ -571,7 +579,8 @@ bool try_allocate_fast(AllocatorState& runtime,
     record.alignment = alignment;
     record.owner_index = owner_index;
     record.lifecycle = meta::LifecycleState::allocated;
-    if (!meta::global_metadata_store().insert(record)) {
+    meta::AllocationRecord committed_record{};
+    if (!meta::global_metadata_store().insert(record, &committed_record)) {
         if (slab_backed) static_cast<void>(shard.slabs.release(token));
         else static_cast<void>(shard.spans.release(span_token));
         return_slot(runtime, owner_index);
@@ -579,6 +588,8 @@ bool try_allocate_fast(AllocatorState& runtime,
         set_error(error, Error::out_of_memory);
         return true;
     }
+    slot.metadata_generation = committed_record.generation;
+    record = committed_record;
     // The slot and metadata are committed, and no caller can see the pointer
     // until this function returns. Keep payload clearing out of the shard's
     // critical section so large zero-initialized requests do not block other
@@ -598,40 +609,62 @@ bool try_deallocate_fast(AllocatorState& runtime,
                          Error* const error,
                          bool* const handled) noexcept {
     if (handled != nullptr) *handled = false;
-    if (pointer == nullptr) return false;
+    if (pointer == nullptr || !runtime.initialized || !runtime.config.has_value() ||
+        runtime.config->profile != policy::Profile::performance) return false;
     auto& metadata = meta::global_metadata_store();
     meta::AllocationRecord record{};
-    if (!metadata.find(pointer, &record) || record.owner_index >= kFastSlotCount) {
-        return false;
-    }
+    if (!metadata.find(pointer, &record) || record.owner_index >= kFastSlotCount) return false;
     const std::size_t shard_index = record.owner_index / kFastSlotsPerShard;
     auto& shard = runtime.fast_shards[shard_index];
     std::lock_guard<std::mutex> shard_lock(shard.mutex);
     auto& slot = runtime.slots[record.owner_index];
     if (!slot.fast_backed) return false;
-    if (handled != nullptr) *handled = true;
     if (record.lifecycle != meta::LifecycleState::allocated) {
+        if (handled != nullptr) *handled = true;
         emit(runtime, trace::EventType::DOUBLE_FREE,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
              trace::EventAction::terminate, record.generation);
         set_error(error, Error::double_free);
         return false;
     }
-    if (!slot.leased || slot.user_pointer != pointer ||
-        slot.mapping_base != record.mapping_base || slot.mapping_size != record.mapping_size) {
+    if (!slot.leased) return false;
+    if (slot.metadata_generation != record.generation) {
+        if (handled != nullptr) *handled = true;
+        emit(runtime, trace::EventType::DOUBLE_FREE,
+             trace::EventSeverity::critical, trace::EventConfidence::confirmed,
+             trace::EventAction::terminate, record.generation);
+        set_error(error, Error::double_free);
+        return false;
+    }
+    if (slot.user_pointer != pointer) {
+        meta::AllocationRecord current_record{};
+        const bool current_record_found = metadata.find(pointer, &current_record);
+        if (current_record_found &&
+            (current_record.lifecycle != meta::LifecycleState::allocated ||
+             current_record.generation != record.generation)) {
+            if (handled != nullptr) *handled = true;
+            emit(runtime, trace::EventType::DOUBLE_FREE,
+                 trace::EventSeverity::critical, trace::EventConfidence::confirmed,
+                 trace::EventAction::terminate, record.generation);
+            set_error(error, Error::double_free);
+            return false;
+        }
+        if (handled != nullptr) *handled = true;
         emit(runtime, trace::EventType::METADATA_CORRUPTION,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
              trace::EventAction::terminate, record.generation);
         set_error(error, Error::metadata_corruption);
         return false;
     }
-    if (!metadata.mark_released(pointer, record.generation, record.owner_index)) {
-        emit(runtime, trace::EventType::DOUBLE_FREE,
+    if (slot.mapping_base != record.mapping_base || slot.mapping_size != record.mapping_size) {
+        if (handled != nullptr) *handled = true;
+        emit(runtime, trace::EventType::METADATA_CORRUPTION,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
              trace::EventAction::terminate, record.generation);
-        set_error(error, Error::double_free);
+        set_error(error, Error::metadata_corruption);
         return false;
     }
+    if (handled != nullptr) *handled = true;
     if (!release_live_bytes(runtime, record.requested_size)) {
         emit(runtime, trace::EventType::METADATA_CORRUPTION,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
@@ -644,7 +677,7 @@ bool try_deallocate_fast(AllocatorState& runtime,
         current_thread_cache_lane() % kFastShardCount == shard_index
         ? current_thread_cache_lane() : kThreadCacheLaneCount;
     if (!release_slot(runtime, record.owner_index, pointer,
-                      platform::FaultRegionKind::none, true, cache_lane)) {
+                      platform::FaultRegionKind::none, true, cache_lane, &record)) {
         emit(runtime, trace::EventType::METADATA_CORRUPTION,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
              trace::EventAction::terminate, record.generation);

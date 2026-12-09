@@ -124,6 +124,46 @@ void test_invalid_records() {
     expect(!store.insert(invalid), "non-power-of-two alignment is rejected");
 }
 
+void test_fast_release_to_reusable_transition() {
+    using memguard::meta::LifecycleState;
+    static memguard::meta::MetadataStore store;
+    auto* pointer = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x180000));
+    memguard::meta::AllocationRecord inserted{};
+    expect(store.insert(record_for(pointer), &inserted), "fast-path metadata can be inserted");
+    expect(inserted.generation == 1 && inserted.lifecycle == LifecycleState::allocated,
+           "metadata insertion returns the committed generation without another lookup");
+    memguard::meta::AllocationRecord found{};
+    expect(store.find(pointer, &found), "fast-path metadata is available before release");
+    expect(!store.mark_reusable_after_fast_release(pointer, found.generation + 1,
+                                                   found.owner_index),
+           "fast-path release rejects a stale generation");
+    expect(!store.mark_reusable_after_fast_release(pointer, found.generation,
+                                                   found.owner_index + 1),
+           "fast-path release rejects a different owner");
+    memguard::meta::MetadataStatistics stats{};
+    expect(store.statistics(&stats) && stats.active_allocation_count == 1 &&
+               stats.active_requested_bytes == 64 && stats.reusable_record_count == 0,
+           "rejected fast-path releases leave metadata counters unchanged");
+    expect(store.mark_reusable_after_fast_release(pointer, found.generation,
+                                                   found.owner_index),
+           "fast-path release atomically makes an active record reusable");
+    expect(store.find(pointer, &found) && found.lifecycle == LifecycleState::reusable,
+           "fast-path release retains reusable pointer history for double-free checks");
+    expect(!store.mark_reusable_after_fast_release(pointer, found.generation,
+                                                   found.owner_index),
+           "fast-path release cannot retire the same allocation twice");
+    expect(store.statistics(&stats) && stats.active_allocation_count == 0 &&
+               stats.active_requested_bytes == 0 && stats.reusable_record_count == 1,
+           "fast-path release updates active and reusable counters exactly once");
+    expect(store.insert(record_for(pointer), &inserted),
+           "fast-path reusable metadata can be allocated again");
+    expect(inserted.generation == 2 && inserted.lifecycle == LifecycleState::allocated,
+           "reinsertion returns the incremented generation");
+    expect(store.find(pointer, &found) && found.lifecycle == LifecycleState::allocated &&
+               found.generation == 2,
+           "reallocated fast-path address receives a fresh generation");
+}
+
 void test_capacity_and_reuse() {
     using memguard::meta::AllocationRecord;
     static memguard::meta::MetadataStore overflow_store;
@@ -239,6 +279,7 @@ void test_concurrent_lifecycle() {
 int main() {
     test_lifecycle_transitions();
     test_invalid_records();
+    test_fast_release_to_reusable_transition();
     test_capacity_and_reuse();
     test_concurrent_lifecycle();
     if (failures != 0) {
