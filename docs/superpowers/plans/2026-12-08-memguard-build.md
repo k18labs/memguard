@@ -123,11 +123,11 @@ Files: `include/memguard/memguard.h`, `src/abi/`, `include/memguard/memguard.hpp
 
 - [x] Define opaque config/stats lifetimes and accessors, null/zero semantics, error codes, and thread-safety contracts.
 - [x] Implement exception-contained ABI calls; C++ RAII and allocator adapters; Rust ownership wrappers.
-- [ ] Complete ABI review before the v1.0 stability commitment; enum layout and shutdown-retry behavior now have C/Rust/C++ tests, shared-library exports are restricted to the annotated C API with a Linux ELF export-table test, and report/shutdown operations are serialized. Cross-platform ABI review and optional Rust global allocator remain open.
+- [ ] Complete ABI review before the v1.0 stability commitment; enum layout and shutdown-retry behavior now have C/Rust/C++ tests, shared-library exports are restricted to the annotated C API with a Linux ELF export-table test, and report/shutdown operations are serialized. Cross-platform ABI review remains open.
 - [x] Compile and run independent C, C++, and Rust clients; verify matching ownership paths.
 - [x] Commit and push.
 
-Progress note: native C and C++ fixtures pass, and the Rust wrapper's two integration tests pass against the MSVC shared library. ABI layout review, cross-platform Rust CI, C++ standard-library edge cases, and optional Rust global allocator support remain open.
+Progress note: native C and C++ fixtures pass, and the Rust wrapper integration tests pass against the MSVC shared library. The opt-in Rust global allocator uses inline per-block ownership metadata, supports zero-size and over-aligned layouts, and is covered by Linux/Windows CI. Cross-platform ABI review and C++ standard-library edge cases remain open.
 
 ### Task 7: CLI, examples, and benchmarks
 

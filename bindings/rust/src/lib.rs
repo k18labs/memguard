@@ -1,6 +1,11 @@
 use std::marker::PhantomData;
 use std::ptr::NonNull;
 
+#[cfg(feature = "global-allocator")]
+mod global_allocator;
+#[cfg(feature = "global-allocator")]
+pub use global_allocator::MemguardGlobal;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Status {
@@ -43,9 +48,9 @@ unsafe extern "C" {
     fn mg_shutdown() -> Status;
     fn mg_malloc(size: usize) -> *mut u8;
     fn mg_calloc(count: usize, size: usize) -> *mut u8;
-    fn mg_aligned_alloc(alignment: usize, size: usize) -> *mut u8;
-    fn mg_free(pointer: *mut u8);
-    fn mg_last_error() -> Status;
+    pub(crate) fn mg_aligned_alloc(alignment: usize, size: usize) -> *mut u8;
+    pub(crate) fn mg_free(pointer: *mut u8);
+    pub(crate) fn mg_last_error() -> Status;
     fn mg_flush_reports() -> Status;
 }
 

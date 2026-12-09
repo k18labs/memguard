@@ -39,6 +39,8 @@ When `stack_traces` is `sampled` or `all`, selected events include up to eight r
 
 `mg_flush_reports` writes `memguard-report.json` or `memguard-report.sarif` under the configured output directory. Report writes are bounded by `max_report_bytes` and use a temporary file in the same directory followed by an atomic replacement, so readers see either the previous complete report or the replacement. Temporary files are removed after failed writes. On Linux, the file is synced before rename, but the containing directory is not synced; success does not promise survival of sudden power loss. Events drained by a failed report write are counted as lost and included in the next successful report's loss fields.
 
+On Windows, the replacement file inherits the output directory's access-control list. A custom per-file ACL on an older report is not preserved when that file is atomically replaced.
+
 The CLI `memguard report --format json|sarif [--config FILE]` reads the matching persisted artifact from the configuration's `diagnostics.output` directory: `memguard-report.json` for JSON or `memguard-report.sarif` for SARIF. It prints that artifact to standard output. `--config FILE` uses the same schema-v1 parser as `config validate`; without it, balanced defaults select `./memguard-reports`. Input reads stop at the smaller of the configured `max_report_bytes` and the CLI's hard 1 MiB cap. A missing format-matched artifact and an artifact over either limit produce clear errors. This command does not initialize a runtime or create a new report.
 
 Schema v1 currently rejects privacy options that request memory contents, environment values, or absolute paths. Reports always omit those data until a reviewed source and serialization path are implemented.
@@ -46,3 +48,5 @@ Schema v1 currently rejects privacy options that request memory contents, enviro
 The runtime is currently process global and only one configuration can be active at a time. See the README and DESIGN.md for the protection coverage that is still in development.
 
 With `allocation_tracking = false`, routine `ALLOC`, `FREE`, `REALLOC`, and outstanding-allocation events are omitted. The metadata needed to validate ownership and safely release allocations remains active; invalid-operation and protection events are still reported.
+
+The Rust crate's `global-allocator` feature optionally exports `MemguardGlobal`; it does not install a process global allocator automatically. Blocks carry inline allocator provenance. Allocations made while the runtime is inactive use Rust `System`, while allocations made with an active runtime use memguard. Deallocation and realloc follow the recorded owner, so pre-start system blocks remain safe to release after startup. A runtime shutdown returns `Busy` while memguard-backed Rust allocations remain and can be retried after they are released. The feature supports zero-sized and over-aligned layouts with per-block header and alignment overhead.

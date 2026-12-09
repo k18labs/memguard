@@ -8,3 +8,13 @@ description = "Rust ownership wrappers for the memguard native runtime"
 [lib]
 path = "src/lib.rs"
 
+[features]
+default = []
+global-allocator = []
+
+[[test]]
+name = "global_allocator"
+path = "tests/global_allocator.rs"
+harness = false
+required-features = ["global-allocator"]
+

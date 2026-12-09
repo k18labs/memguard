@@ -29,6 +29,8 @@ jobs:
           $env:Path = "$env:MEMGUARD_LIB_DIR;$env:Path"
           $env:RUSTFLAGS = "-L native=$env:MEMGUARD_LIB_DIR"
           cargo test --target x86_64-pc-windows-msvc --manifest-path bindings/rust/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --target x86_64-pc-windows-msvc --manifest-path bindings/rust/Cargo.toml --features global-allocator
 
   linux-x64:
     name: Linux x64
@@ -46,4 +48,6 @@ jobs:
         env:
           RUSTFLAGS: -L native=${{ github.workspace }}/out/build/debug
           LD_LIBRARY_PATH: ${{ github.workspace }}/out/build/debug
-        run: cargo test --manifest-path bindings/rust/Cargo.toml
+        run: |
+          cargo test --manifest-path bindings/rust/Cargo.toml
+          cargo test --manifest-path bindings/rust/Cargo.toml --features global-allocator
