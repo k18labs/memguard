@@ -25,3 +25,5 @@ Download the artifact named `memguard-linux-x64-benchmark-study-<run-id>` from t
 ## SQLite workload
 
 The Linux study includes 10,000 deterministic requests per run for SQLite, at one worker and seven repeats. Each request performs prepared insert and select operations plus an indexed lookup; one in five requests updates a row and one in seven deletes one. A fixed 1,024-row ring bounds database memory. Results require identical request counts, allocation callback counts, update counts, and checksums across allocators and repeats. The libsqlite3-dev package version is retained in study metadata. This increases application-relevant library evidence while leaving end-to-end application performance and the DESIGN.md overhead targets unproven.
+
+The label-gated PR run with the SQLite workload and committed results is [run 48298720636](2026-12-09-ci-48298720636/README.md).
