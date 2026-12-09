@@ -17,6 +17,7 @@ foreach(expected IN ITEMS
         "\"p95_ns\":"
         "\"p99_ns\":"
         "\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536]"
+        "\"host\":{\"os_version\":"
         "\"hardware\":{\"logical_processors\":"
         "\"process_memory\":{\"rss_before_bytes\":"
         "\"rss_after_bytes\":"
@@ -27,6 +28,11 @@ foreach(expected IN ITEMS
         message(FATAL_ERROR "benchmark JSON is missing ${expected}: ${output}")
     endif()
 endforeach()
+string(JSON os_version GET "${output}" host os_version)
+string(JSON cpu_model GET "${output}" host cpu_model)
+if(os_version STREQUAL "" OR cpu_model STREQUAL "")
+    message(FATAL_ERROR "benchmark host metadata must include OS version and CPU model: ${output}")
+endif()
 string(JSON iterations GET "${output}" workload iterations)
 string(JSON threads GET "${output}" workload threads)
 math(EXPR operations_per_run "${iterations} * ${threads}")

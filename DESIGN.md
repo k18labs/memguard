@@ -300,13 +300,13 @@ memguard handles memory hardening and diagnostics; vNET handles network isolatio
 
 ## 21. MVP acceptance checklist
 
-- [ ] Correct allocation, release, alignment and checked arithmetic.
-- [ ] Thread-safe lifecycle and separate metadata.
-- [ ] Guarded allocation and bounded quarantine.
-- [ ] Basic structured diagnostics and explicit capability reporting.
-- [ ] C ABI and C++ integration.
-- [ ] Linux and Windows x86-64 native tests.
-- [ ] Reproducible benchmarks and documented limitations.
+- [x] Correct allocation, release, alignment and checked arithmetic.
+- [x] Thread-safe lifecycle and separate metadata.
+- [x] Guarded allocation and bounded quarantine, with profile-dependent coverage documented.
+- [x] Basic structured diagnostics and explicit capability reporting.
+- [x] C ABI and C++ integration.
+- [x] Linux and Windows x86-64 native tests.
+- [x] Reproducible microbenchmarks record workload, OS release, CPU model, compiler, architecture, repeated run timings, and documented limits; they are not representative application or allocator-memory comparisons.
 
 ## 22. Branding
 

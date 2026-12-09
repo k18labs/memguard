@@ -3,13 +3,20 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <winternl.h>
 #include <psapi.h>
+#include <intrin.h>
 #elif defined(__linux__)
 #include <fcntl.h>
 #include <sys/resource.h>
+#include <sys/utsname.h>
 #include <unistd.h>
 #include <limits>
 #endif
+
+#include <cstdio>
+#include <algorithm>
+#include <cstring>
 
 namespace memguard::cli {
 
@@ -60,6 +67,83 @@ ProcessMemorySnapshot process_memory_snapshot() noexcept {
 #else
     return {};
 #endif
+}
+
+HostMetadata host_metadata() noexcept {
+    HostMetadata result{};
+#if defined(_WIN32)
+    using RtlGetVersionFunction = LONG (WINAPI*)(PRTL_OSVERSIONINFOW);
+    const auto ntdll = GetModuleHandleW(L"ntdll.dll");
+    const auto get_version = ntdll == nullptr ? nullptr : reinterpret_cast<RtlGetVersionFunction>(
+        GetProcAddress(ntdll, "RtlGetVersion"));
+    RTL_OSVERSIONINFOW version{};
+    version.dwOSVersionInfoSize = sizeof(version);
+    if (get_version != nullptr && get_version(&version) == 0) {
+        static_cast<void>(std::snprintf(result.os_version, sizeof(result.os_version),
+            "Windows %lu.%lu.%lu", version.dwMajorVersion, version.dwMinorVersion,
+            version.dwBuildNumber));
+    }
+#if defined(_M_X64) || defined(_M_IX86)
+    int registers[4]{};
+    __cpuid(registers, 0x80000000);
+    if (static_cast<unsigned int>(registers[0]) >= 0x80000004U) {
+        int brand[12]{};
+        __cpuid(brand, 0x80000002);
+        __cpuid(brand + 4, 0x80000003);
+        __cpuid(brand + 8, 0x80000004);
+        std::memcpy(result.cpu_model, brand, sizeof(brand));
+        result.cpu_model[sizeof(result.cpu_model) - 1] = '\0';
+        char* model = result.cpu_model;
+        while (*model == ' ') ++model;
+        if (model != result.cpu_model) {
+            std::memmove(result.cpu_model, model, std::strlen(model) + 1);
+        }
+        std::size_t length = std::strlen(result.cpu_model);
+        while (length != 0 && result.cpu_model[length - 1] == ' ') {
+            result.cpu_model[--length] = '\0';
+        }
+    }
+#endif
+#elif defined(__linux__)
+    utsname name{};
+    if (uname(&name) == 0) {
+        static_cast<void>(std::snprintf(result.os_version, sizeof(result.os_version),
+            "%s %s", name.sysname, name.release));
+    }
+    const int cpuinfo_fd = open("/proc/cpuinfo", O_RDONLY | O_CLOEXEC);
+    if (cpuinfo_fd >= 0) {
+        char cpuinfo[8192]{};
+        const auto bytes_read = read(cpuinfo_fd, cpuinfo, sizeof(cpuinfo) - 1);
+        close(cpuinfo_fd);
+        if (bytes_read > 0) {
+            cpuinfo[bytes_read] = '\0';
+            const char* const keys[] = {"model name", "Hardware", "Processor"};
+            for (const char* key : keys) {
+                const std::size_t key_length = std::strlen(key);
+                const char* line = cpuinfo;
+                while (line < cpuinfo + bytes_read) {
+                    const char* const end = std::strchr(line, '\n');
+                    const char* line_end = end == nullptr ? cpuinfo + bytes_read : end;
+                    if (static_cast<std::size_t>(line_end - line) > key_length &&
+                        std::memcmp(line, key, key_length) == 0) {
+                        const char* value = line + key_length;
+                        while (value < line_end && (*value == ' ' || *value == '\t' || *value == ':')) ++value;
+                        while (line_end > value && (line_end[-1] == ' ' || line_end[-1] == '\t' || line_end[-1] == '\r')) {
+                            --line_end;
+                        }
+                        const std::size_t value_length = static_cast<std::size_t>(line_end - value);
+                        const std::size_t copy_length = std::min(value_length, sizeof(result.cpu_model) - 1);
+                        std::memcpy(result.cpu_model, value, copy_length);
+                        result.cpu_model[copy_length] = '\0';
+                        return result;
+                    }
+                    line = end == nullptr ? cpuinfo + bytes_read : end + 1;
+                }
+            }
+        }
+    }
+#endif
+    return result;
 }
 
 } // namespace memguard::cli

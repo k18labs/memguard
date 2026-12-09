@@ -776,9 +776,33 @@ std::uint64_t percentile(std::vector<std::uint64_t> samples, const std::size_t n
     return samples[std::max<std::size_t>(rank, 1) - 1];
 }
 
+void print_json_string(const std::string_view value) {
+    constexpr char hex[] = "0123456789abcdef";
+    std::cout.put('"');
+    for (const unsigned char character : value) {
+        switch (character) {
+        case '"': std::cout << "\\\""; break;
+        case '\\': std::cout << "\\\\"; break;
+        case '\b': std::cout << "\\b"; break;
+        case '\f': std::cout << "\\f"; break;
+        case '\n': std::cout << "\\n"; break;
+        case '\r': std::cout << "\\r"; break;
+        case '\t': std::cout << "\\t"; break;
+        default:
+            if (character < 0x20) {
+                std::cout << "\\u00" << hex[character >> 4] << hex[character & 0x0f];
+            } else {
+                std::cout.put(static_cast<char>(character));
+            }
+        }
+    }
+    std::cout.put('"');
+}
+
 int run_benchmark(const std::size_t iterations, const std::size_t repeats,
                   const std::size_t thread_count, const bool churn) {
     const auto memory_before = memguard::cli::process_memory_snapshot();
+    const auto host = memguard::cli::host_metadata();
     std::vector<std::uint64_t> system_latencies;
     std::vector<std::uint64_t> memguard_latencies;
     std::vector<std::uint64_t> system_elapsed;
@@ -849,6 +873,11 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
               << "\"architecture\":\"" << architecture_name() << "\","
               << "\"compiler\":\"" << compiler_name() << "\","
               << "\"build_type\":\"" << build_type() << "\","
+              << "\"host\":{\"os_version\":";
+    print_json_string(host.os_version);
+    std::cout << ",\"cpu_model\":";
+    print_json_string(host.cpu_model);
+    std::cout << "},"
               << "\"hardware\":{\"logical_processors\":"
               << std::thread::hardware_concurrency() << "},"
               << "\"process_memory\":{\"rss_before_bytes\":";
