@@ -2,6 +2,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -17,6 +18,10 @@
 #include <io.h>
 #else
 #include <csignal>
+#endif
+
+#if defined(_MSC_VER) && defined(_DEBUG) && defined(_M_X64) && !defined(__SANITIZE_ADDRESS__)
+#include <crtdbg.h>
 #endif
 
 namespace {
@@ -70,6 +75,49 @@ bool check(const bool condition, const std::string_view name) {
     return condition;
 }
 
+#if defined(_MSC_VER) && defined(_DEBUG) && defined(_M_X64) && !defined(__SANITIZE_ADDRESS__)
+std::size_t crt_request_size = 0;
+void* crt_expected_free = nullptr;
+bool crt_matching_free = false;
+
+int __cdecl observe_crt_allocation(const int type, void* const pointer, const std::size_t size,
+                                  int, long, const unsigned char*, int) {
+    if (type == _HOOK_ALLOC) crt_request_size = size;
+    if (type == _HOOK_FREE && pointer == crt_expected_free) crt_matching_free = true;
+    return TRUE;
+}
+
+bool check_native_malloc(const AllocatorAdapter& system) {
+    constexpr std::size_t bytes = 63;
+    constexpr std::size_t alignment = 16;
+    const auto previous_hook = _CrtSetAllocHook(observe_crt_allocation);
+    void* const allocation = system.allocate(bytes, alignment);
+    crt_expected_free = allocation;
+    const bool freed = allocation != nullptr && system.deallocate(allocation, bytes, alignment);
+    _CrtSetAllocHook(previous_hook);
+    return check(freed && crt_request_size == bytes && crt_matching_free,
+                 "16-byte system allocation uses matching native malloc and free");
+}
+#endif
+
+bool check_system_alignment() {
+    const auto* const system = find_allocator_adapter("system_malloc");
+    if (!check(system != nullptr, "system allocator is registered")) return false;
+    bool ok = true;
+#if defined(_MSC_VER) && defined(_DEBUG) && defined(_M_X64) && !defined(__SANITIZE_ADDRESS__)
+    ok &= check_native_malloc(*system);
+#endif
+    constexpr std::size_t bytes = 63;
+    constexpr std::size_t alignment = 64;
+    void* const allocation = system->allocate(bytes, alignment);
+    ok &= check(allocation != nullptr && reinterpret_cast<std::uintptr_t>(allocation) % alignment == 0,
+                "system supports alignment above native malloc");
+    if (allocation != nullptr) {
+        ok &= check(system->deallocate(allocation, bytes, alignment), "system pairs over-aligned free");
+    }
+    return ok;
+}
+
 } // namespace
 
 int main(const int argc, char** const argv) {
@@ -80,7 +128,7 @@ int main(const int argc, char** const argv) {
     const auto cli = std::filesystem::absolute(argv[1]);
     BenchmarkWorkerRequest request{kBenchmarkProtocolVersion, "pair", "system_malloc", 8, 1, 0};
     BenchmarkWorkerRecord record{};
-    bool ok = true;
+    bool ok = check_system_alignment();
     const auto run = [&](const std::string_view mode, const std::chrono::milliseconds timeout = 5s) {
         const EnvironmentOverride environment{"MEMGUARD_BENCH_TEST_MODE", mode};
         return launch_benchmark_worker(fixture, request, timeout, std::span(&environment, 1), &record);

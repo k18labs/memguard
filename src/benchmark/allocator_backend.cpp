@@ -8,11 +8,21 @@
 #include <iterator>
 
 #ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 #include <malloc.h>
 #endif
 
 namespace memguard::benchmark {
 namespace {
+
+#ifdef _WIN32
+// The Windows heap guarantee is stronger than alignof(std::max_align_t) on MSVC x64.
+constexpr std::size_t kNativeMallocAlignment = MEMORY_ALLOCATION_ALIGNMENT;
+#else
+constexpr std::size_t kNativeMallocAlignment = alignof(std::max_align_t);
+#endif
 
 const char* system_version() noexcept { return nullptr; }
 const char* memguard_version() noexcept { return MEMGUARD_VERSION; }
@@ -21,7 +31,7 @@ bool system_initialize() noexcept { return true; }
 
 void* system_allocate(const std::size_t size, const std::size_t alignment) noexcept {
     if (!std::has_single_bit(alignment)) return nullptr;
-    if (alignment <= alignof(std::max_align_t)) return std::malloc(size);
+    if (alignment <= kNativeMallocAlignment) return std::malloc(size);
 #ifdef _WIN32
     return _aligned_malloc(size, alignment);
 #else
@@ -32,7 +42,7 @@ void* system_allocate(const std::size_t size, const std::size_t alignment) noexc
 
 bool system_deallocate(void* const pointer, std::size_t, const std::size_t alignment) noexcept {
 #ifdef _WIN32
-    if (alignment > alignof(std::max_align_t)) {
+    if (alignment > kNativeMallocAlignment) {
         _aligned_free(pointer);
         return true;
     }
