@@ -54,6 +54,8 @@ int main(void) {
     memset(realloc_from_null, 0x31, 40);
     assert(mg_realloc(realloc_from_null, 0) == NULL);
     assert(mg_last_error() == MG_STATUS_OK);
+    assert(mg_realloc(NULL, 0) == NULL);
+    assert(mg_last_error() == MG_STATUS_INVALID_ARGUMENT);
 
     void *p = mg_malloc(32);
     assert(p != NULL && mg_last_error() == MG_STATUS_OK);
