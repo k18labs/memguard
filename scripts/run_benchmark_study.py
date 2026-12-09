@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Run a bounded, native-Linux allocator comparison and retain raw JSON."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import platform
+import shutil
+import signal
+import statistics
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+
+ALLOCATORS = ("system_malloc", "memguard", "mimalloc", "jemalloc")
+THREAD_COUNTS = (1, 4)
+REPEATS = 7
+COMMAND_TIMEOUT_SECONDS = 900
+WORKLOADS = {
+    "pair": 200_000,
+    "churn": 200_000,
+    "request-cache": 50_000,
+}
+RATE_KEYS = {
+    "pair": "allocation_free_pairs_per_second",
+    "churn": "live_set_rotations_per_second",
+    "request-cache": "requests_per_second",
+}
+
+
+def summarize_rates(rates: list[float]) -> dict[str, float]:
+    if not rates or any(not math.isfinite(value) or value <= 0 for value in rates):
+        raise ValueError("throughput samples must be finite and positive")
+    mean = statistics.fmean(rates)
+    return {
+        "sample_count": len(rates),
+        "median_per_second": statistics.median(rates),
+        "minimum_per_second": min(rates),
+        "maximum_per_second": max(rates),
+        "max_over_min": max(rates) / min(rates),
+        "coefficient_of_variation": statistics.pstdev(rates) / mean if mean else 0.0,
+    }
+
+
+def validate_result(result: dict[str, Any], workload: str, allocators: list[str],
+                    iterations: int, threads: int, repeats: int) -> None:
+    operation = result.get("workload", {})
+    expected_operations = iterations * threads
+    expected_operation_name = {
+        "pair": "allocate-write-free",
+        "churn": "live-set-churn",
+        "request-cache": "request-cache-insert-lookup-update-evict",
+    }[workload]
+    if (operation.get("operation") != expected_operation_name or
+            operation.get("iterations") != iterations or
+            operation.get("threads") != threads or
+            operation.get("repeats") != repeats or
+            operation.get("total_operations_per_run") != expected_operations):
+        raise ValueError(f"{workload}: top-level workload counts do not match the requested run")
+
+    results = result.get("results")
+    if not isinstance(results, list) or [item.get("allocator") for item in results] != allocators:
+        raise ValueError(f"{workload}: allocator results do not match the requested backend list")
+
+    logical_signatures: set[tuple[int, int, int, int]] = set()
+    for allocator_result in results:
+        runs = allocator_result.get("runs")
+        if not isinstance(runs, list) or len(runs) != repeats:
+            raise ValueError(f"{workload}: {allocator_result.get('allocator')} returned the wrong repeat count")
+        for run in runs:
+            if run.get("elapsed_ns", 0) <= 0 or run.get(RATE_KEYS[workload], 0) <= 0:
+                raise ValueError(f"{workload}: missing positive elapsed time or throughput")
+            if workload == "request-cache":
+                signature = (
+                    run.get("request_count", -1), run.get("allocation_count", -1),
+                    run.get("eviction_count", -1), run.get("checksum", -1),
+                )
+                if signature[0] != expected_operations or signature[1] <= 0:
+                    raise ValueError(f"request-cache: invalid logical counts for {allocator_result['allocator']}")
+                logical_signatures.add(signature)
+    if workload == "request-cache" and len(logical_signatures) != 1:
+        raise ValueError("request-cache logical results differ across allocators or repeats")
+
+
+def _run(command: list[str], timeout_seconds: int = COMMAND_TIMEOUT_SECONDS) -> subprocess.CompletedProcess[str]:
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, start_new_session=(os.name == "posix"))
+    try:
+        stdout, stderr = process.communicate(timeout=timeout_seconds)
+    except subprocess.TimeoutExpired:
+        if os.name == "posix":
+            os.killpg(process.pid, signal.SIGTERM)
+            try:
+                stdout, stderr = process.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                stdout, stderr = process.communicate()
+        else:
+            process.kill()
+            stdout, stderr = process.communicate()
+        raise TimeoutError(f"command exceeded {timeout_seconds}s: {Path(command[0]).name}\n{stderr[-4000:]}")
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def _capture(command: list[str], timeout: int = 20) -> str | None:
+    executable = shutil.which(command[0])
+    if executable is None:
+        return None
+    result = _run([executable, *command[1:]], timeout)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def _version(package: str) -> str | None:
+    output = _capture(["dpkg-query", "-W", "-f=${Version}", package])
+    return output or None
+
+
+def collect_metadata(cli: Path, allocators: list[str], scudo_loaded: bool) -> dict[str, Any]:
+    cpu_model = None
+    try:
+        for line in Path("/proc/cpuinfo").read_text(errors="replace").splitlines():
+            if line.lower().startswith("model name"):
+                cpu_model = line.split(":", 1)[-1].strip()
+                break
+    except OSError:
+        pass
+    try:
+        distro = Path("/etc/os-release").read_text(errors="replace")
+    except OSError:
+        distro = ""
+    return {
+        "study_schema_version": 1,
+        "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "platform": platform.platform(),
+        "kernel": platform.release(),
+        "distribution": next((line.partition("=")[2].strip('"') for line in distro.splitlines()
+                               if line.startswith("PRETTY_NAME=")), None),
+        "cpu_model": cpu_model,
+        "logical_processors": os.cpu_count(),
+        "git_revision": os.environ.get("GITHUB_SHA", "local"),
+        "github_runner_image": os.environ.get("ImageOS"),
+        "toolchain": {
+            "compiler": _capture(["c++", "--version"]),
+            "cmake": _capture(["cmake", "--version"]),
+            "glibc": _capture(["ldd", "--version"]),
+        },
+        "packages": {
+            name: _version(name) for name in
+            ("libmimalloc-dev", "libjemalloc-dev", "clang", "libclang-rt-dev")
+        },
+        "available_allocators": allocators,
+        "scudo_runtime_loaded": scudo_loaded,
+        "benchmark_cli": str(cli.name),
+        "timing_note": "Informational hosted-runner measurements; no timing threshold is applied.",
+    }
+
+
+def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]]) -> None:
+    summary_rows = []
+    for scenario in scenarios:
+        for allocator in scenario["result"]["results"]:
+            rates = [float(run[RATE_KEYS[scenario["workload"]]]) for run in allocator["runs"]]
+            summary_rows.append({
+                "workload": scenario["workload"],
+                "threads": scenario["threads"],
+                "allocator": allocator["allocator"],
+                "allocator_version": allocator.get("allocator_version"),
+                **summarize_rates(rates),
+            })
+    payload = {
+        "summary_schema_version": 1,
+        "interpretation": "Dispersion describes repeat variability; it is not a pass/fail rule or a performance claim.",
+        "rows": summary_rows,
+    }
+    (output_dir / "summary.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    lines = [
+        "# Native Linux allocator benchmark study", "",
+        "Repeated timings are informational. Dispersion is shown for each backend and is not a pass/fail threshold.",
+        "All scenarios used the same iteration count and deterministic workload for every allocator.", "",
+        "| Workload | Workers | Allocator | Version | Median / s | Min / s | Max / s | Max/min | CV |",
+        "|---|---:|---|---|---:|---:|---:|---:|---:|",
+    ]
+    for row in summary_rows:
+        lines.append(
+            f"| {row['workload']} | {row['threads']} | {row['allocator']} | {row['allocator_version'] or 'unknown'} | "
+            f"{row['median_per_second']:.2f} | {row['minimum_per_second']:.2f} | "
+            f"{row['maximum_per_second']:.2f} | {row['max_over_min']:.2f}x | "
+            f"{row['coefficient_of_variation']:.3f} |"
+        )
+    lines.extend(["", "Raw per-scenario benchmark JSON is in `raw/`. Host, compiler, package and allocator metadata is in `metadata.json`.",
+                  "These measurements do not establish DESIGN.md performance targets or general allocator rankings.", ""])
+    (output_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cli", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--scudo-library", type=Path)
+    args = parser.parse_args()
+    cli = args.cli.resolve(strict=True)
+    output_dir = args.output_dir.resolve()
+    if output_dir.exists() and any(output_dir.iterdir()):
+        parser.error("output directory must be empty")
+    raw_dir = output_dir / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+
+    availability = _run([str(cli), "benchmark", "--list-allocators"], 30)
+    if availability.returncode != 0:
+        raise RuntimeError(f"could not list benchmark backends: {availability.stderr[-4000:]}")
+    available_direct = {
+        line.split("\t", 1)[0] for line in availability.stdout.splitlines()
+        if "\tavailable\t" in line
+    }
+    missing = [name for name in ALLOCATORS if name not in available_direct]
+    if missing:
+        raise RuntimeError(f"required optional allocator adapters are unavailable: {', '.join(missing)}")
+
+    allocators = list(ALLOCATORS)
+    scudo_loaded = False
+    if args.scudo_library is not None:
+        library = args.scudo_library.resolve(strict=True)
+        if not library.is_file():
+            raise RuntimeError("Scudo path must name a regular shared runtime")
+        allocators.append("scudo")
+
+    scenarios: list[dict[str, Any]] = []
+    total_commands = len(WORKLOADS) * len(THREAD_COUNTS)
+    for workload, iterations in WORKLOADS.items():
+        for threads in THREAD_COUNTS:
+            command = [str(cli), "benchmark", "--iterations", str(iterations),
+                       "--repeats", str(REPEATS), "--threads", str(threads),
+                       "--workload", workload]
+            for allocator in allocators:
+                command.extend(["--allocator", allocator])
+            if args.scudo_library is not None:
+                command.extend(["--allocator-library", f"scudo={library}"])
+            print(f"[{len(scenarios) + 1}/{total_commands}] {workload}, {threads} workers, "
+                  f"{len(allocators)} allocators x {REPEATS} repeats", flush=True)
+            result = _run(command, COMMAND_TIMEOUT_SECONDS)
+            if result.returncode != 0:
+                raise RuntimeError(f"benchmark failed ({workload}, {threads} workers): {result.stderr[-6000:]}")
+            try:
+                payload = json.loads(result.stdout)
+                validate_result(payload, workload, allocators, iterations, threads, REPEATS)
+            except (json.JSONDecodeError, ValueError, KeyError, TypeError) as error:
+                raise RuntimeError(f"invalid benchmark result ({workload}, {threads} workers): {error}") from error
+            if "scudo" in allocators:
+                scudo_loaded = True
+            filename = f"{workload.replace('-', '_')}-workers-{threads}.json"
+            (raw_dir / filename).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            scenarios.append({"workload": workload, "threads": threads, "result": payload})
+
+    metadata = collect_metadata(cli, allocators, scudo_loaded)
+    (output_dir / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    _write_summary(output_dir, scenarios)
+    print(f"Study complete. Results saved to {output_dir}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (OSError, RuntimeError, TimeoutError) as error:
+        print(f"benchmark study: {error}", file=sys.stderr)
+        raise SystemExit(1)
