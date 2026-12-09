@@ -1,6 +1,12 @@
 # Changelog
 
-Changes are tracked here as the project develops. The first 0.1.0 release candidate is available; no stable release has been published.
+Changes are tracked here as the project develops. The 0.1.0 release candidates are available; no stable release has been published.
+
+## 0.1.0-rc.2 — 2026-12-09
+
+- Published Linux and Windows x86-64 and ARM64 packages with CycloneDX SBOMs and GitHub provenance/SBOM attestations.
+- Bounded launcher reads for ELF/PE string tables, pinned all GitHub Actions to immutable commit SHAs, and published fresh native allocator benchmark reports.
+- See the [release page](https://github.com/k18labs/memguard/releases/tag/v0.1.0-rc.2), [release validation record](docs/release-validation/2026-12-09-v0.1.0-rc.2.md), and [design coverage](docs/design-coverage.md) for remaining limitations.
 
 ## 0.1.0-rc.1 — 2026-12-09
 
