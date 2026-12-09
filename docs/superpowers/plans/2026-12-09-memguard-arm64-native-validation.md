@@ -85,5 +85,5 @@
 ## Decisions
 
 - Native ARM64 CI is in scope because DESIGN.md calls for phased Linux/Windows ARM64 validation and the user deferred macOS only.
-- Current runner labels from GitHub Actions documentation: `ubuntu-24.04-arm` and `windows-11-arm`.
+- Current runner labels from GitHub Actions documentation: `ubuntu-24.04-arm` and `windows-11-vs2026-arm` (Visual Studio 2026, ARM64).
 - ARM64 support claims remain conditional on native workflow results; no macOS target is added.

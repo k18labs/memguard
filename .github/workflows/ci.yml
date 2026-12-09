@@ -110,7 +110,7 @@ jobs:
 
   windows-arm64:
     name: Windows ARM64
-    runs-on: windows-11-arm
+    runs-on: windows-11-vs2026-arm
     steps:
       - uses: actions/checkout@v6
       - uses: actions-rust-lang/setup-rust-toolchain@v2
@@ -118,7 +118,7 @@ jobs:
           rust-src-dir: bindings/rust
           target: aarch64-pc-windows-msvc
       - name: Configure
-        run: cmake -S . -B out/build/ci-arm64 -G "Visual Studio 17 2022" -A ARM64 -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
+        run: cmake -S . -B out/build/ci-arm64 -G "Visual Studio 18 2026" -A ARM64 -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
       - name: Build
         run: cmake --build out/build/ci-arm64 --config Debug --parallel
       - name: Test
