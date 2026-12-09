@@ -10,6 +10,8 @@ Within a major version, additive C functions and constants are allowed when they
 
 Shared-library ABI compatibility is checked against the previous stable major release on every release candidate. Linux ELF and Windows DLL builds verify the exact exported C symbol allowlist in CI, and the Windows calling-convention fixture checks callers built with a non-default convention. These checks protect the current export boundary; they do not by themselves prove type or behavioral compatibility. At the first stable release, establish the `1.x` ABI baseline from the release package and retain the comparison artifact with release records. A package version compatibility check or an unchanged SONAME alone does not prove ABI compatibility.
 
+Before v1.0, CI also compares public function declarations with the editable [`v0.1 pre-stable snapshot`](../../tests/abi/c_api_v0.1.snapshot). This catches accidental signature drift during development, but the snapshot is not a compatibility promise and is not a substitute for generating the stable baseline from the v1.0 release package.
+
 ## C++ and static library boundary
 
 `memguard/memguard.hpp` is a header-only source API layered on the C ABI. It follows source compatibility within a major version, but does not promise a cross-compiler or cross-standard-library C++ binary ABI. Consumers compile the adapter with their own C++20 compiler and standard library. The static `memguard::core` target is a link-time integration option, not a separately stable binary ABI; rebuild consumers when changing memguard versions.

@@ -330,6 +330,12 @@ elseif(MSVC)
 endif()
 
 if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
+    add_test(NAME memguard.c_api_snapshot
+        COMMAND ${CMAKE_COMMAND}
+            "-DMEMGUARD_PUBLIC_HEADER=${CMAKE_CURRENT_SOURCE_DIR}/include/memguard/memguard.h"
+            "-DMEMGUARD_API_SNAPSHOT=${CMAKE_CURRENT_SOURCE_DIR}/tests/abi/c_api_v0.1.snapshot"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi/check_c_api_snapshot.cmake)
+
     if(MEMGUARD_BUILD_SHARED AND UNIX AND NOT APPLE)
         add_test(NAME memguard.shared_exports
             COMMAND ${CMAKE_COMMAND}
