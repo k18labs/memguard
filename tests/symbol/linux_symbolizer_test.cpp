@@ -22,6 +22,22 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    Elf64_Ehdr native_header{};
+    std::ifstream native_image(argv[0], std::ios::binary);
+    if (!native_image.read(reinterpret_cast<char*>(&native_header), sizeof(native_header))) {
+        std::cerr << "could not read the native ELF fixture header\n";
+        return 1;
+    }
+#if defined(__aarch64__)
+    constexpr auto native_machine = EM_AARCH64;
+#else
+    constexpr auto native_machine = EM_X86_64;
+#endif
+    if (native_header.e_machine != native_machine) {
+        std::cerr << "symbolizer fixture must be a native-architecture ELF image\n";
+        return 1;
+    }
+
     Dl_info module{};
     if (::dladdr(reinterpret_cast<const void*>(&memguard_symbol_fixture), &module) == 0 ||
         module.dli_fbase == nullptr || memguard_symbol_fixture(9) != 10) {

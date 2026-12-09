@@ -41,6 +41,29 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    std::ifstream native_image(argv[1], std::ios::binary);
+    IMAGE_DOS_HEADER native_dos{};
+    DWORD native_signature = 0;
+    IMAGE_FILE_HEADER native_coff{};
+    if (!native_image.read(reinterpret_cast<char*>(&native_dos), sizeof(native_dos)) ||
+        native_dos.e_magic != IMAGE_DOS_SIGNATURE ||
+        !native_image.seekg(native_dos.e_lfanew) ||
+        !native_image.read(reinterpret_cast<char*>(&native_signature), sizeof(native_signature)) ||
+        native_signature != IMAGE_NT_SIGNATURE ||
+        !native_image.read(reinterpret_cast<char*>(&native_coff), sizeof(native_coff))) {
+        std::cerr << "could not read the native PE fixture header\n";
+        return 1;
+    }
+#if defined(_M_ARM64) || defined(__aarch64__)
+    constexpr auto native_machine = IMAGE_FILE_MACHINE_ARM64;
+#else
+    constexpr auto native_machine = IMAGE_FILE_MACHINE_AMD64;
+#endif
+    if (native_coff.Machine != native_machine) {
+        std::cerr << "symbolizer fixture must be a native-architecture PE image\n";
+        return 1;
+    }
+
     const auto runtime_base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
     const auto runtime_address = reinterpret_cast<std::uintptr_t>(&memguard_symbol_fixture);
     if (runtime_base == 0 || runtime_address <= runtime_base ||

@@ -221,12 +221,13 @@ target_link_libraries(memguard_cli PRIVATE memguard_benchmark ${MEMGUARD_BENCH_O
 if(WIN32)
     include(CheckCXXSourceCompiles)
     check_cxx_source_compiles("
-        #if defined(_M_ARM64EC) || (!defined(_M_X64) && !defined(__x86_64__))
-        #error The Windows symbolizer requires x86-64.
+        #if defined(_M_ARM64EC) || (!defined(_M_X64) && !defined(__x86_64__) && \
+                                     !defined(_M_ARM64) && !defined(__aarch64__))
+        #error The Windows symbolizer requires x86-64 or ARM64.
         #endif
         int main() { return 0; }
-    " MEMGUARD_WINDOWS_X64)
-    if(MEMGUARD_WINDOWS_X64)
+    " MEMGUARD_WINDOWS_SUPPORTED_64BIT)
+    if(MEMGUARD_WINDOWS_SUPPORTED_64BIT)
         add_library(memguard_windows_symbolizer OBJECT src/symbol/windows_symbolizer.cpp)
         target_compile_features(memguard_windows_symbolizer PUBLIC cxx_std_20)
         target_include_directories(memguard_windows_symbolizer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/symbol)
@@ -238,13 +239,13 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(CheckCXXSourceCompiles)
     check_cxx_source_compiles("
-        #if !defined(__x86_64__)
-        #error The Linux symbolizer requires x86-64.
+        #if !defined(__x86_64__) && !defined(__aarch64__)
+        #error The Linux symbolizer requires x86-64 or ARM64.
         #endif
         static_assert(sizeof(void*) == 8, \"The Linux symbolizer requires 64-bit addresses.\");
         int main() { return 0; }
-    " MEMGUARD_LINUX_X64)
-    if(MEMGUARD_LINUX_X64)
+    " MEMGUARD_LINUX_SUPPORTED_64BIT)
+    if(MEMGUARD_LINUX_SUPPORTED_64BIT)
         find_package(PkgConfig QUIET)
         if(PkgConfig_FOUND)
             pkg_check_modules(MEMGUARD_LIBDW QUIET IMPORTED_TARGET libdw>=0.171 libelf)
@@ -261,7 +262,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             message(STATUS "Linux offline symbolization: unavailable (libdwfl not found)")
         endif()
     else()
-        message(STATUS "Linux offline symbolization: unavailable (requires x86-64)")
+        message(STATUS "Linux offline symbolization: unavailable (requires x86-64 or ARM64)")
     endif()
 endif()
 target_compile_definitions(memguard_cli PRIVATE MEMGUARD_VERSION="${PROJECT_VERSION}")
