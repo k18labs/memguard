@@ -1,4 +1,5 @@
 #include "memguard/alloc/allocator.hpp"
+#include "report_events.hpp"
 #include "slab_pool.hpp"
 #include "span_pool.hpp"
 
@@ -980,15 +981,22 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
     return true;
 }
 
-bool try_read_event(trace::Event* const event) noexcept {
-    if (!state().events.try_pop(event)) return false;
+bool try_read_raw_event(trace::Event* const event) noexcept {
+    return state().events.try_pop(event);
+}
 
+void resolve_event_module_bases(trace::Event& event) noexcept {
     // Resolve the consumer's copy. The Linux loader lock can be held by code
     // that calls the allocator.
-    const auto frame_count = std::min<std::size_t>(event->stack_depth, event->stack_trace.size());
+    const auto frame_count = std::min<std::size_t>(event.stack_depth, event.stack_trace.size());
     for (std::size_t index = 0; index < frame_count; ++index) {
-        event->stack_module_bases[index] = platform::module_base_for_address(event->stack_trace[index]);
+        event.stack_module_bases[index] = platform::module_base_for_address(event.stack_trace[index]);
     }
+}
+
+bool try_read_event(trace::Event* const event) noexcept {
+    if (!try_read_raw_event(event)) return false;
+    resolve_event_module_bases(*event);
     return true;
 }
 

@@ -22,16 +22,22 @@ namespace memguard::platform {
 #ifdef MEMGUARD_ENABLE_TEST_HOOKS
 namespace {
 std::atomic<std::size_t> module_base_lookups{0};
+thread_local void (*module_base_lookup_hook)() noexcept = nullptr;
 } // namespace
 
 std::size_t testing::module_base_lookup_count() noexcept {
     return module_base_lookups.load(std::memory_order_relaxed);
+}
+
+void testing::set_module_base_lookup_hook(void (*const hook)() noexcept) noexcept {
+    module_base_lookup_hook = hook;
 }
 #endif
 
 std::uint64_t module_base_for_address(const std::uint64_t address) noexcept {
 #ifdef MEMGUARD_ENABLE_TEST_HOOKS
     module_base_lookups.fetch_add(1, std::memory_order_relaxed);
+    if (module_base_lookup_hook != nullptr) module_base_lookup_hook();
 #endif
     if (address == 0) return 0;
 #if defined(_WIN32)

@@ -1,10 +1,58 @@
 #include "memguard/alloc/allocator.hpp"
+#include "memguard/memguard.h"
 #include "memguard/report/json_report.hpp"
 #include "stack_trace_test_hooks.hpp"
 
+#include <filesystem>
 #include <iostream>
 #include <span>
 #include <string>
+
+namespace {
+
+using memguard::platform::testing::set_module_base_lookup_hook;
+
+mg_status_t overlapping_shutdown = MG_STATUS_RESOURCE_FAILURE;
+mg_status_t overlapping_flush = MG_STATUS_RESOURCE_FAILURE;
+
+void attempt_lifecycle_calls_during_lookup() noexcept {
+    set_module_base_lookup_hook(nullptr);
+    overlapping_shutdown = mg_shutdown();
+    overlapping_flush = mg_flush_reports();
+}
+
+bool test_flush_lookup_allows_lifecycle_calls_to_return() {
+    constexpr char output[] = "memguard-stack-trace-event-report";
+    mg_config_t* const config = mg_config_create();
+    const bool initialized = config != nullptr &&
+        mg_config_load_toml(config,
+            "schema_version = 1\n[runtime]\nprofile = \"diagnostic\"\n"
+            "[diagnostics]\noutput = \"./memguard-stack-trace-event-report\"\n") == MG_STATUS_OK &&
+        mg_initialize(config) == MG_STATUS_OK;
+    mg_config_destroy(config);
+    if (!initialized) return false;
+
+    void* const allocation = mg_malloc(48);
+    if (allocation == nullptr) {
+        static_cast<void>(mg_shutdown());
+        return false;
+    }
+    mg_free(allocation);
+    set_module_base_lookup_hook(attempt_lifecycle_calls_during_lookup);
+    const auto flushed = mg_flush_reports();
+    set_module_base_lookup_hook(nullptr);
+    const auto stopped = mg_shutdown();
+    const auto flush_after_shutdown = mg_flush_reports();
+
+    std::error_code ignored;
+    std::filesystem::remove(std::filesystem::path(output) / "memguard-report.json", ignored);
+    std::filesystem::remove(output, ignored);
+    return flushed == MG_STATUS_OK && overlapping_shutdown == MG_STATUS_BUSY &&
+        overlapping_flush == MG_STATUS_BUSY && stopped == MG_STATUS_OK &&
+        flush_after_shutdown == MG_STATUS_NOT_INITIALIZED;
+}
+
+} // namespace
 
 int main() {
     using memguard::platform::testing::module_base_lookup_count;
@@ -73,6 +121,10 @@ int main() {
     if (!memguard::alloc::deallocate(allocation, &error) ||
         !memguard::alloc::shutdown(&error)) {
         std::cerr << "diagnostic allocation cleanup failed\n";
+        return 1;
+    }
+    if (!test_flush_lookup_allows_lifecycle_calls_to_return()) {
+        std::cerr << "report lookup must allow overlapping lifecycle calls to return immediately\n";
         return 1;
     }
     std::cout << "stack trace event tests passed\n";
