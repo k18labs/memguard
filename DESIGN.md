@@ -310,7 +310,7 @@ The current 0.1.0 release candidates establish a pre-stable baseline; they do no
 
 The release checklist and evidence record live in [`docs/release-gates.md`](docs/release-gates.md). A gate may be closed only with its linked evidence; internal scans do not count as independent review, and synthetic benchmarks do not count as representative application evidence.
 
-Initial paired application evidence for vNET's authenticated `GET /v1/networks` control-plane path is published in [`docs/benchmark-results/2026-12-09-vnetd-control-plane/`](docs/benchmark-results/2026-12-09-vnetd-control-plane/). The current Balanced run misses provisional throughput and RSS targets on Windows and WSL2; an isolated Performance-profile comparison is near system throughput but still misses RSS. These are control-plane results, not dataplane or native Linux evidence, and the application-performance gate remains open. See the [profile isolation study](docs/benchmark-results/2026-12-09-vnetd-profile-isolation/README.md).
+Initial paired application evidence for vNET's authenticated `GET /v1/networks` control-plane path is published in [`docs/benchmark-results/2026-12-09-vnetd-control-plane/`](docs/benchmark-results/2026-12-09-vnetd-control-plane/). The current Balanced run misses provisional throughput and RSS targets on native Linux and Windows; an isolated Performance-profile comparison is near system throughput on Windows and WSL2 but still misses RSS. This control-plane endpoint is not a representative stateful workload, and the application-performance gate remains open. See the [profile isolation study](docs/benchmark-results/2026-12-09-vnetd-profile-isolation/README.md).
 
 ## 19. Future research
 

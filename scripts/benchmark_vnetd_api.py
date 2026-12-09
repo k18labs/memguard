@@ -280,7 +280,7 @@ def run_one(
                 },
                 "initial_working_set_bytes": sampler.initial_bytes,
                 "peak_working_set_bytes": sampler.peak_bytes,
-                "log": str(log_path),
+                "log": log_path.relative_to(output_dir).as_posix(),
             }
         finally:
             if memory is not None:

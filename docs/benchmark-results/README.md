@@ -2,7 +2,7 @@
 
 ## Application workloads
 
-- [vNET authenticated control-plane API: Memguard Balanced vs system allocator](2026-12-09-vnetd-control-plane/README.md) — five paired repetitions on Windows and WSL2; the Balanced profile misses provisional throughput and initial-RSS targets. WSL2 is not native Linux.
+- [vNET authenticated control-plane API: Memguard Balanced vs system allocator](2026-12-09-vnetd-control-plane/README.md) — five paired repetitions on native Linux, Windows, and WSL2; the Balanced profile misses provisional throughput and initial-RSS targets. See the report for platform and workload limits.
 - [vNET profile comparison](2026-12-09-vnetd-profile-isolation/README.md) — diagnostic Performance-profile controls on Windows and WSL2. Throughput is near system allocator, but the initial-RSS target is still missed. This does not establish which individual protection or allocator mechanism causes the difference.
 - [vNET configuration-validation CLI](2026-12-09-vnet-validation-win-x64/README.md) — paired Windows process-startup/config-parsing measurements; not a network workload.
 
