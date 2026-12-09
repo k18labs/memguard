@@ -114,14 +114,23 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
                 "runs": [{"allocation_free_pairs_per_second": 10.0,
                           "elapsed_ns": 100,
                           "allocator_version": "unknown"}],
+            }, {
+                "allocator": "memguard",
+                "runs": [{"allocation_free_pairs_per_second": 12.0,
+                          "elapsed_ns": 90,
+                          "allocator_version": "1.0"}],
             }]},
         }
         with tempfile.TemporaryDirectory() as temporary_directory:
             output = Path(temporary_directory)
             benchmark_study._write_summary(output, [scenario], "Windows")
             summary = (output / "summary.md").read_text(encoding="utf-8")
+            summary_json = __import__("json").loads((output / "summary.json").read_text(encoding="utf-8"))
         self.assertIn("# Native Windows allocator benchmark study", summary)
+        self.assertIn("1.20x", summary)
         self.assertIn("do not establish DESIGN.md performance targets", summary)
+        self.assertEqual(summary_json["rows"][1]["throughput_ratio_vs_system_malloc"], 1.2)
+        self.assertAlmostEqual(summary_json["rows"][1]["throughput_change_percent_vs_system_malloc"], 20.0)
 
 
 if __name__ == "__main__":

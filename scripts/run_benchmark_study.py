@@ -223,15 +223,29 @@ def collect_metadata(cli: Path, allocators: list[str], scudo_loaded: bool,
 def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: str) -> None:
     summary_rows = []
     for scenario in scenarios:
+        scenario_rows = []
         for allocator in scenario["result"]["results"]:
             rates = [float(run[RATE_KEYS[scenario["workload"]]]) for run in allocator["runs"]]
-            summary_rows.append({
+            row = {
                 "workload": scenario["workload"],
                 "threads": scenario["threads"],
                 "allocator": allocator["allocator"],
                 "allocator_version": allocator.get("allocator_version"),
                 **summarize_rates(rates),
-            })
+            }
+            scenario_rows.append(row)
+        baseline = next((row for row in scenario_rows if row["allocator"] == "system_malloc"), None)
+        for row in scenario_rows:
+            baseline_rate = baseline["median_per_second"] if baseline else None
+            row["system_malloc_median_per_second"] = baseline_rate
+            row["throughput_ratio_vs_system_malloc"] = (
+                row["median_per_second"] / baseline_rate if baseline_rate else None
+            )
+            row["throughput_change_percent_vs_system_malloc"] = (
+                (row["median_per_second"] / baseline_rate - 1.0) * 100.0
+                if baseline_rate else None
+            )
+            summary_rows.append(row)
     payload = {
         "summary_schema_version": 1,
         "interpretation": "Dispersion describes repeat variability; it is not a pass/fail rule or a performance claim.",
@@ -242,13 +256,17 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
         f"# Native {system} allocator benchmark study", "",
         "Repeated timings are informational. Dispersion is shown for each backend and is not a pass/fail threshold.",
         "All scenarios used the same iteration count and deterministic workload for every allocator.", "",
-        "| Workload | Workers | Allocator | Version | Median / s | Min / s | Max / s | Max/min | CV |",
-        "|---|---:|---|---|---:|---:|---:|---:|---:|",
+        "| Workload | Workers | Allocator | Version | Median / s | vs system | Min / s | Max / s | Max/min | CV |",
+        "|---|---:|---|---|---:|---:|---:|---:|---:|---:|",
     ]
     for row in summary_rows:
+        ratio = row["throughput_ratio_vs_system_malloc"]
+        ratio_display = f"{ratio:.2f}x" if ratio is not None else "n/a"
         lines.append(
             f"| {row['workload']} | {row['threads']} | {row['allocator']} | {row['allocator_version'] or 'unknown'} | "
-            f"{row['median_per_second']:.2f} | {row['minimum_per_second']:.2f} | "
+            f"{row['median_per_second']:.2f} | "
+            f"{ratio_display} | "
+            f"{row['minimum_per_second']:.2f} | "
             f"{row['maximum_per_second']:.2f} | {row['max_over_min']:.2f}x | "
             f"{row['coefficient_of_variation']:.3f} |"
         )
