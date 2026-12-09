@@ -24,6 +24,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <winnt.h>
+#include "pe_machine.hpp"
 #else
 #include "elf_machine.hpp"
 #include <elf.h>
@@ -102,7 +103,7 @@ bool has_memguard_dependency(const std::filesystem::path& executable) {
     IMAGE_OPTIONAL_HEADER64 optional_header{};
     if (!reader.read(nt_offset, &signature) || signature != IMAGE_NT_SIGNATURE ||
         !reader.read(nt_offset + sizeof(signature), &file_header) ||
-        file_header.Machine != IMAGE_FILE_MACHINE_AMD64 ||
+        !detail::supports_pe_machine(file_header.Machine) ||
         !reader.read(nt_offset + sizeof(signature) + sizeof(file_header), &optional_header) ||
         optional_header.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
         file_header.SizeOfOptionalHeader <
