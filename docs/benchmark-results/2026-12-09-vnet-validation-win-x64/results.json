@@ -1,0 +1,1841 @@
+{
+  "schema_version": 1,
+  "created_utc": "2026-12-09T17:53:13.8129268Z",
+  "workload": "vnet validate examples/production.toml",
+  "repetitions_per_backend": 100,
+  "warmups_per_backend": 1,
+  "vnet_commit": "200caf16b2a347992933782493a7bd72775bf198",
+  "memguard_commit": "15421d6a9edd9cb52c60d948d467caabf0524c89",
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: x86_64-pc-windows-msvc\nrelease: 1.100.0\nLLVM version: 23.1.5",
+  "build_profile": "release",
+  "memguard_profile": "balanced",
+  "os": "Microsoft Windows 11 Pro build 26200",
+  "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor           ",
+  "native_library_sha256": "BDAB7FCC7A36BEFD073344A8C0FC7417F55F5A99EA5CCE0A8209254622931194",
+  "binaries": {
+    "memguard_sha256": "8441671515E62AE1C7E028194C4E895FBDB9EBCB6501D5CCC409876311838C18",
+    "system_sha256": "0397B42CF1AD3D0FE2E1FAAAAA84CA2F9704D7EE047E1647E57495AAEB8188E6"
+  },
+  "summary": [
+    {
+      "backend": "system",
+      "runs": 100,
+      "median_elapsed_ms": 22.2085,
+      "p95_elapsed_ms": 23.633,
+      "working_set_samples": 100,
+      "median_peak_working_set_bytes": 5703680,
+      "p95_peak_working_set_bytes": 5820416
+    },
+    {
+      "backend": "memguard-balanced",
+      "runs": 100,
+      "median_elapsed_ms": 26.3525,
+      "p95_elapsed_ms": 28.069,
+      "working_set_samples": 100,
+      "median_peak_working_set_bytes": 5455872,
+      "p95_peak_working_set_bytes": 6602752
+    }
+  ],
+  "raw_runs": [
+    {
+      "backend": "system",
+      "elapsed_ms": 22.213,
+      "peak_working_set_bytes": 5599232,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 1
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.606,
+      "peak_working_set_bytes": 5779456,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 1
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.604,
+      "peak_working_set_bytes": 6709248,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 2
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.057,
+      "peak_working_set_bytes": 5804032,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 2
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.318,
+      "peak_working_set_bytes": 5181440,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 3
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.29,
+      "peak_working_set_bytes": 5509120,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 3
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.04,
+      "peak_working_set_bytes": 5013504,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 4
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.785,
+      "peak_working_set_bytes": 5808128,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 4
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.819,
+      "peak_working_set_bytes": 5574656,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 5
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.006,
+      "peak_working_set_bytes": 9023488,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 5
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 29.978,
+      "peak_working_set_bytes": 4214784,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 6
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.194,
+      "peak_working_set_bytes": 5664768,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 6
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.565,
+      "peak_working_set_bytes": 5804032,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 7
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.753,
+      "peak_working_set_bytes": 5017600,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 7
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.713,
+      "peak_working_set_bytes": 4345856,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 8
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.068,
+      "peak_working_set_bytes": 5812224,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 8
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.156,
+      "peak_working_set_bytes": 5808128,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 9
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.099,
+      "peak_working_set_bytes": 5058560,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 9
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.086,
+      "peak_working_set_bytes": 5308416,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 10
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.239,
+      "peak_working_set_bytes": 5459968,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 10
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.773,
+      "peak_working_set_bytes": 5455872,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 11
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.968,
+      "peak_working_set_bytes": 6086656,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 11
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.994,
+      "peak_working_set_bytes": 5062656,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 12
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.538,
+      "peak_working_set_bytes": 4595712,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 12
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.294,
+      "peak_working_set_bytes": 5066752,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 13
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.002,
+      "peak_working_set_bytes": 4923392,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 13
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.056,
+      "peak_working_set_bytes": 4710400,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 14
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 23.149,
+      "peak_working_set_bytes": 5550080,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 14
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.674,
+      "peak_working_set_bytes": 5660672,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 15
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.983,
+      "peak_working_set_bytes": 5496832,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 15
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.209,
+      "peak_working_set_bytes": 5648384,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 16
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.81,
+      "peak_working_set_bytes": 5812224,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 16
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.321,
+      "peak_working_set_bytes": 5500928,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 17
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.441,
+      "peak_working_set_bytes": 4886528,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 17
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.946,
+      "peak_working_set_bytes": 5914624,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 18
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.883,
+      "peak_working_set_bytes": 5574656,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 18
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.697,
+      "peak_working_set_bytes": 5816320,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 19
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.081,
+      "peak_working_set_bytes": 4988928,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 19
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.728,
+      "peak_working_set_bytes": 5111808,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 20
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.845,
+      "peak_working_set_bytes": 5820416,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 20
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.841,
+      "peak_working_set_bytes": 5455872,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 21
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.659,
+      "peak_working_set_bytes": 6602752,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 21
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.744,
+      "peak_working_set_bytes": 5591040,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 22
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.064,
+      "peak_working_set_bytes": 5812224,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 22
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.387,
+      "peak_working_set_bytes": 5816320,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 23
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.788,
+      "peak_working_set_bytes": 4849664,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 23
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.821,
+      "peak_working_set_bytes": 5697536,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 24
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.612,
+      "peak_working_set_bytes": 5808128,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 24
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.542,
+      "peak_working_set_bytes": 5459968,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 25
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.96,
+      "peak_working_set_bytes": 5865472,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 25
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.718,
+      "peak_working_set_bytes": 4751360,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 26
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.105,
+      "peak_working_set_bytes": 5804032,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 26
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.063,
+      "peak_working_set_bytes": 5812224,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 27
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.39,
+      "peak_working_set_bytes": 5615616,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 27
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.558,
+      "peak_working_set_bytes": 5021696,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 28
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.238,
+      "peak_working_set_bytes": 5808128,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 28
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.515,
+      "peak_working_set_bytes": 5816320,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 29
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 28.069,
+      "peak_working_set_bytes": 6074368,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 29
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.071,
+      "peak_working_set_bytes": 6107136,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 30
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 23.633,
+      "peak_working_set_bytes": 4603904,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 30
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.435,
+      "peak_working_set_bytes": 5804032,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 31
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.29,
+      "peak_working_set_bytes": 4775936,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 31
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.702,
+      "peak_working_set_bytes": 6045696,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 32
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.234,
+      "peak_working_set_bytes": 5820416,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 32
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.488,
+      "peak_working_set_bytes": 5820416,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 33
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.033,
+      "peak_working_set_bytes": 5922816,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 33
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.164,
+      "peak_working_set_bytes": 6365184,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 34
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.313,
+      "peak_working_set_bytes": 5816320,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 34
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.126,
+      "peak_working_set_bytes": 5812224,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 35
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.03,
+      "peak_working_set_bytes": 6217728,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 35
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.337,
+      "peak_working_set_bytes": 4276224,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 36
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.894,
+      "peak_working_set_bytes": 5816320,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 36
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.789,
+      "peak_working_set_bytes": 5709824,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 37
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.221,
+      "peak_working_set_bytes": 4169728,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 37
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.645,
+      "peak_working_set_bytes": 5414912,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 38
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.431,
+      "peak_working_set_bytes": 5783552,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 38
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.068,
+      "peak_working_set_bytes": 5816320,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 39
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.791,
+      "peak_working_set_bytes": 5591040,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 39
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.84,
+      "peak_working_set_bytes": 5292032,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 40
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.365,
+      "peak_working_set_bytes": 5697536,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 40
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 24.689,
+      "peak_working_set_bytes": 5341184,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 41
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.909,
+      "peak_working_set_bytes": 4886528,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 41
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.92,
+      "peak_working_set_bytes": 6033408,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 42
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.926,
+      "peak_working_set_bytes": 5181440,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 42
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.427,
+      "peak_working_set_bytes": 5607424,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 43
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.373,
+      "peak_working_set_bytes": 5443584,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 43
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.737,
+      "peak_working_set_bytes": 5402624,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 44
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.526,
+      "peak_working_set_bytes": 5816320,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 44
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.488,
+      "peak_working_set_bytes": 5812224,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 45
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.698,
+      "peak_working_set_bytes": 5726208,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 45
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.184,
+      "peak_working_set_bytes": 5750784,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 46
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.739,
+      "peak_working_set_bytes": 5820416,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 46
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.529,
+      "peak_working_set_bytes": 5308416,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 47
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.848,
+      "peak_working_set_bytes": 6029312,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 47
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.632,
+      "peak_working_set_bytes": 7065600,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 48
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.95,
+      "peak_working_set_bytes": 5341184,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 48
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.23,
+      "peak_working_set_bytes": 5476352,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 49
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.306,
+      "peak_working_set_bytes": 5206016,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 49
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.597,
+      "peak_working_set_bytes": 6004736,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 50
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 23.009,
+      "peak_working_set_bytes": 5419008,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 50
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.369,
+      "peak_working_set_bytes": 5464064,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 51
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.904,
+      "peak_working_set_bytes": 5132288,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 51
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.741,
+      "peak_working_set_bytes": 4435968,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 52
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.616,
+      "peak_working_set_bytes": 5812224,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 52
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.642,
+      "peak_working_set_bytes": 5820416,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 53
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.902,
+      "peak_working_set_bytes": 5861376,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 53
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.545,
+      "peak_working_set_bytes": 5890048,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 54
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.213,
+      "peak_working_set_bytes": 5644288,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 54
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 23.66,
+      "peak_working_set_bytes": 5464064,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 55
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.267,
+      "peak_working_set_bytes": 5238784,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 55
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.765,
+      "peak_working_set_bytes": 5865472,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 56
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.862,
+      "peak_working_set_bytes": 5804032,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 56
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.529,
+      "peak_working_set_bytes": 5726208,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 57
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.705,
+      "peak_working_set_bytes": 5148672,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 57
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.496,
+      "peak_working_set_bytes": 6033408,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 58
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.504,
+      "peak_working_set_bytes": 5677056,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 58
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.739,
+      "peak_working_set_bytes": 5554176,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 59
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.597,
+      "peak_working_set_bytes": 4689920,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 59
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.742,
+      "peak_working_set_bytes": 4698112,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 60
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.93,
+      "peak_working_set_bytes": 3690496,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 60
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.464,
+      "peak_working_set_bytes": 3809280,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 61
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.024,
+      "peak_working_set_bytes": 4763648,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 61
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.24,
+      "peak_working_set_bytes": 5890048,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 62
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.957,
+      "peak_working_set_bytes": 5804032,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 62
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.527,
+      "peak_working_set_bytes": 5812224,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 63
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.862,
+      "peak_working_set_bytes": 5902336,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 63
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 29.059,
+      "peak_working_set_bytes": 7954432,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 64
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 26.126,
+      "peak_working_set_bytes": 5451776,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 64
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.978,
+      "peak_working_set_bytes": 5804032,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 65
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.368,
+      "peak_working_set_bytes": 5353472,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 65
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.232,
+      "peak_working_set_bytes": 4771840,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 66
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.25,
+      "peak_working_set_bytes": 5795840,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 66
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.024,
+      "peak_working_set_bytes": 5664768,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 67
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.565,
+      "peak_working_set_bytes": 5517312,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 67
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.542,
+      "peak_working_set_bytes": 5099520,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 68
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.204,
+      "peak_working_set_bytes": 5816320,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 68
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.362,
+      "peak_working_set_bytes": 5816320,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 69
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.778,
+      "peak_working_set_bytes": 4878336,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 69
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.262,
+      "peak_working_set_bytes": 5877760,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 70
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.319,
+      "peak_working_set_bytes": 5816320,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 70
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.947,
+      "peak_working_set_bytes": 5820416,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 71
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.06,
+      "peak_working_set_bytes": 4771840,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 71
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.501,
+      "peak_working_set_bytes": 6569984,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 72
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.38,
+      "peak_working_set_bytes": 5419008,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 72
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.689,
+      "peak_working_set_bytes": 5464064,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 73
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.001,
+      "peak_working_set_bytes": 4714496,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 73
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.904,
+      "peak_working_set_bytes": 4845568,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 74
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.012,
+      "peak_working_set_bytes": 5820416,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 74
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.686,
+      "peak_working_set_bytes": 5185536,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 75
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.958,
+      "peak_working_set_bytes": 5718016,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 75
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.706,
+      "peak_working_set_bytes": 6258688,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 76
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.394,
+      "peak_working_set_bytes": 3584000,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 76
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.19,
+      "peak_working_set_bytes": 5738496,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 77
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 30.365,
+      "peak_working_set_bytes": 7467008,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 77
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.742,
+      "peak_working_set_bytes": 6299648,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 78
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 25.485,
+      "peak_working_set_bytes": 3207168,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 78
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 27.166,
+      "peak_working_set_bytes": 4845568,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 79
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 35.611,
+      "peak_working_set_bytes": 5541888,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 79
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 30.831,
+      "peak_working_set_bytes": 5005312,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 80
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 23.504,
+      "peak_working_set_bytes": 4591616,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 80
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.048,
+      "peak_working_set_bytes": 5574656,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 81
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.744,
+      "peak_working_set_bytes": 4153344,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 81
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.434,
+      "peak_working_set_bytes": 5726208,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 82
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.388,
+      "peak_working_set_bytes": 32768,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 82
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 23.016,
+      "peak_working_set_bytes": 5746688,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 83
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.888,
+      "peak_working_set_bytes": 6598656,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 83
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.47,
+      "peak_working_set_bytes": 6385664,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 84
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.3,
+      "peak_working_set_bytes": 5816320,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 84
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.765,
+      "peak_working_set_bytes": 5812224,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 85
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.434,
+      "peak_working_set_bytes": 4882432,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 85
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.228,
+      "peak_working_set_bytes": 5890048,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 86
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.388,
+      "peak_working_set_bytes": 5812224,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 86
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 23.147,
+      "peak_working_set_bytes": 5812224,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 87
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.712,
+      "peak_working_set_bytes": 5468160,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 87
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.133,
+      "peak_working_set_bytes": 4919296,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 88
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.044,
+      "peak_working_set_bytes": 5554176,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 88
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.953,
+      "peak_working_set_bytes": 3731456,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 89
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.064,
+      "peak_working_set_bytes": 4018176,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 89
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.787,
+      "peak_working_set_bytes": 5095424,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 90
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.938,
+      "peak_working_set_bytes": 5820416,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 90
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.677,
+      "peak_working_set_bytes": 5459968,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 91
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.455,
+      "peak_working_set_bytes": 4583424,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 91
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.272,
+      "peak_working_set_bytes": 5816320,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 92
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.485,
+      "peak_working_set_bytes": 5607424,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 92
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.413,
+      "peak_working_set_bytes": 5816320,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 93
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.063,
+      "peak_working_set_bytes": 5632000,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 93
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.618,
+      "peak_working_set_bytes": 5836800,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 94
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.831,
+      "peak_working_set_bytes": 5734400,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 94
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.694,
+      "peak_working_set_bytes": 5554176,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 95
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.957,
+      "peak_working_set_bytes": 4345856,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 95
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 25.713,
+      "peak_working_set_bytes": 5017600,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 96
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.636,
+      "peak_working_set_bytes": 5492736,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 96
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.988,
+      "peak_working_set_bytes": 5382144,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 97
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.075,
+      "peak_working_set_bytes": 5771264,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 97
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.076,
+      "peak_working_set_bytes": 4259840,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 98
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.884,
+      "peak_working_set_bytes": 5586944,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 98
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 21.488,
+      "peak_working_set_bytes": 5816320,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 99
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 26.521,
+      "peak_working_set_bytes": 4599808,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 99
+    },
+    {
+      "backend": "memguard-balanced",
+      "elapsed_ms": 27.99,
+      "peak_working_set_bytes": 4915200,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 100
+    },
+    {
+      "backend": "system",
+      "elapsed_ms": 22.418,
+      "peak_working_set_bytes": 5677056,
+      "exit_code": 0,
+      "stdout": "valid: production",
+      "stderr": "",
+      "pair": 100
+    }
+  ]
+}
