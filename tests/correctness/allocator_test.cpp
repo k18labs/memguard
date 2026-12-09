@@ -146,6 +146,46 @@ void test_slab_quarantine_is_logical_and_block_sized() {
     expect(alloc::shutdown(&error), "shutdown flushes mapping and slab quarantine");
 }
 
+void test_quarantine_ring_saturates_and_evicts_oldest() {
+    using namespace memguard;
+    constexpr std::size_t quarantine_capacity = 4096;
+    constexpr std::size_t allocation_count = quarantine_capacity + 8;
+    policy::RuntimeConfig config{};
+    config.quarantine = true;
+    config.quarantine_max_bytes = 1024 * 1024;
+    config.stack_traces = policy::StackTraceMode::off;
+    alloc::Error error{};
+    expect(alloc::initialize(config, &error), "runtime initializes for quarantine saturation");
+
+    std::array<void*, allocation_count> allocations{};
+    bool operations_succeeded = true;
+    for (auto& pointer : allocations) {
+        pointer = alloc::allocate(8, 16, false, &error);
+        if (pointer == nullptr) {
+            operations_succeeded = false;
+            break;
+        }
+    }
+    for (void* pointer : allocations) {
+        if (pointer != nullptr && !alloc::deallocate(pointer, &error)) {
+            operations_succeeded = false;
+        }
+    }
+    expect(operations_succeeded,
+           "more allocations than the quarantine ring capacity can be released");
+
+    alloc::Statistics stats{};
+    expect(alloc::get_statistics(&stats, &error) && stats.live_allocations == 0 &&
+               stats.live_bytes == 0 && stats.quarantined_bytes <= config.quarantine_max_bytes,
+           "quarantine accounting remains bounded after oldest-entry eviction");
+    expect(!alloc::deallocate(allocations.back(), &error) && error == alloc::Error::double_free,
+           "newest released allocation remains protected after ring saturation");
+    expect(alloc::validate_heap(&error), "heap remains valid after quarantine ring saturation");
+    trace::Event discarded_event{};
+    while (alloc::try_read_event(&discarded_event)) {}
+    expect(alloc::shutdown(&error), "shutdown flushes the saturated quarantine ring");
+}
+
 void test_all_guard_mode_uses_dedicated_mappings() {
     using namespace memguard;
     policy::RuntimeConfig config{};
@@ -687,6 +727,7 @@ int main() {
     test_errors_and_event_reporting();
     test_allocator_routes_small_requests_to_shared_slabs();
     test_slab_quarantine_is_logical_and_block_sized();
+    test_quarantine_ring_saturates_and_evicts_oldest();
     test_all_guard_mode_uses_dedicated_mappings();
     test_allocator_routes_medium_requests_to_spans();
     test_quarantine_and_redzone_detection();

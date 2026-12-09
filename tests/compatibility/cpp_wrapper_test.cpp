@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <limits>
+#include <map>
 #include <new>
 #include <vector>
 
@@ -39,6 +41,30 @@ int main() {
         if (aligned_values[0].value != 31 ||
             reinterpret_cast<std::uintptr_t>(aligned_values.data()) % alignof(OverAlignedValue) != 0)
             return 6;
+
+        using AlignedMapValue = std::pair<const int, OverAlignedValue>;
+        using AlignedMap = std::map<int, OverAlignedValue, std::less<int>,
+                                    memguard::Allocator<AlignedMapValue>>;
+        AlignedMap aligned_map;
+        aligned_map.emplace(7, OverAlignedValue{41});
+        aligned_map.emplace(11, OverAlignedValue{43});
+        const auto map_entry = aligned_map.find(7);
+        if (map_entry == aligned_map.end() || map_entry->second.value != 41 ||
+            reinterpret_cast<std::uintptr_t>(&map_entry->second) % alignof(OverAlignedValue) != 0)
+            return 11;
+        AlignedMap copied_map(aligned_map);
+        if (copied_map.size() != 2 || copied_map.at(11).value != 43) return 12;
+        copied_map.erase(7);
+        if (copied_map.size() != 1 || copied_map.begin()->first != 11) return 13;
+
+        memguard::Allocator<int> bounded_allocator;
+        bool rejected_oversized_count = false;
+        try {
+            static_cast<void>(bounded_allocator.allocate(bounded_allocator.max_size() + 1));
+        } catch (const std::bad_array_new_length&) {
+            rejected_oversized_count = true;
+        }
+        if (!rejected_oversized_count) return 14;
 
         auto zeroed = memguard::allocate_zeroed_bytes(16);
         for (std::size_t index = 0; index < zeroed.size(); ++index) {
