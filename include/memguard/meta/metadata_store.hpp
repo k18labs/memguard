@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -8,6 +9,9 @@
 namespace memguard::meta {
 
 inline constexpr std::size_t kMaximumRecords = 16'384;
+inline constexpr std::size_t kMetadataShardCount = 16;
+inline constexpr std::size_t kRecordsPerMetadataShard =
+    kMaximumRecords / kMetadataShardCount;
 
 enum class LifecycleState : std::uint8_t {
     empty,
@@ -47,6 +51,9 @@ public:
     [[nodiscard]] bool insert(const AllocationRecord& record) noexcept;
     [[nodiscard]] bool find(void* user_pointer, AllocationRecord* record) const noexcept;
     [[nodiscard]] bool mark_released(void* user_pointer) noexcept;
+    [[nodiscard]] bool mark_released(void* user_pointer,
+                                     std::uint64_t expected_generation,
+                                     std::size_t expected_owner_index) noexcept;
     [[nodiscard]] bool mark_quarantined(void* user_pointer) noexcept;
     // Call only after the allocation's OS mapping has been released or its backing slot is safe
     // to reuse. This transition permits the fixed table entry to be overwritten.
@@ -57,13 +64,24 @@ public:
     [[nodiscard]] bool visit_records(RecordVisitor visitor, void* context) const noexcept;
 
 private:
-    [[nodiscard]] std::size_t find_slot(void* user_pointer) const noexcept;
+    struct Shard {
+        mutable std::mutex mutex;
+        std::array<AllocationRecord, kRecordsPerMetadataShard> records{};
+        std::size_t active_allocation_count{0};
+        std::size_t reusable_record_count{0};
+    };
 
-    mutable std::mutex mutex_;
-    std::array<AllocationRecord, kMaximumRecords> records_{};
-    std::size_t active_allocation_count_{0};
-    std::size_t active_requested_bytes_{0};
-    std::size_t reusable_record_count_{0};
+    [[nodiscard]] static std::size_t shard_index(void* user_pointer) noexcept;
+    [[nodiscard]] static std::size_t shard_hash(void* user_pointer) noexcept;
+    [[nodiscard]] static std::size_t find_slot(const Shard& shard,
+                                               void* user_pointer) noexcept;
+    [[nodiscard]] bool mark_released_impl(void* user_pointer,
+                                          bool check_identity,
+                                          std::uint64_t expected_generation,
+                                          std::size_t expected_owner_index) noexcept;
+
+    std::array<Shard, kMetadataShardCount> shards_{};
+    std::atomic<std::size_t> active_requested_bytes_{0};
 };
 
 [[nodiscard]] MetadataStore& global_metadata_store() noexcept;

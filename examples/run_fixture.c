@@ -23,6 +23,17 @@ static void host_access_fault_handler(int signal_number) {
 }
 #endif
 
+static size_t system_page_size(void) {
+#if defined(_WIN32)
+    SYSTEM_INFO info;
+    GetSystemInfo(&info);
+    return (size_t)info.dwPageSize;
+#else
+    const long page_size = sysconf(_SC_PAGESIZE);
+    return page_size > 0 ? (size_t)page_size : 0;
+#endif
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "--expect-host-access-handler") == 0) {
 #if defined(_WIN32)
@@ -39,6 +50,44 @@ int main(int argc, char **argv) {
         return 36;
     }
     if (mg_initialize(NULL) != MG_STATUS_OK) return 20;
+    if (argc > 1 && strcmp(argv[1], "--expect-fatal-invalid-free") == 0) {
+        mg_free((void *)(uintptr_t)1);
+        return 42;
+    }
+    if (argc > 1 && strcmp(argv[1], "--expect-fatal-double-free") == 0) {
+        void *const allocation = mg_malloc(32);
+        if (allocation == NULL) return 43;
+        mg_free(allocation);
+        mg_free(allocation);
+        return 44;
+    }
+    if (argc > 1 && strcmp(argv[1], "--expect-fatal-double-free-realloc") == 0) {
+        void *const allocation = mg_malloc(32);
+        if (allocation == NULL) return 45;
+        mg_free(allocation);
+        (void)mg_realloc(allocation, 64);
+        return 46;
+    }
+    if (argc > 1 && strcmp(argv[1], "--expect-guard-page-fault") == 0) {
+        void *allocation = mg_malloc(128);
+        const size_t page_size = system_page_size();
+        if (allocation == NULL || page_size == 0) return 37;
+        const uintptr_t accessible_page = (uintptr_t)allocation & ~((uintptr_t)page_size - 1);
+        volatile unsigned char *const guard_address =
+            (volatile unsigned char *)(accessible_page - 1);
+        *guard_address = 1;
+        return 38;
+    }
+    if (argc > 1 && strcmp(argv[1], "--expect-quarantine-fault") == 0) {
+        void *warmup = mg_malloc(128);
+        if (warmup == NULL) return 39;
+        mg_free(warmup);
+        void *allocation = mg_malloc(1024 * 1024);
+        if (allocation == NULL) return 40;
+        mg_free(allocation);
+        *((volatile unsigned char *)allocation) = 1;
+        return 41;
+    }
     if (argc > 1 && strcmp(argv[1], "--expect-access-fault") == 0) {
         volatile unsigned char *const invalid_address = (volatile unsigned char *)(uintptr_t)1;
         *invalid_address = 1;

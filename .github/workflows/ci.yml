@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
@@ -12,16 +13,20 @@ permissions:
 jobs:
   windows-x64:
     name: Windows x64
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v6
       - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          rust-src-dir: bindings/rust
       - name: Configure
-        run: cmake -S . -B out/build/ci -A x64
+        run: cmake -S . -B out/build/ci -A x64 -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
       - name: Build
         run: cmake --build out/build/ci --config Debug --parallel
       - name: Test
         run: ctest --test-dir out/build/ci -C Debug --output-on-failure
+      - name: Benchmark smoke tests
+        run: ctest --test-dir out/build/ci -C Debug -R '^memguard.cli.benchmark_schema$' --output-on-failure
       - name: Rust integration
         shell: pwsh
         run: |
@@ -34,12 +39,74 @@ jobs:
 
   linux-x64:
     name: Linux x64
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          rust-src-dir: bindings/rust
+      - name: Install Linux symbolization dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdw-dev
       - name: Configure
-        run: cmake --preset debug
+        run: cmake --preset debug -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
+      - name: Build
+        run: cmake --build --preset debug --parallel
+      - name: Test
+        run: ctest --preset debug
+      - name: Benchmark smoke tests
+        run: ctest --test-dir out/build/debug -R '^memguard.cli.benchmark_schema$' --output-on-failure
+      - name: Test with sanitizers
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          cmake --preset sanitizer
+          cmake --build --preset sanitizer --parallel
+          ctest --preset sanitizer
+      - name: Build and smoke coverage-guided fuzzers
+        run: |
+          cmake --preset fuzz
+          cmake --build --preset fuzz --target memguard_config_parser_fuzzer memguard_allocation_request_fuzzer --parallel
+          out/build/fuzz/memguard_config_parser_fuzzer -max_len=4096 -max_total_time=10
+          out/build/fuzz/memguard_allocation_request_fuzzer -max_len=16 -max_total_time=10
+      - name: Test with symbol lookup unavailable
+        run: |
+          cmake --preset debug -B out/build/no-libdw -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON
+          cmake --build out/build/no-libdw --target memguard_cli --parallel
+          ctest --test-dir out/build/no-libdw -R '^memguard.cli.symbolize$' --output-on-failure
+      - name: Check 32-bit target disables symbol lookup
+        run: |
+          # Compile-only configure probes avoid requiring 32-bit system libraries.
+          cmake --preset debug -B out/build/cli-i386 -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
+          if grep -F 'MEMGUARD_HAS_LINUX_SYMBOLIZATION' out/build/cli-i386/build.ninja; then
+            exit 1
+          fi
+      - name: Rust integration
+        env:
+          RUSTFLAGS: -L native=${{ github.workspace }}/out/build/debug
+          LD_LIBRARY_PATH: ${{ github.workspace }}/out/build/debug
+        run: |
+          cargo test --manifest-path bindings/rust/Cargo.toml
+          cargo test --manifest-path bindings/rust/Cargo.toml --features global-allocator
+
+  linux-x64-compat:
+    name: Linux x64 compatibility (Ubuntu 22.04)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          rust-src-dir: bindings/rust
+      - name: Install Linux symbolization dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdw-dev
+      - name: Record baseline
+        run: ldd --version
+      - name: Configure
+        run: cmake --preset debug -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
       - name: Build
         run: cmake --build --preset debug --parallel
       - name: Test
@@ -51,3 +118,257 @@ jobs:
         run: |
           cargo test --manifest-path bindings/rust/Cargo.toml
           cargo test --manifest-path bindings/rust/Cargo.toml --features global-allocator
+
+  linux-arm64:
+    name: Linux ARM64
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          rust-src-dir: bindings/rust
+      - name: Install Linux symbolization dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdw-dev
+      - name: Configure
+        run: cmake --preset debug -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
+      - name: Build
+        run: cmake --build --preset debug --parallel
+      - name: Test
+        run: ctest --preset debug
+      - name: Benchmark smoke tests
+        run: ctest --test-dir out/build/debug -R '^memguard.cli.benchmark_schema$' --output-on-failure
+      - name: Rust integration
+        env:
+          RUSTFLAGS: -L native=${{ github.workspace }}/out/build/debug
+          LD_LIBRARY_PATH: ${{ github.workspace }}/out/build/debug
+        run: |
+          cargo test --manifest-path bindings/rust/Cargo.toml
+          cargo test --manifest-path bindings/rust/Cargo.toml --features global-allocator
+
+  windows-arm64:
+    name: Windows ARM64
+    runs-on: windows-11-vs2026-arm
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          rust-src-dir: bindings/rust
+          target: aarch64-pc-windows-msvc
+      - name: Configure
+        run: cmake -S . -B out/build/ci-arm64 -G "Visual Studio 18 2026" -A ARM64 -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
+      - name: Build
+        run: cmake --build out/build/ci-arm64 --config Debug --parallel
+      - name: Test
+        run: ctest --test-dir out/build/ci-arm64 -C Debug --output-on-failure
+      - name: Benchmark smoke tests
+        run: ctest --test-dir out/build/ci-arm64 -C Debug -R '^memguard.cli.benchmark_schema$' --output-on-failure
+      - name: Rust integration
+        shell: pwsh
+        run: |
+          $env:MEMGUARD_LIB_DIR = (Resolve-Path out/build/ci-arm64/Debug).Path
+          $env:Path = "$env:MEMGUARD_LIB_DIR;$env:Path"
+          $env:RUSTFLAGS = "-L native=$env:MEMGUARD_LIB_DIR"
+          cargo test --target aarch64-pc-windows-msvc --manifest-path bindings/rust/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --target aarch64-pc-windows-msvc --manifest-path bindings/rust/Cargo.toml --features global-allocator
+
+  benchmark-study-linux:
+    name: Linux x64 allocator benchmark study
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'benchmark-study')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install local benchmark dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config libdw-dev \
+            libmimalloc-dev libjemalloc-dev libclang-rt-18-dev libsqlite3-dev
+      - name: Configure Release benchmark CLI
+        run: >-
+          cmake -S . -B out/build/benchmark-study -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=ON
+          -DMEMGUARD_BENCH_ENABLE_SQLITE=ON
+      - name: Build benchmark CLI
+        run: >-
+          cmake --build out/build/benchmark-study
+          --target memguard_cli memguard_benchmark_sqlite_test --parallel 2
+      - name: Verify SQLite allocator adapter
+        run: ctest --test-dir out/build/benchmark-study -R '^memguard\.benchmark\.sqlite$' --output-on-failure
+      - name: Locate Scudo shared runtime
+        id: scudo
+        shell: bash
+        run: |
+          runtime="$(find /usr/lib/llvm-18/lib/clang -path '*/lib/linux/libclang_rt.scudo_standalone-x86_64.so' -type f -print -quit)"
+          if [[ -n "$runtime" ]]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "runtime=$runtime" >> "$GITHUB_OUTPUT"
+            echo "Scudo standalone runtime found; the study will verify worker loading."
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Scudo standalone runtime unavailable; Scudo will be omitted."
+          fi
+      - name: Run bounded repeated study
+        shell: bash
+        env:
+          SCUDO_AVAILABLE: ${{ steps.scudo.outputs.available }}
+          SCUDO_RUNTIME: ${{ steps.scudo.outputs.runtime }}
+        run: |
+          args=(
+            --cli out/build/benchmark-study/memguard
+            --output-dir out/benchmark-study
+            --include-sqlite
+          )
+          if [[ "${SCUDO_AVAILABLE:-false}" == "true" ]]; then
+            args+=(--scudo-library "$SCUDO_RUNTIME")
+          fi
+          python3 scripts/run_benchmark_study.py "${args[@]}"
+      - name: Upload raw results and metadata
+        if: always() && hashFiles('out/benchmark-study/**') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: memguard-linux-x64-benchmark-study-${{ github.run_id }}
+          path: out/benchmark-study/
+          if-no-files-found: error
+          retention-days: 30
+
+  benchmark-study-windows:
+    name: Windows x64 allocator benchmark study
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'benchmark-study')
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Configure Release benchmark CLI
+        run: >-
+          cmake -S . -B out/build/benchmark-study-windows -A x64
+          -DMEMGUARD_BUILD_TESTS=OFF
+          -DMEMGUARD_ENABLE_FAULT_NOTIFICATIONS=OFF
+          -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
+      - name: Build benchmark CLI
+        run: >-
+          cmake --build out/build/benchmark-study-windows --config Release
+          --target memguard_cli --parallel 2
+      - name: Run bounded repeated study
+        run: >-
+          python scripts/run_benchmark_study.py
+          --cli out/build/benchmark-study-windows/Release/memguard.exe
+          --output-dir out/benchmark-study-windows
+          --allocators system_malloc memguard memguard_thread_cache memguard_balanced
+          --build-configuration Release
+      - name: Upload raw results and metadata
+        if: always() && hashFiles('out/benchmark-study-windows/**') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: memguard-windows-x64-benchmark-study-${{ github.run_id }}
+          path: out/benchmark-study-windows/
+          if-no-files-found: error
+          retention-days: 30
+
+  allocator-counter-comparison:
+    name: Allocator counter before/after (${{ matrix.os }})
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'benchmark-study')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Test comparison validation and summary helpers
+        run: python -m unittest tests.scripts.test_counter_comparison
+
+      - name: Add before and after worktrees (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          git worktree add --detach out/counter-before-source a7676261fd67569c5ae1f9e8f78bb85f1a406f0c
+          git worktree add --detach out/counter-after-source 4e1559e334dd1c867a7a33952b2f5a1f06f1a60e
+
+      - name: Add before and after worktrees (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          git worktree add --detach out/counter-before-source a7676261fd67569c5ae1f9e8f78bb85f1a406f0c
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git worktree add --detach out/counter-after-source 4e1559e334dd1c867a7a33952b2f5a1f06f1a60e
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Configure and build both revisions (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          for revision in before after; do
+            cmake -S "out/counter-${revision}-source" -B "out/counter-${revision}-build" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release -DMEMGUARD_BUILD_TESTS=OFF -DBUILD_TESTING=OFF \
+              -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
+            cmake --build "out/counter-${revision}-build" --target memguard_cli --parallel 2
+          done
+
+      - name: Configure and build both revisions (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($revision in @('before', 'after')) {
+            cmake -S "out/counter-$revision-source" -B "out/counter-$revision-build" -A x64 `
+              -DMEMGUARD_BUILD_TESTS=OFF -DMEMGUARD_ENABLE_FAULT_NOTIFICATIONS=OFF `
+              -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            cmake --build "out/counter-$revision-build" --config Release --target memguard_cli --parallel 2
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Run same-host repeated comparison (Linux)
+        if: runner.os == 'Linux'
+        env:
+          CXX: c++
+        shell: bash
+        run: |
+          compiler="$(c++ --version | head -n 1)"
+          python scripts/compare_allocator_revisions.py \
+            --before-cli out/counter-before-build/memguard \
+            --after-cli out/counter-after-build/memguard \
+            --before-commit a7676261fd67569c5ae1f9e8f78bb85f1a406f0c \
+            --after-commit 4e1559e334dd1c867a7a33952b2f5a1f06f1a60e \
+            --output-dir out/benchmark-counter-comparison \
+            --compiler-description "$compiler" --repeats 7 --worker-counts 1 4
+
+      - name: Run same-host repeated comparison (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python scripts/compare_allocator_revisions.py `
+            --before-cli out/counter-before-build/Release/memguard.exe `
+            --after-cli out/counter-after-build/Release/memguard.exe `
+            --before-commit a7676261fd67569c5ae1f9e8f78bb85f1a406f0c `
+            --after-commit 4e1559e334dd1c867a7a33952b2f5a1f06f1a60e `
+            --output-dir out/benchmark-counter-comparison `
+            --compiler-description "CMake default compiler for windows-2022" --repeats 7 --worker-counts 1 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload counter comparison results
+        if: always() && hashFiles('out/benchmark-counter-comparison/**') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: memguard-counter-comparison-${{ matrix.os }}-${{ github.run_id }}
+          path: out/benchmark-counter-comparison/
+          if-no-files-found: error
+          retention-days: 30

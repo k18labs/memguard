@@ -1,0 +1,1687 @@
+{
+  "schema_version": 1,
+  "measurement": "fragmentation-study",
+  "profile": "performance",
+  "platform": "Linux",
+  "architecture": "x86-64",
+  "compiler": "GCC 13.3.0",
+  "build_type": "release",
+  "host": {
+    "os_version": "Linux 7.0.0-1018-aws",
+    "cpu_model": "Intel(R) Xeon(R) 6975P-C"
+  },
+  "hardware": {
+    "logical_processors": 4
+  },
+  "process_memory": {
+    "rss_before_bytes": 4706304,
+    "rss_after_bytes": 5541888,
+    "peak_rss_bytes": 18911232
+  },
+  "workload": {
+    "operation": "alternating-medium-span-holes",
+    "live_set_allocations_per_thread": 0,
+    "iterations": 20000,
+    "iterations_per_thread": 20000,
+    "threads": 1,
+    "total_operations_per_run": 20000,
+    "repeats": 7,
+    "population": 512,
+    "population_size_bytes_range": [
+      4096,
+      16384
+    ],
+    "released_fraction": 0.5
+  },
+  "results": [
+    {
+      "allocator": "system_malloc",
+      "protection_profile": null,
+      "allocator_version": null,
+      "threads": 1,
+      "elapsed_ns": 1390254,
+      "fragmentation_probes_per_second": 14385860.43,
+      "sample_count": 7000,
+      "latency_ns": {
+        "p50_ns": 68,
+        "p95_ns": 90,
+        "p99_ns": 107
+      },
+      "request_count": 20000,
+      "allocation_count": 20512,
+      "eviction_count": 0,
+      "update_count": 0,
+      "checksum": 4469393455150305588,
+      "allocator_memory": null,
+      "allocator_fragmentation_at_staged_holes": null,
+      "payload_capacity_slack_sample": {
+        "allocation_count": 512,
+        "requested_bytes": 5202944,
+        "usable_payload_bytes": 5207040,
+        "payload_capacity_slack_bytes": 4096
+      },
+      "runs": [
+        {
+          "elapsed_ns": 1379830,
+          "fragmentation_probes_per_second": 14494539.18,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5207040,
+            "payload_capacity_slack_bytes": 4096
+          },
+          "process_memory": {
+            "rss_before_bytes": 4419584,
+            "rss_after_bytes": 4558848,
+            "peak_rss_bytes": 6520832
+          }
+        },
+        {
+          "elapsed_ns": 1554227,
+          "fragmentation_probes_per_second": 12868133.16,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5207040,
+            "payload_capacity_slack_bytes": 4096
+          },
+          "process_memory": {
+            "rss_before_bytes": 4472832,
+            "rss_after_bytes": 4612096,
+            "peak_rss_bytes": 6574080
+          }
+        },
+        {
+          "elapsed_ns": 1500601,
+          "fragmentation_probes_per_second": 13327993.25,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5207040,
+            "payload_capacity_slack_bytes": 4096
+          },
+          "process_memory": {
+            "rss_before_bytes": 4485120,
+            "rss_after_bytes": 4620288,
+            "peak_rss_bytes": 6557696
+          }
+        },
+        {
+          "elapsed_ns": 1358034,
+          "fragmentation_probes_per_second": 14727171.78,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5207040,
+            "payload_capacity_slack_bytes": 4096
+          },
+          "process_memory": {
+            "rss_before_bytes": 4435968,
+            "rss_after_bytes": 4575232,
+            "peak_rss_bytes": 6537216
+          }
+        },
+        {
+          "elapsed_ns": 1693926,
+          "fragmentation_probes_per_second": 11806891.21,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5207040,
+            "payload_capacity_slack_bytes": 4096
+          },
+          "process_memory": {
+            "rss_before_bytes": 4485120,
+            "rss_after_bytes": 4620288,
+            "peak_rss_bytes": 6557696
+          }
+        },
+        {
+          "elapsed_ns": 1363591,
+          "fragmentation_probes_per_second": 14667154.59,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5207040,
+            "payload_capacity_slack_bytes": 4096
+          },
+          "process_memory": {
+            "rss_before_bytes": 4489216,
+            "rss_after_bytes": 4628480,
+            "peak_rss_bytes": 6590464
+          }
+        },
+        {
+          "elapsed_ns": 1390254,
+          "fragmentation_probes_per_second": 14385860.43,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5207040,
+            "payload_capacity_slack_bytes": 4096
+          },
+          "process_memory": {
+            "rss_before_bytes": 4481024,
+            "rss_after_bytes": 4616192,
+            "peak_rss_bytes": 6578176
+          }
+        }
+      ]
+    },
+    {
+      "allocator": "memguard",
+      "protection_profile": "performance",
+      "allocator_version": "0.1.0",
+      "threads": 1,
+      "elapsed_ns": 3982087,
+      "fragmentation_probes_per_second": 5022491.97,
+      "sample_count": 7000,
+      "latency_ns": {
+        "p50_ns": 144,
+        "p95_ns": 200,
+        "p99_ns": 258
+      },
+      "request_count": 20000,
+      "allocation_count": 20512,
+      "eviction_count": 0,
+      "update_count": 0,
+      "checksum": 4469393455150305588,
+      "allocator_memory": {
+        "peak_live_requested_bytes": 5202944,
+        "live_allocations_after_run": 0,
+        "live_bytes_after_run": 0,
+        "quarantined_bytes_after_run": 0,
+        "span_free_bytes_after_run": 5242880,
+        "span_largest_free_range_bytes_after_run": 1048576,
+        "span_fragmented_free_bytes_after_run": 4194304,
+        "reserved_virtual_bytes_after_run": 5242880,
+        "reserved_overhead_and_free_estimate_bytes_after_run": 5242880
+      },
+      "allocator_fragmentation_at_staged_holes": {
+        "live_allocations": 256,
+        "live_bytes": 2599936,
+        "span_free_bytes": 2639104,
+        "span_largest_free_range_bytes": 31810,
+        "span_fragmented_free_bytes": 2607294,
+        "reserved_virtual_bytes": 5242880
+      },
+      "payload_capacity_slack_sample": {
+        "allocation_count": 512,
+        "requested_bytes": 5202944,
+        "usable_payload_bytes": 5206930,
+        "payload_capacity_slack_bytes": 3986
+      },
+      "runs": [
+        {
+          "elapsed_ns": 3982087,
+          "fragmentation_probes_per_second": 5022491.97,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 5242880,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 4194304,
+            "reserved_virtual_bytes_after_run": 5242880,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5242880
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 2639104,
+            "span_largest_free_range_bytes": 31810,
+            "span_fragmented_free_bytes": 2607294,
+            "reserved_virtual_bytes": 5242880
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5206930,
+            "payload_capacity_slack_bytes": 3986
+          },
+          "process_memory": {
+            "rss_before_bytes": 4452352,
+            "rss_after_bytes": 12484608,
+            "peak_rss_bytes": 14512128
+          }
+        },
+        {
+          "elapsed_ns": 4071805,
+          "fragmentation_probes_per_second": 4911826.57,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 5242880,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 4194304,
+            "reserved_virtual_bytes_after_run": 5242880,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5242880
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 2639104,
+            "span_largest_free_range_bytes": 31810,
+            "span_fragmented_free_bytes": 2607294,
+            "reserved_virtual_bytes": 5242880
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5206930,
+            "payload_capacity_slack_bytes": 3986
+          },
+          "process_memory": {
+            "rss_before_bytes": 4444160,
+            "rss_after_bytes": 12468224,
+            "peak_rss_bytes": 14508032
+          }
+        },
+        {
+          "elapsed_ns": 3898261,
+          "fragmentation_probes_per_second": 5130492.8,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 5242880,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 4194304,
+            "reserved_virtual_bytes_after_run": 5242880,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5242880
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 2639104,
+            "span_largest_free_range_bytes": 31810,
+            "span_fragmented_free_bytes": 2607294,
+            "reserved_virtual_bytes": 5242880
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5206930,
+            "payload_capacity_slack_bytes": 3986
+          },
+          "process_memory": {
+            "rss_before_bytes": 4444160,
+            "rss_after_bytes": 12455936,
+            "peak_rss_bytes": 14491648
+          }
+        },
+        {
+          "elapsed_ns": 4399817,
+          "fragmentation_probes_per_second": 4545643.6,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 5242880,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 4194304,
+            "reserved_virtual_bytes_after_run": 5242880,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5242880
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 2639104,
+            "span_largest_free_range_bytes": 31810,
+            "span_fragmented_free_bytes": 2607294,
+            "reserved_virtual_bytes": 5242880
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5206930,
+            "payload_capacity_slack_bytes": 3986
+          },
+          "process_memory": {
+            "rss_before_bytes": 4435968,
+            "rss_after_bytes": 12390400,
+            "peak_rss_bytes": 14381056
+          }
+        },
+        {
+          "elapsed_ns": 3847527,
+          "fragmentation_probes_per_second": 5198144.16,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 5242880,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 4194304,
+            "reserved_virtual_bytes_after_run": 5242880,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5242880
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 2639104,
+            "span_largest_free_range_bytes": 31810,
+            "span_fragmented_free_bytes": 2607294,
+            "reserved_virtual_bytes": 5242880
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5206930,
+            "payload_capacity_slack_bytes": 3986
+          },
+          "process_memory": {
+            "rss_before_bytes": 4456448,
+            "rss_after_bytes": 12460032,
+            "peak_rss_bytes": 14458880
+          }
+        },
+        {
+          "elapsed_ns": 4028702,
+          "fragmentation_probes_per_second": 4964378.1,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 5242880,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 4194304,
+            "reserved_virtual_bytes_after_run": 5242880,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5242880
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 2639104,
+            "span_largest_free_range_bytes": 31810,
+            "span_fragmented_free_bytes": 2607294,
+            "reserved_virtual_bytes": 5242880
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5206930,
+            "payload_capacity_slack_bytes": 3986
+          },
+          "process_memory": {
+            "rss_before_bytes": 4485120,
+            "rss_after_bytes": 12500992,
+            "peak_rss_bytes": 14532608
+          }
+        },
+        {
+          "elapsed_ns": 3837826,
+          "fragmentation_probes_per_second": 5211283.68,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 5242880,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 4194304,
+            "reserved_virtual_bytes_after_run": 5242880,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5242880
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 2639104,
+            "span_largest_free_range_bytes": 31810,
+            "span_fragmented_free_bytes": 2607294,
+            "reserved_virtual_bytes": 5242880
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5206930,
+            "payload_capacity_slack_bytes": 3986
+          },
+          "process_memory": {
+            "rss_before_bytes": 4489216,
+            "rss_after_bytes": 12484608,
+            "peak_rss_bytes": 14536704
+          }
+        }
+      ]
+    },
+    {
+      "allocator": "memguard_thread_cache",
+      "protection_profile": "performance",
+      "allocator_version": "0.1.0",
+      "threads": 1,
+      "elapsed_ns": 3749501,
+      "fragmentation_probes_per_second": 5334043.12,
+      "sample_count": 7000,
+      "latency_ns": {
+        "p50_ns": 140,
+        "p95_ns": 167,
+        "p99_ns": 203
+      },
+      "request_count": 20000,
+      "allocation_count": 20512,
+      "eviction_count": 0,
+      "update_count": 0,
+      "checksum": 4469393455150305588,
+      "allocator_memory": {
+        "peak_live_requested_bytes": 5202944,
+        "live_allocations_after_run": 0,
+        "live_bytes_after_run": 0,
+        "quarantined_bytes_after_run": 0,
+        "span_free_bytes_after_run": 5242880,
+        "span_largest_free_range_bytes_after_run": 1048576,
+        "span_fragmented_free_bytes_after_run": 4194304,
+        "reserved_virtual_bytes_after_run": 5242880,
+        "reserved_overhead_and_free_estimate_bytes_after_run": 5242880
+      },
+      "allocator_fragmentation_at_staged_holes": {
+        "live_allocations": 256,
+        "live_bytes": 2599936,
+        "span_free_bytes": 2639104,
+        "span_largest_free_range_bytes": 31810,
+        "span_fragmented_free_bytes": 2607294,
+        "reserved_virtual_bytes": 5242880
+      },
+      "payload_capacity_slack_sample": {
+        "allocation_count": 512,
+        "requested_bytes": 5202944,
+        "usable_payload_bytes": 5206930,
+        "payload_capacity_slack_bytes": 3986
+      },
+      "runs": [
+        {
+          "elapsed_ns": 3759638,
+          "fragmentation_probes_per_second": 5319661.1,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 5242880,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 4194304,
+            "reserved_virtual_bytes_after_run": 5242880,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5242880
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 2639104,
+            "span_largest_free_range_bytes": 31810,
+            "span_fragmented_free_bytes": 2607294,
+            "reserved_virtual_bytes": 5242880
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5206930,
+            "payload_capacity_slack_bytes": 3986
+          },
+          "process_memory": {
+            "rss_before_bytes": 4472832,
+            "rss_after_bytes": 12480512,
+            "peak_rss_bytes": 14536704
+          }
+        },
+        {
+          "elapsed_ns": 3691328,
+          "fragmentation_probes_per_second": 5418104.27,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 5242880,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 4194304,
+            "reserved_virtual_bytes_after_run": 5242880,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5242880
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 2639104,
+            "span_largest_free_range_bytes": 31810,
+            "span_fragmented_free_bytes": 2607294,
+            "reserved_virtual_bytes": 5242880
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5206930,
+            "payload_capacity_slack_bytes": 3986
+          },
+          "process_memory": {
+            "rss_before_bytes": 4448256,
+            "rss_after_bytes": 12476416,
+            "peak_rss_bytes": 14491648
+          }
+        },
+        {
+          "elapsed_ns": 3725321,
+          "fragmentation_probes_per_second": 5368664.87,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 5242880,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 4194304,
+            "reserved_virtual_bytes_after_run": 5242880,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5242880
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 2639104,
+            "span_largest_free_range_bytes": 31810,
+            "span_fragmented_free_bytes": 2607294,
+            "reserved_virtual_bytes": 5242880
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5206930,
+            "payload_capacity_slack_bytes": 3986
+          },
+          "process_memory": {
+            "rss_before_bytes": 4444160,
+            "rss_after_bytes": 12451840,
+            "peak_rss_bytes": 14487552
+          }
+        },
+        {
+          "elapsed_ns": 3749501,
+          "fragmentation_probes_per_second": 5334043.12,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 5242880,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 4194304,
+            "reserved_virtual_bytes_after_run": 5242880,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5242880
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 2639104,
+            "span_largest_free_range_bytes": 31810,
+            "span_fragmented_free_bytes": 2607294,
+            "reserved_virtual_bytes": 5242880
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5206930,
+            "payload_capacity_slack_bytes": 3986
+          },
+          "process_memory": {
+            "rss_before_bytes": 4468736,
+            "rss_after_bytes": 12472320,
+            "peak_rss_bytes": 14434304
+          }
+        },
+        {
+          "elapsed_ns": 3858526,
+          "fragmentation_probes_per_second": 5183326.48,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 5242880,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 4194304,
+            "reserved_virtual_bytes_after_run": 5242880,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5242880
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 2639104,
+            "span_largest_free_range_bytes": 31810,
+            "span_fragmented_free_bytes": 2607294,
+            "reserved_virtual_bytes": 5242880
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5206930,
+            "payload_capacity_slack_bytes": 3986
+          },
+          "process_memory": {
+            "rss_before_bytes": 4456448,
+            "rss_after_bytes": 12455936,
+            "peak_rss_bytes": 14458880
+          }
+        },
+        {
+          "elapsed_ns": 3577368,
+          "fragmentation_probes_per_second": 5590702.44,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 5242880,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 4194304,
+            "reserved_virtual_bytes_after_run": 5242880,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5242880
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 2639104,
+            "span_largest_free_range_bytes": 31810,
+            "span_fragmented_free_bytes": 2607294,
+            "reserved_virtual_bytes": 5242880
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5206930,
+            "payload_capacity_slack_bytes": 3986
+          },
+          "process_memory": {
+            "rss_before_bytes": 4435968,
+            "rss_after_bytes": 12414976,
+            "peak_rss_bytes": 14381056
+          }
+        },
+        {
+          "elapsed_ns": 3860413,
+          "fragmentation_probes_per_second": 5180792.83,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 5242880,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 4194304,
+            "reserved_virtual_bytes_after_run": 5242880,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 5242880
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 2639104,
+            "span_largest_free_range_bytes": 31810,
+            "span_fragmented_free_bytes": 2607294,
+            "reserved_virtual_bytes": 5242880
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5206930,
+            "payload_capacity_slack_bytes": 3986
+          },
+          "process_memory": {
+            "rss_before_bytes": 4452352,
+            "rss_after_bytes": 12525568,
+            "peak_rss_bytes": 14643200
+          }
+        }
+      ]
+    },
+    {
+      "allocator": "memguard_balanced",
+      "protection_profile": "balanced",
+      "allocator_version": "0.1.0",
+      "threads": 1,
+      "elapsed_ns": 123940263,
+      "fragmentation_probes_per_second": 161368.06,
+      "sample_count": 7000,
+      "latency_ns": {
+        "p50_ns": 6662,
+        "p95_ns": 9796,
+        "p99_ns": 12102
+      },
+      "request_count": 20000,
+      "allocation_count": 20512,
+      "eviction_count": 0,
+      "update_count": 0,
+      "checksum": 4469393455150305588,
+      "allocator_memory": {
+        "peak_live_requested_bytes": 5202944,
+        "live_allocations_after_run": 0,
+        "live_bytes_after_run": 0,
+        "quarantined_bytes_after_run": 53020226,
+        "span_free_bytes_after_run": 4884926,
+        "span_largest_free_range_bytes_after_run": 1048576,
+        "span_fragmented_free_bytes_after_run": 3836350,
+        "reserved_virtual_bytes_after_run": 57905152,
+        "reserved_overhead_and_free_estimate_bytes_after_run": 4884926
+      },
+      "allocator_fragmentation_at_staged_holes": {
+        "live_allocations": 256,
+        "live_bytes": 2599936,
+        "span_free_bytes": 246696,
+        "span_largest_free_range_bytes": 3910,
+        "span_fragmented_free_bytes": 242786,
+        "reserved_virtual_bytes": 55603200
+      },
+      "payload_capacity_slack_sample": {
+        "allocation_count": 512,
+        "requested_bytes": 5202944,
+        "usable_payload_bytes": 5202944,
+        "payload_capacity_slack_bytes": 0
+      },
+      "runs": [
+        {
+          "elapsed_ns": 123780848,
+          "fragmentation_probes_per_second": 161575.88,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 53020226,
+            "span_free_bytes_after_run": 4884926,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3836350,
+            "reserved_virtual_bytes_after_run": 57905152,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 4884926
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 246696,
+            "span_largest_free_range_bytes": 3910,
+            "span_fragmented_free_bytes": 242786,
+            "reserved_virtual_bytes": 55603200
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5202944,
+            "payload_capacity_slack_bytes": 0
+          },
+          "process_memory": {
+            "rss_before_bytes": 4485120,
+            "rss_after_bytes": 12836864,
+            "peak_rss_bytes": 49541120
+          }
+        },
+        {
+          "elapsed_ns": 123980225,
+          "fragmentation_probes_per_second": 161316.05,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 53020226,
+            "span_free_bytes_after_run": 4884926,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3836350,
+            "reserved_virtual_bytes_after_run": 57905152,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 4884926
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 246696,
+            "span_largest_free_range_bytes": 3910,
+            "span_fragmented_free_bytes": 242786,
+            "reserved_virtual_bytes": 55603200
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5202944,
+            "payload_capacity_slack_bytes": 0
+          },
+          "process_memory": {
+            "rss_before_bytes": 4435968,
+            "rss_after_bytes": 12771328,
+            "peak_rss_bytes": 49475584
+          }
+        },
+        {
+          "elapsed_ns": 123270932,
+          "fragmentation_probes_per_second": 162244.25,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 53020226,
+            "span_free_bytes_after_run": 4884926,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3836350,
+            "reserved_virtual_bytes_after_run": 57905152,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 4884926
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 246696,
+            "span_largest_free_range_bytes": 3910,
+            "span_fragmented_free_bytes": 242786,
+            "reserved_virtual_bytes": 55603200
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5202944,
+            "payload_capacity_slack_bytes": 0
+          },
+          "process_memory": {
+            "rss_before_bytes": 4489216,
+            "rss_after_bytes": 12824576,
+            "peak_rss_bytes": 49528832
+          }
+        },
+        {
+          "elapsed_ns": 123940263,
+          "fragmentation_probes_per_second": 161368.06,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 53020226,
+            "span_free_bytes_after_run": 4884926,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3836350,
+            "reserved_virtual_bytes_after_run": 57905152,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 4884926
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 246696,
+            "span_largest_free_range_bytes": 3910,
+            "span_fragmented_free_bytes": 242786,
+            "reserved_virtual_bytes": 55603200
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5202944,
+            "payload_capacity_slack_bytes": 0
+          },
+          "process_memory": {
+            "rss_before_bytes": 4481024,
+            "rss_after_bytes": 12816384,
+            "peak_rss_bytes": 49520640
+          }
+        },
+        {
+          "elapsed_ns": 125083988,
+          "fragmentation_probes_per_second": 159892.57,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 53020226,
+            "span_free_bytes_after_run": 4884926,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3836350,
+            "reserved_virtual_bytes_after_run": 57905152,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 4884926
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 246696,
+            "span_largest_free_range_bytes": 3910,
+            "span_fragmented_free_bytes": 242786,
+            "reserved_virtual_bytes": 55603200
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5202944,
+            "payload_capacity_slack_bytes": 0
+          },
+          "process_memory": {
+            "rss_before_bytes": 4485120,
+            "rss_after_bytes": 12820480,
+            "peak_rss_bytes": 49524736
+          }
+        },
+        {
+          "elapsed_ns": 122944107,
+          "fragmentation_probes_per_second": 162675.55,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 53020226,
+            "span_free_bytes_after_run": 4884926,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3836350,
+            "reserved_virtual_bytes_after_run": 57905152,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 4884926
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 246696,
+            "span_largest_free_range_bytes": 3910,
+            "span_fragmented_free_bytes": 242786,
+            "reserved_virtual_bytes": 55603200
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5202944,
+            "payload_capacity_slack_bytes": 0
+          },
+          "process_memory": {
+            "rss_before_bytes": 4452352,
+            "rss_after_bytes": 12754944,
+            "peak_rss_bytes": 49451008
+          }
+        },
+        {
+          "elapsed_ns": 125698105,
+          "fragmentation_probes_per_second": 159111.39,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 5202944,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 53020226,
+            "span_free_bytes_after_run": 4884926,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 3836350,
+            "reserved_virtual_bytes_after_run": 57905152,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 4884926
+          },
+          "allocator_fragmentation_at_staged_holes": {
+            "live_allocations": 256,
+            "live_bytes": 2599936,
+            "span_free_bytes": 246696,
+            "span_largest_free_range_bytes": 3910,
+            "span_fragmented_free_bytes": 242786,
+            "reserved_virtual_bytes": 55603200
+          },
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5202944,
+            "payload_capacity_slack_bytes": 0
+          },
+          "process_memory": {
+            "rss_before_bytes": 4481024,
+            "rss_after_bytes": 12800000,
+            "peak_rss_bytes": 49426432
+          }
+        }
+      ]
+    },
+    {
+      "allocator": "mimalloc",
+      "protection_profile": null,
+      "allocator_version": "0.2.12",
+      "threads": 1,
+      "elapsed_ns": 2000785,
+      "fragmentation_probes_per_second": 9996076.54,
+      "sample_count": 7000,
+      "latency_ns": {
+        "p50_ns": 56,
+        "p95_ns": 74,
+        "p99_ns": 96
+      },
+      "request_count": 20000,
+      "allocation_count": 20512,
+      "eviction_count": 0,
+      "update_count": 0,
+      "checksum": 4469393455150305588,
+      "allocator_memory": null,
+      "allocator_fragmentation_at_staged_holes": null,
+      "payload_capacity_slack_sample": {
+        "allocation_count": 512,
+        "requested_bytes": 5202944,
+        "usable_payload_bytes": 5828608,
+        "payload_capacity_slack_bytes": 625664
+      },
+      "runs": [
+        {
+          "elapsed_ns": 1986208,
+          "fragmentation_probes_per_second": 10069438.85,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5828608,
+            "payload_capacity_slack_bytes": 625664
+          },
+          "process_memory": {
+            "rss_before_bytes": 4497408,
+            "rss_after_bytes": 9265152,
+            "peak_rss_bytes": 9297920
+          }
+        },
+        {
+          "elapsed_ns": 2084227,
+          "fragmentation_probes_per_second": 9595883.75,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5828608,
+            "payload_capacity_slack_bytes": 625664
+          },
+          "process_memory": {
+            "rss_before_bytes": 4481024,
+            "rss_after_bytes": 9248768,
+            "peak_rss_bytes": 9281536
+          }
+        },
+        {
+          "elapsed_ns": 2040722,
+          "fragmentation_probes_per_second": 9800452.98,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5828608,
+            "payload_capacity_slack_bytes": 625664
+          },
+          "process_memory": {
+            "rss_before_bytes": 4481024,
+            "rss_after_bytes": 9248768,
+            "peak_rss_bytes": 9281536
+          }
+        },
+        {
+          "elapsed_ns": 2000785,
+          "fragmentation_probes_per_second": 9996076.54,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5828608,
+            "payload_capacity_slack_bytes": 625664
+          },
+          "process_memory": {
+            "rss_before_bytes": 4431872,
+            "rss_after_bytes": 9199616,
+            "peak_rss_bytes": 9228288
+          }
+        },
+        {
+          "elapsed_ns": 1821804,
+          "fragmentation_probes_per_second": 10978129.37,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5828608,
+            "payload_capacity_slack_bytes": 625664
+          },
+          "process_memory": {
+            "rss_before_bytes": 4485120,
+            "rss_after_bytes": 9252864,
+            "peak_rss_bytes": 9281536
+          }
+        },
+        {
+          "elapsed_ns": 2005761,
+          "fragmentation_probes_per_second": 9971277.73,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5828608,
+            "payload_capacity_slack_bytes": 625664
+          },
+          "process_memory": {
+            "rss_before_bytes": 4493312,
+            "rss_after_bytes": 9261056,
+            "peak_rss_bytes": 9293824
+          }
+        },
+        {
+          "elapsed_ns": 1685598,
+          "fragmentation_probes_per_second": 11865225.28,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5828608,
+            "payload_capacity_slack_bytes": 625664
+          },
+          "process_memory": {
+            "rss_before_bytes": 4452352,
+            "rss_after_bytes": 9220096,
+            "peak_rss_bytes": 9252864
+          }
+        }
+      ]
+    },
+    {
+      "allocator": "jemalloc",
+      "protection_profile": null,
+      "allocator_version": "5.3.0-0-g54eaed1d8b56b1aa528be3bdd1877e59c56fa90c",
+      "threads": 1,
+      "elapsed_ns": 2328187,
+      "fragmentation_probes_per_second": 8590375.26,
+      "sample_count": 7000,
+      "latency_ns": {
+        "p50_ns": 57,
+        "p95_ns": 81,
+        "p99_ns": 301
+      },
+      "request_count": 20000,
+      "allocation_count": 20512,
+      "eviction_count": 0,
+      "update_count": 0,
+      "checksum": 4469393455150305588,
+      "allocator_memory": null,
+      "allocator_fragmentation_at_staged_holes": null,
+      "payload_capacity_slack_sample": {
+        "allocation_count": 512,
+        "requested_bytes": 5202944,
+        "usable_payload_bytes": 5494784,
+        "payload_capacity_slack_bytes": 291840
+      },
+      "runs": [
+        {
+          "elapsed_ns": 3101529,
+          "fragmentation_probes_per_second": 6448432.37,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5494784,
+            "payload_capacity_slack_bytes": 291840
+          },
+          "process_memory": {
+            "rss_before_bytes": 5398528,
+            "rss_after_bytes": 9003008,
+            "peak_rss_bytes": 8847360
+          }
+        },
+        {
+          "elapsed_ns": 2233080,
+          "fragmentation_probes_per_second": 8956239.81,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5494784,
+            "payload_capacity_slack_bytes": 291840
+          },
+          "process_memory": {
+            "rss_before_bytes": 5414912,
+            "rss_after_bytes": 9019392,
+            "peak_rss_bytes": 8847360
+          }
+        },
+        {
+          "elapsed_ns": 2328187,
+          "fragmentation_probes_per_second": 8590375.26,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5494784,
+            "payload_capacity_slack_bytes": 291840
+          },
+          "process_memory": {
+            "rss_before_bytes": 5459968,
+            "rss_after_bytes": 9060352,
+            "peak_rss_bytes": 8966144
+          }
+        },
+        {
+          "elapsed_ns": 2343855,
+          "fragmentation_probes_per_second": 8532951.06,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5494784,
+            "payload_capacity_slack_bytes": 291840
+          },
+          "process_memory": {
+            "rss_before_bytes": 5451776,
+            "rss_after_bytes": 9056256,
+            "peak_rss_bytes": 8966144
+          }
+        },
+        {
+          "elapsed_ns": 2185106,
+          "fragmentation_probes_per_second": 9152874.05,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5494784,
+            "payload_capacity_slack_bytes": 291840
+          },
+          "process_memory": {
+            "rss_before_bytes": 5447680,
+            "rss_after_bytes": 9048064,
+            "peak_rss_bytes": 8957952
+          }
+        },
+        {
+          "elapsed_ns": 2320632,
+          "fragmentation_probes_per_second": 8618341.9,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5494784,
+            "payload_capacity_slack_bytes": 291840
+          },
+          "process_memory": {
+            "rss_before_bytes": 5451776,
+            "rss_after_bytes": 9056256,
+            "peak_rss_bytes": 8966144
+          }
+        },
+        {
+          "elapsed_ns": 2423690,
+          "fragmentation_probes_per_second": 8251880.4,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": {
+            "allocation_count": 512,
+            "requested_bytes": 5202944,
+            "usable_payload_bytes": 5494784,
+            "payload_capacity_slack_bytes": 291840
+          },
+          "process_memory": {
+            "rss_before_bytes": 5414912,
+            "rss_after_bytes": 9015296,
+            "peak_rss_bytes": 8859648
+          }
+        }
+      ]
+    },
+    {
+      "allocator": "scudo",
+      "protection_profile": null,
+      "allocator_version": null,
+      "threads": 1,
+      "elapsed_ns": 3205136,
+      "fragmentation_probes_per_second": 6239984.82,
+      "sample_count": 7000,
+      "latency_ns": {
+        "p50_ns": 56,
+        "p95_ns": 89,
+        "p99_ns": 103
+      },
+      "request_count": 20000,
+      "allocation_count": 20512,
+      "eviction_count": 0,
+      "update_count": 0,
+      "checksum": 4469393455150305588,
+      "allocator_memory": null,
+      "allocator_fragmentation_at_staged_holes": null,
+      "payload_capacity_slack_sample": null,
+      "runs": [
+        {
+          "elapsed_ns": 3205136,
+          "fragmentation_probes_per_second": 6239984.82,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": null,
+          "process_memory": {
+            "rss_before_bytes": 4804608,
+            "rss_after_bytes": 5144576,
+            "peak_rss_bytes": 8208384
+          }
+        },
+        {
+          "elapsed_ns": 3020544,
+          "fragmentation_probes_per_second": 6621323.84,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": null,
+          "process_memory": {
+            "rss_before_bytes": 4849664,
+            "rss_after_bytes": 5320704,
+            "peak_rss_bytes": 8318976
+          }
+        },
+        {
+          "elapsed_ns": 2866406,
+          "fragmentation_probes_per_second": 6977378.64,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": null,
+          "process_memory": {
+            "rss_before_bytes": 4792320,
+            "rss_after_bytes": 5132288,
+            "peak_rss_bytes": 8200192
+          }
+        },
+        {
+          "elapsed_ns": 3505235,
+          "fragmentation_probes_per_second": 5705751.54,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": null,
+          "process_memory": {
+            "rss_before_bytes": 4837376,
+            "rss_after_bytes": 5480448,
+            "peak_rss_bytes": 8310784
+          }
+        },
+        {
+          "elapsed_ns": 2463485,
+          "fragmentation_probes_per_second": 8118579.98,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": null,
+          "process_memory": {
+            "rss_before_bytes": 4792320,
+            "rss_after_bytes": 5136384,
+            "peak_rss_bytes": 8200192
+          }
+        },
+        {
+          "elapsed_ns": 3515985,
+          "fragmentation_probes_per_second": 5688306.41,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": null,
+          "process_memory": {
+            "rss_before_bytes": 4792320,
+            "rss_after_bytes": 5423104,
+            "peak_rss_bytes": 8368128
+          }
+        },
+        {
+          "elapsed_ns": 4101337,
+          "fragmentation_probes_per_second": 4876458.58,
+          "request_count": 20000,
+          "allocation_count": 20512,
+          "eviction_count": 0,
+          "update_count": 0,
+          "checksum": 4469393455150305588,
+          "allocator_memory": null,
+          "allocator_fragmentation_at_staged_holes": null,
+          "payload_capacity_slack_sample": null,
+          "process_memory": {
+            "rss_before_bytes": 4849664,
+            "rss_after_bytes": 5361664,
+            "peak_rss_bytes": 8478720
+          }
+        }
+      ]
+    }
+  ]
+}

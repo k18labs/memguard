@@ -1,0 +1,1705 @@
+{
+  "schema_version": 1,
+  "before_commit": "a7676261fd67569c5ae1f9e8f78bb85f1a406f0c",
+  "after_commit": "4e1559e334dd1c867a7a33952b2f5a1f06f1a60e",
+  "host": {
+    "os": "Windows-11-10.0.26200-SP0",
+    "cpu": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+    "logical_processors": 8,
+    "python": "3.15.2"
+  },
+  "compiler": "Clang 23.1.4 (llvm-mingw)",
+  "iterations_per_worker": {
+    "pair": 200000,
+    "churn": 200000,
+    "request-cache": 50000
+  },
+  "worker_counts": [
+    1,
+    4
+  ],
+  "repeats": 7,
+  "alternating_revision_order": true,
+  "rows": [
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 1,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 27047495.4,
+      "elapsed_ns": 7394400,
+      "raw_file": "pair-workers-1-01-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 1,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1220566.05,
+      "elapsed_ns": 163858400,
+      "raw_file": "pair-workers-1-01-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 1,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 17362166.1,
+      "elapsed_ns": 11519300,
+      "raw_file": "pair-workers-1-01-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 1,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1213907.5,
+      "elapsed_ns": 164757200,
+      "raw_file": "pair-workers-1-01-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 2,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 14773667.42,
+      "elapsed_ns": 13537600,
+      "raw_file": "pair-workers-1-02-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 2,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1219477.99,
+      "elapsed_ns": 164004600,
+      "raw_file": "pair-workers-1-02-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 2,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 15909886.4,
+      "elapsed_ns": 12570800,
+      "raw_file": "pair-workers-1-02-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 2,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1106640.9,
+      "elapsed_ns": 180727100,
+      "raw_file": "pair-workers-1-02-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 3,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 13759984.59,
+      "elapsed_ns": 14534900,
+      "raw_file": "pair-workers-1-03-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 3,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1201972.2,
+      "elapsed_ns": 166393200,
+      "raw_file": "pair-workers-1-03-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 3,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 26811807.92,
+      "elapsed_ns": 7459400,
+      "raw_file": "pair-workers-1-03-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 3,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1188612.62,
+      "elapsed_ns": 168263400,
+      "raw_file": "pair-workers-1-03-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 4,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 16702298.24,
+      "elapsed_ns": 11974400,
+      "raw_file": "pair-workers-1-04-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 4,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1241189.11,
+      "elapsed_ns": 161135800,
+      "raw_file": "pair-workers-1-04-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 4,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 23774145.62,
+      "elapsed_ns": 8412500,
+      "raw_file": "pair-workers-1-04-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 4,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1028170.85,
+      "elapsed_ns": 194520200,
+      "raw_file": "pair-workers-1-04-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 5,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 25457924.42,
+      "elapsed_ns": 7856100,
+      "raw_file": "pair-workers-1-05-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 5,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1211164.03,
+      "elapsed_ns": 165130400,
+      "raw_file": "pair-workers-1-05-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 5,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 13664282.25,
+      "elapsed_ns": 14636700,
+      "raw_file": "pair-workers-1-05-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 5,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1139416.76,
+      "elapsed_ns": 175528400,
+      "raw_file": "pair-workers-1-05-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 6,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 28014343.34,
+      "elapsed_ns": 7139200,
+      "raw_file": "pair-workers-1-06-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 6,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1202298.07,
+      "elapsed_ns": 166348100,
+      "raw_file": "pair-workers-1-06-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 6,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 26344213.49,
+      "elapsed_ns": 7591800,
+      "raw_file": "pair-workers-1-06-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 6,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1262142.6,
+      "elapsed_ns": 158460700,
+      "raw_file": "pair-workers-1-06-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 7,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 11889970.22,
+      "elapsed_ns": 16820900,
+      "raw_file": "pair-workers-1-07-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 7,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1200498.21,
+      "elapsed_ns": 166597500,
+      "raw_file": "pair-workers-1-07-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 7,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 24495394.87,
+      "elapsed_ns": 8164800,
+      "raw_file": "pair-workers-1-07-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 1,
+      "repeat": 7,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1226316.76,
+      "elapsed_ns": 163090000,
+      "raw_file": "pair-workers-1-07-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 1,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 19577804.64,
+      "elapsed_ns": 40862600,
+      "raw_file": "pair-workers-4-01-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 1,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 794392.62,
+      "elapsed_ns": 1007058700,
+      "raw_file": "pair-workers-4-01-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 1,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 21284747.35,
+      "elapsed_ns": 37585600,
+      "raw_file": "pair-workers-4-01-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 1,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 830128.86,
+      "elapsed_ns": 963705800,
+      "raw_file": "pair-workers-4-01-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 2,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 19167645.02,
+      "elapsed_ns": 41737000,
+      "raw_file": "pair-workers-4-02-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 2,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 766373.45,
+      "elapsed_ns": 1043877500,
+      "raw_file": "pair-workers-4-02-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 2,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 16142310.61,
+      "elapsed_ns": 49559200,
+      "raw_file": "pair-workers-4-02-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 2,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 721519.33,
+      "elapsed_ns": 1108771400,
+      "raw_file": "pair-workers-4-02-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 3,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 14530527.73,
+      "elapsed_ns": 55056500,
+      "raw_file": "pair-workers-4-03-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 3,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 737514.25,
+      "elapsed_ns": 1084724800,
+      "raw_file": "pair-workers-4-03-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 3,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 15552704.23,
+      "elapsed_ns": 51438000,
+      "raw_file": "pair-workers-4-03-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 3,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 709449.36,
+      "elapsed_ns": 1127635100,
+      "raw_file": "pair-workers-4-03-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 4,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 18066765.73,
+      "elapsed_ns": 44280200,
+      "raw_file": "pair-workers-4-04-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 4,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 817549.85,
+      "elapsed_ns": 978533600,
+      "raw_file": "pair-workers-4-04-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 4,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 18468499.67,
+      "elapsed_ns": 43317000,
+      "raw_file": "pair-workers-4-04-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 4,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 788881.97,
+      "elapsed_ns": 1014093400,
+      "raw_file": "pair-workers-4-04-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 5,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 12002532.53,
+      "elapsed_ns": 66652600,
+      "raw_file": "pair-workers-4-05-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 5,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 682412.83,
+      "elapsed_ns": 1172310900,
+      "raw_file": "pair-workers-4-05-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 5,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 16421979.18,
+      "elapsed_ns": 48715200,
+      "raw_file": "pair-workers-4-05-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 5,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 736849.76,
+      "elapsed_ns": 1085703000,
+      "raw_file": "pair-workers-4-05-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 6,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 18017490.48,
+      "elapsed_ns": 44401300,
+      "raw_file": "pair-workers-4-06-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 6,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 733136.96,
+      "elapsed_ns": 1091201300,
+      "raw_file": "pair-workers-4-06-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 6,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 14871712.89,
+      "elapsed_ns": 53793400,
+      "raw_file": "pair-workers-4-06-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 6,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 695977.29,
+      "elapsed_ns": 1149462800,
+      "raw_file": "pair-workers-4-06-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 7,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 14421534.23,
+      "elapsed_ns": 55472600,
+      "raw_file": "pair-workers-4-07-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 7,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 667339.9,
+      "elapsed_ns": 1198789400,
+      "raw_file": "pair-workers-4-07-before.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 7,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 32597445.99,
+      "elapsed_ns": 24541800,
+      "raw_file": "pair-workers-4-07-after.json"
+    },
+    {
+      "workload": "pair",
+      "threads": 4,
+      "repeat": 7,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 680184.95,
+      "elapsed_ns": 1176150700,
+      "raw_file": "pair-workers-4-07-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 1,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 18784810.6,
+      "elapsed_ns": 10646900,
+      "raw_file": "churn-workers-1-01-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 1,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1077092.35,
+      "elapsed_ns": 185685100,
+      "raw_file": "churn-workers-1-01-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 1,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 24242424.24,
+      "elapsed_ns": 8250000,
+      "raw_file": "churn-workers-1-01-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 1,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1104785.6,
+      "elapsed_ns": 181030600,
+      "raw_file": "churn-workers-1-01-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 2,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 19195884.4,
+      "elapsed_ns": 10418900,
+      "raw_file": "churn-workers-1-02-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 2,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1035939.86,
+      "elapsed_ns": 193061400,
+      "raw_file": "churn-workers-1-02-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 2,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 14036466.74,
+      "elapsed_ns": 14248600,
+      "raw_file": "churn-workers-1-02-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 2,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1060206.48,
+      "elapsed_ns": 188642500,
+      "raw_file": "churn-workers-1-02-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 3,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 13720150.1,
+      "elapsed_ns": 14577100,
+      "raw_file": "churn-workers-1-03-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 3,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1026823.19,
+      "elapsed_ns": 194775500,
+      "raw_file": "churn-workers-1-03-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 3,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 23332322.27,
+      "elapsed_ns": 8571800,
+      "raw_file": "churn-workers-1-03-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 3,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1053390.02,
+      "elapsed_ns": 189863200,
+      "raw_file": "churn-workers-1-03-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 4,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 10046969.58,
+      "elapsed_ns": 19906500,
+      "raw_file": "churn-workers-1-04-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 4,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1094048.21,
+      "elapsed_ns": 182807300,
+      "raw_file": "churn-workers-1-04-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 4,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 21481123.46,
+      "elapsed_ns": 9310500,
+      "raw_file": "churn-workers-1-04-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 4,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1034982.94,
+      "elapsed_ns": 193239900,
+      "raw_file": "churn-workers-1-04-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 5,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 9824630.35,
+      "elapsed_ns": 20357000,
+      "raw_file": "churn-workers-1-05-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 5,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1012510.07,
+      "elapsed_ns": 197528900,
+      "raw_file": "churn-workers-1-05-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 5,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 10035978.98,
+      "elapsed_ns": 19928300,
+      "raw_file": "churn-workers-1-05-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 5,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1058618.9,
+      "elapsed_ns": 188925400,
+      "raw_file": "churn-workers-1-05-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 6,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 9815372.84,
+      "elapsed_ns": 20376200,
+      "raw_file": "churn-workers-1-06-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 6,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1043361.59,
+      "elapsed_ns": 191688100,
+      "raw_file": "churn-workers-1-06-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 6,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 6895244.01,
+      "elapsed_ns": 29005500,
+      "raw_file": "churn-workers-1-06-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 6,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 877263.01,
+      "elapsed_ns": 227981800,
+      "raw_file": "churn-workers-1-06-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 7,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 12832769.76,
+      "elapsed_ns": 15585100,
+      "raw_file": "churn-workers-1-07-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 7,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1008495.57,
+      "elapsed_ns": 198315200,
+      "raw_file": "churn-workers-1-07-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 7,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 17030117.76,
+      "elapsed_ns": 11743900,
+      "raw_file": "churn-workers-1-07-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 1,
+      "repeat": 7,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1086301.79,
+      "elapsed_ns": 184110900,
+      "raw_file": "churn-workers-1-07-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 1,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 37393836.56,
+      "elapsed_ns": 21393900,
+      "raw_file": "churn-workers-4-01-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 1,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 684499.71,
+      "elapsed_ns": 1168736800,
+      "raw_file": "churn-workers-4-01-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 1,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 32991867.5,
+      "elapsed_ns": 24248400,
+      "raw_file": "churn-workers-4-01-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 1,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 725139.04,
+      "elapsed_ns": 1103236700,
+      "raw_file": "churn-workers-4-01-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 2,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 35675424.98,
+      "elapsed_ns": 22424400,
+      "raw_file": "churn-workers-4-02-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 2,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 711911.17,
+      "elapsed_ns": 1123735700,
+      "raw_file": "churn-workers-4-02-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 2,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 35287838.49,
+      "elapsed_ns": 22670700,
+      "raw_file": "churn-workers-4-02-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 2,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 688049.11,
+      "elapsed_ns": 1162707700,
+      "raw_file": "churn-workers-4-02-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 3,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 18712093.39,
+      "elapsed_ns": 42753100,
+      "raw_file": "churn-workers-4-03-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 3,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 657144.37,
+      "elapsed_ns": 1217388500,
+      "raw_file": "churn-workers-4-03-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 3,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 33668049.86,
+      "elapsed_ns": 23761400,
+      "raw_file": "churn-workers-4-03-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 3,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 671294.97,
+      "elapsed_ns": 1191726500,
+      "raw_file": "churn-workers-4-03-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 4,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 40201611.08,
+      "elapsed_ns": 19899700,
+      "raw_file": "churn-workers-4-04-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 4,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 663802.36,
+      "elapsed_ns": 1205178000,
+      "raw_file": "churn-workers-4-04-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 4,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 25421601.37,
+      "elapsed_ns": 31469300,
+      "raw_file": "churn-workers-4-04-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 4,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 672783.22,
+      "elapsed_ns": 1189090300,
+      "raw_file": "churn-workers-4-04-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 5,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 37981835.19,
+      "elapsed_ns": 21062700,
+      "raw_file": "churn-workers-4-05-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 5,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 657959.45,
+      "elapsed_ns": 1215880400,
+      "raw_file": "churn-workers-4-05-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 5,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 33607938.2,
+      "elapsed_ns": 23803900,
+      "raw_file": "churn-workers-4-05-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 5,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 680291.31,
+      "elapsed_ns": 1175966800,
+      "raw_file": "churn-workers-4-05-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 6,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 33388145.54,
+      "elapsed_ns": 23960600,
+      "raw_file": "churn-workers-4-06-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 6,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 665520.64,
+      "elapsed_ns": 1202066400,
+      "raw_file": "churn-workers-4-06-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 6,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 35016917.55,
+      "elapsed_ns": 22846100,
+      "raw_file": "churn-workers-4-06-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 6,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 670088.42,
+      "elapsed_ns": 1193872300,
+      "raw_file": "churn-workers-4-06-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 7,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 27102566.27,
+      "elapsed_ns": 29517500,
+      "raw_file": "churn-workers-4-07-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 7,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 687433.16,
+      "elapsed_ns": 1163749500,
+      "raw_file": "churn-workers-4-07-before.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 7,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 41825910.11,
+      "elapsed_ns": 19126900,
+      "raw_file": "churn-workers-4-07-after.json"
+    },
+    {
+      "workload": "churn",
+      "threads": 4,
+      "repeat": 7,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 722877.89,
+      "elapsed_ns": 1106687600,
+      "raw_file": "churn-workers-4-07-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 1,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 3634486.92,
+      "elapsed_ns": 13757100,
+      "raw_file": "request-cache-workers-1-01-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 1,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1171165.9,
+      "elapsed_ns": 42692500,
+      "raw_file": "request-cache-workers-1-01-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 1,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 3659705.91,
+      "elapsed_ns": 13662300,
+      "raw_file": "request-cache-workers-1-01-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 1,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1208100.07,
+      "elapsed_ns": 41387300,
+      "raw_file": "request-cache-workers-1-01-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 2,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 3630396.58,
+      "elapsed_ns": 13772600,
+      "raw_file": "request-cache-workers-1-02-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 2,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1204209.92,
+      "elapsed_ns": 41521000,
+      "raw_file": "request-cache-workers-1-02-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 2,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 3619542.63,
+      "elapsed_ns": 13813900,
+      "raw_file": "request-cache-workers-1-02-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 2,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1185913.25,
+      "elapsed_ns": 42161600,
+      "raw_file": "request-cache-workers-1-02-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 3,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 3581507.96,
+      "elapsed_ns": 13960600,
+      "raw_file": "request-cache-workers-1-03-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 3,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1144788.24,
+      "elapsed_ns": 43676200,
+      "raw_file": "request-cache-workers-1-03-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 3,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 3518153.67,
+      "elapsed_ns": 14212000,
+      "raw_file": "request-cache-workers-1-03-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 3,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1222682.22,
+      "elapsed_ns": 40893700,
+      "raw_file": "request-cache-workers-1-03-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 4,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 3579764.31,
+      "elapsed_ns": 13967400,
+      "raw_file": "request-cache-workers-1-04-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 4,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1170647.65,
+      "elapsed_ns": 42711400,
+      "raw_file": "request-cache-workers-1-04-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 4,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 3505205.23,
+      "elapsed_ns": 14264500,
+      "raw_file": "request-cache-workers-1-04-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 4,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1167223.43,
+      "elapsed_ns": 42836700,
+      "raw_file": "request-cache-workers-1-04-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 5,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 3500689.64,
+      "elapsed_ns": 14282900,
+      "raw_file": "request-cache-workers-1-05-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 5,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1175461.07,
+      "elapsed_ns": 42536500,
+      "raw_file": "request-cache-workers-1-05-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 5,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 3648117.21,
+      "elapsed_ns": 13705700,
+      "raw_file": "request-cache-workers-1-05-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 5,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1178278.21,
+      "elapsed_ns": 42434800,
+      "raw_file": "request-cache-workers-1-05-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 6,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 3485049.14,
+      "elapsed_ns": 14347000,
+      "raw_file": "request-cache-workers-1-06-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 6,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1184626.39,
+      "elapsed_ns": 42207400,
+      "raw_file": "request-cache-workers-1-06-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 6,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 3467598.76,
+      "elapsed_ns": 14419200,
+      "raw_file": "request-cache-workers-1-06-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 6,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1187352.32,
+      "elapsed_ns": 42110500,
+      "raw_file": "request-cache-workers-1-06-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 7,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 3614022.41,
+      "elapsed_ns": 13835000,
+      "raw_file": "request-cache-workers-1-07-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 7,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1207881.18,
+      "elapsed_ns": 41394800,
+      "raw_file": "request-cache-workers-1-07-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 7,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 3514889.07,
+      "elapsed_ns": 14225200,
+      "raw_file": "request-cache-workers-1-07-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 1,
+      "repeat": 7,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1216678.23,
+      "elapsed_ns": 41095500,
+      "raw_file": "request-cache-workers-1-07-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 1,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 14075288.72,
+      "elapsed_ns": 14209300,
+      "raw_file": "request-cache-workers-4-01-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 1,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1050569.7,
+      "elapsed_ns": 190372900,
+      "raw_file": "request-cache-workers-4-01-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 1,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 14064499.8,
+      "elapsed_ns": 14220200,
+      "raw_file": "request-cache-workers-4-01-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 1,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1089049.98,
+      "elapsed_ns": 183646300,
+      "raw_file": "request-cache-workers-4-01-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 2,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 13712906.59,
+      "elapsed_ns": 14584800,
+      "raw_file": "request-cache-workers-4-02-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 2,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1090046.57,
+      "elapsed_ns": 183478400,
+      "raw_file": "request-cache-workers-4-02-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 2,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 12998154.26,
+      "elapsed_ns": 15386800,
+      "raw_file": "request-cache-workers-4-02-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 2,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1039417.3,
+      "elapsed_ns": 192415500,
+      "raw_file": "request-cache-workers-4-02-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 3,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 14104869.71,
+      "elapsed_ns": 14179500,
+      "raw_file": "request-cache-workers-4-03-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 3,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1057824.38,
+      "elapsed_ns": 189067300,
+      "raw_file": "request-cache-workers-4-03-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 3,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 13190175.96,
+      "elapsed_ns": 15162800,
+      "raw_file": "request-cache-workers-4-03-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 3,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1088232.83,
+      "elapsed_ns": 183784200,
+      "raw_file": "request-cache-workers-4-03-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 4,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 13389390.25,
+      "elapsed_ns": 14937200,
+      "raw_file": "request-cache-workers-4-04-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 4,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1094330.17,
+      "elapsed_ns": 182760200,
+      "raw_file": "request-cache-workers-4-04-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 4,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 13890528.74,
+      "elapsed_ns": 14398300,
+      "raw_file": "request-cache-workers-4-04-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 4,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1055861.4,
+      "elapsed_ns": 189418800,
+      "raw_file": "request-cache-workers-4-04-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 5,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 13991101.66,
+      "elapsed_ns": 14294800,
+      "raw_file": "request-cache-workers-4-05-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 5,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1031263.26,
+      "elapsed_ns": 193936900,
+      "raw_file": "request-cache-workers-4-05-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 5,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 13337245.59,
+      "elapsed_ns": 14995600,
+      "raw_file": "request-cache-workers-4-05-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 5,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1071019.29,
+      "elapsed_ns": 186738000,
+      "raw_file": "request-cache-workers-4-05-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 6,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 12157611.27,
+      "elapsed_ns": 16450600,
+      "raw_file": "request-cache-workers-4-06-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 6,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1049033.94,
+      "elapsed_ns": 190651600,
+      "raw_file": "request-cache-workers-4-06-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 6,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 13939419.28,
+      "elapsed_ns": 14347800,
+      "raw_file": "request-cache-workers-4-06-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 6,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1053929.58,
+      "elapsed_ns": 189766000,
+      "raw_file": "request-cache-workers-4-06-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 7,
+      "revision": "before",
+      "allocator": "system_malloc",
+      "rate": 13986503.02,
+      "elapsed_ns": 14299500,
+      "raw_file": "request-cache-workers-4-07-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 7,
+      "revision": "before",
+      "allocator": "memguard",
+      "rate": 1040093.53,
+      "elapsed_ns": 192290400,
+      "raw_file": "request-cache-workers-4-07-before.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 7,
+      "revision": "after",
+      "allocator": "system_malloc",
+      "rate": 13740982.48,
+      "elapsed_ns": 14555000,
+      "raw_file": "request-cache-workers-4-07-after.json"
+    },
+    {
+      "workload": "request-cache",
+      "threads": 4,
+      "repeat": 7,
+      "revision": "after",
+      "allocator": "memguard",
+      "rate": 1074562.84,
+      "elapsed_ns": 186122200,
+      "raw_file": "request-cache-workers-4-07-after.json"
+    }
+  ]
+}

@@ -53,18 +53,20 @@
 - Modify: `include/memguard/platform/stack_trace.hpp`
 - Modify: `src/platform/stack_trace.cpp`
 - Modify: `src/alloc/allocator.cpp`
+- Modify: `CMakeLists.txt`
 - Test: `tests/unit/platform/stack_trace_test.cpp`
 - Test: `tests/diagnostics/stack_trace_event_test.cpp`
 
 **Interfaces:**
 - Add `std::array<std::uint64_t, 8> stack_module_bases` to `trace::Event`.
-- Add `std::size_t capture_stack_trace(std::uint64_t* frames, std::uint64_t* module_bases, std::size_t capacity) noexcept`; preserve the old overload as a forwarding compatibility wrapper for internal callers/tests.
+- Keep `capture_stack_trace(std::uint64_t* frames, std::size_t capacity) noexcept` as raw-address capture; do not query module state in event producers.
 - Add `std::uint64_t module_base_for_address(std::uint64_t address) noexcept` for bounded platform lookup and direct unknown-address tests.
 - A zero module base represents an address that could not be associated with a loaded image.
+- In `alloc::try_read_event`, resolve module bases only after removing an event from the bounded ring; this operates on the consumer's copy and outside the allocator mutex. Lookup reflects the mappings at report consumption. An unmapped address yields zero. A replacement image that reuses the address may be associated with the frame.
 
-- [ ] Add platform tests asserting returned frame/base counts match, each nonzero base is no greater than its frame address, and unknown addresses remain unresolved.
+- [ ] Add platform tests asserting raw frames are bounded, each nonzero module base is no greater than its address, and unknown addresses remain unresolved; add an event-consumer test verifying module bases are filled after dequeue.
 - [ ] Run `cmake --build --preset debug --parallel` and focused `ctest --test-dir out/build/debug -R "stack_trace" --output-on-failure`; confirm the new assertions fail before implementation.
-- [ ] Implement paired capture: Linux uses `dladdr` for `dli_fbase`; Windows uses `VirtualQuery` and `AllocationBase`; leave base zero on lookup failure.
+- [ ] Implement post-dequeue lookup: Linux uses `dladdr` for `dli_fbase`; Windows uses `VirtualQuery` and `AllocationBase`; leave base zero on lookup failure. Event producers enqueue raw addresses without module lookup while holding the allocator mutex.
 - [ ] Run the focused tests on Windows and Linux CI, then run the full Debug suite.
 - [ ] Commit the capture slice.
 

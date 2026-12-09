@@ -1,0 +1,1 @@
+{"schema_version":1,"profile":"balanced","events":[{"event":"ALLOC","severity":"info","confidence":"confirmed","action":"record","timestamp_ns":1,"allocation_id":64,"value0":24,"value1":16,"stack_module_bases":["0x1234567890ABC000","0x0"],"stack_trace":["0x1234567890abcdef","0xabcdef"]}],"event_loss":{"dropped":0,"omitted":0},"diagnostics":{"stack_trace_available":true}}

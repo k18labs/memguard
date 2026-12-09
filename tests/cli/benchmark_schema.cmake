@@ -1,3 +1,5 @@
+cmake_policy(SET CMP0054 NEW)
+
 execute_process(
     COMMAND "${MEMGUARD_CLI}" benchmark --iterations 128 --repeats 4 --threads 2 --workload pair
     RESULT_VARIABLE result
@@ -31,6 +33,126 @@ foreach(expected IN ITEMS
         message(FATAL_ERROR "benchmark JSON is missing ${expected}: ${output}")
     endif()
 endforeach()
+
+execute_process(
+    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 128 --repeats 2 --threads 2 --workload route-index
+    RESULT_VARIABLE route_index_result
+    OUTPUT_VARIABLE route_index_output
+    ERROR_VARIABLE route_index_error
+)
+if(NOT route_index_result EQUAL 0)
+    message(FATAL_ERROR "route-index benchmark failed: ${route_index_error}")
+endif()
+string(JSON route_index_operation GET "${route_index_output}" workload operation)
+string(JSON route_index_entries GET "${route_index_output}" workload index_entries)
+string(JSON route_index_measurement GET "${route_index_output}" measurement)
+if(NOT route_index_operation STREQUAL "route-config-index-build-lookup-update" OR
+   NOT route_index_entries EQUAL 512 OR NOT route_index_measurement STREQUAL "application-workload")
+    message(FATAL_ERROR "route-index workload metadata is invalid: ${route_index_output}")
+endif()
+foreach(allocator_index RANGE 0 1)
+    foreach(run_index RANGE 0 1)
+        foreach(metric IN ITEMS request_count allocation_count update_count checksum)
+            string(JSON route_${metric}_${allocator_index}_${run_index} GET "${route_index_output}"
+                results ${allocator_index} runs ${run_index} ${metric})
+        endforeach()
+        string(JSON route_requests GET "${route_index_output}" results ${allocator_index} runs ${run_index} request_count)
+        string(JSON route_updates GET "${route_index_output}" results ${allocator_index} runs ${run_index} update_count)
+        if(NOT route_requests EQUAL 256 OR NOT route_updates EQUAL 52)
+            message(FATAL_ERROR "route-index request/update totals are invalid: ${route_index_output}")
+        endif()
+    endforeach()
+endforeach()
+foreach(metric IN ITEMS request_count allocation_count update_count checksum)
+    foreach(run_index RANGE 0 1)
+        if(NOT route_${metric}_0_${run_index} STREQUAL route_${metric}_1_${run_index})
+            message(FATAL_ERROR "route-index ${metric} differs across allocators: ${route_index_output}")
+        endif()
+    endforeach()
+    if(NOT route_${metric}_0_0 STREQUAL route_${metric}_0_1 OR
+       NOT route_${metric}_1_0 STREQUAL route_${metric}_1_1)
+        message(FATAL_ERROR "route-index ${metric} varies across repeats: ${route_index_output}")
+    endif()
+endforeach()
+string(JSON route_index_live GET "${route_index_output}" results 1 allocator_memory live_allocations_after_run)
+if(NOT route_index_live EQUAL 0)
+    message(FATAL_ERROR "route-index leaked memguard allocations: ${route_index_output}")
+endif()
+
+execute_process(
+    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 128 --repeats 2 --threads 1 --workload fragmentation
+    RESULT_VARIABLE fragmentation_result
+    OUTPUT_VARIABLE fragmentation_output
+    ERROR_VARIABLE fragmentation_error
+)
+if(NOT fragmentation_result EQUAL 0)
+    message(FATAL_ERROR "fragmentation benchmark failed: ${fragmentation_error}")
+endif()
+string(JSON fragmentation_operation GET "${fragmentation_output}" workload operation)
+string(JSON fragmentation_measurement GET "${fragmentation_output}" measurement)
+string(JSON fragmentation_population GET "${fragmentation_output}" workload population)
+if(NOT fragmentation_operation STREQUAL "alternating-medium-span-holes" OR
+   NOT fragmentation_measurement STREQUAL "fragmentation-study" OR NOT fragmentation_population EQUAL 512)
+    message(FATAL_ERROR "fragmentation workload metadata is invalid: ${fragmentation_output}")
+endif()
+string(JSON system_fragmentation_type TYPE "${fragmentation_output}" results 0 allocator_fragmentation_at_staged_holes)
+string(JSON memguard_fragmentation_type TYPE "${fragmentation_output}" results 1 allocator_fragmentation_at_staged_holes)
+if(NOT system_fragmentation_type STREQUAL "NULL" OR NOT memguard_fragmentation_type STREQUAL "OBJECT")
+    message(FATAL_ERROR "only memguard internal fragmentation counters should be reported: ${fragmentation_output}")
+endif()
+string(JSON staged_allocations GET "${fragmentation_output}" results 1 allocator_fragmentation_at_staged_holes live_allocations)
+string(JSON staged_live_bytes GET "${fragmentation_output}" results 1 allocator_fragmentation_at_staged_holes live_bytes)
+string(JSON staged_fragmented_bytes GET "${fragmentation_output}" results 1 allocator_fragmentation_at_staged_holes span_fragmented_free_bytes)
+string(JSON cleaned_allocations GET "${fragmentation_output}" results 1 allocator_memory live_allocations_after_run)
+if(NOT staged_allocations EQUAL 256 OR staged_live_bytes LESS 1 OR staged_fragmented_bytes LESS 1 OR
+   NOT cleaned_allocations EQUAL 0)
+    message(FATAL_ERROR "fragmentation snapshot/cleanup counters are invalid: ${fragmentation_output}")
+endif()
+foreach(allocator_index RANGE 0 1)
+    foreach(run_index RANGE 0 1)
+        string(JSON fragmentation_requests GET "${fragmentation_output}" results ${allocator_index} runs ${run_index} request_count)
+        string(JSON fragmentation_allocations GET "${fragmentation_output}" results ${allocator_index} runs ${run_index} allocation_count)
+        string(JSON fragmentation_checksum GET "${fragmentation_output}" results ${allocator_index} runs ${run_index} checksum)
+        if(NOT fragmentation_requests EQUAL 128 OR NOT fragmentation_allocations EQUAL 640)
+            message(FATAL_ERROR "fragmentation logical counts are invalid: ${fragmentation_output}")
+        endif()
+        if(allocator_index EQUAL 0)
+            set(fragmentation_checksum_${run_index} ${fragmentation_checksum})
+        elseif(NOT fragmentation_checksum STREQUAL fragmentation_checksum_${run_index})
+            message(FATAL_ERROR "fragmentation checksum differs across allocators: ${fragmentation_output}")
+        endif()
+    endforeach()
+endforeach()
+if(NOT fragmentation_checksum_0 STREQUAL fragmentation_checksum_1)
+    message(FATAL_ERROR "fragmentation checksum varies across repeats: ${fragmentation_output}")
+endif()
+execute_process(
+    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 128 --repeats 1 --threads 2 --workload fragmentation
+    RESULT_VARIABLE fragmentation_threads_result
+    OUTPUT_QUIET
+    ERROR_QUIET
+)
+if(fragmentation_threads_result EQUAL 0)
+    message(FATAL_ERROR "fragmentation workload accepted more than one worker")
+endif()
+
+execute_process(
+    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 64 --repeats 25 --threads 1 --workload request-cache
+    RESULT_VARIABLE maximum_runs_result
+    OUTPUT_VARIABLE maximum_runs_output
+    ERROR_VARIABLE maximum_runs_error
+)
+if(NOT maximum_runs_result EQUAL 0)
+    message(FATAL_ERROR "maximum-repeat benchmark failed: ${maximum_runs_error}")
+endif()
+string(LENGTH "${maximum_runs_output}" maximum_runs_size)
+if(maximum_runs_size GREATER 1048576)
+    message(FATAL_ERROR "maximum-repeat benchmark exceeded the 1 MiB JSON limit (${maximum_runs_size} bytes)")
+endif()
+string(JSON maximum_runs_schema GET "${maximum_runs_output}" schema_version)
+if(NOT maximum_runs_schema EQUAL 1)
+    message(FATAL_ERROR "maximum-repeat benchmark changed schema version: ${maximum_runs_output}")
+endif()
 string(JSON system_memory_type TYPE "${output}" results 0 allocator_memory)
 string(JSON memguard_memory_type TYPE "${output}" results 1 allocator_memory)
 if(NOT system_memory_type STREQUAL "NULL" OR NOT memguard_memory_type STREQUAL "OBJECT")
@@ -52,9 +174,12 @@ if(memguard_peak_live_bytes LESS 1 OR NOT memguard_live_allocations_after_run EQ
     message(FATAL_ERROR "memguard benchmark statistics must show measured peak use and clean teardown: ${output}")
 endif()
 string(JSON os_version GET "${output}" host os_version)
-string(JSON cpu_model GET "${output}" host cpu_model)
-if(os_version STREQUAL "" OR cpu_model STREQUAL "")
-    message(FATAL_ERROR "benchmark host metadata must include OS version and CPU model: ${output}")
+string(JSON cpu_model_type TYPE "${output}" host cpu_model)
+if(os_version STREQUAL "")
+    message(FATAL_ERROR "benchmark host metadata must include OS version: ${output}")
+endif()
+if(NOT cpu_model_type STREQUAL "STRING")
+    message(FATAL_ERROR "benchmark host metadata must include a string CPU model field: ${output}")
 endif()
 string(JSON iterations GET "${output}" workload iterations)
 string(JSON threads GET "${output}" workload threads)
@@ -164,6 +289,89 @@ if(NOT mislabeled_pair_rate_position EQUAL -1)
 endif()
 
 execute_process(
+    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 128 --repeats 1 --threads 1 --workload request-cache
+    RESULT_VARIABLE request_cache_result
+    OUTPUT_VARIABLE request_cache_output
+    ERROR_VARIABLE request_cache_error
+)
+if(NOT request_cache_result EQUAL 0)
+    message(FATAL_ERROR "request-cache benchmark failed (${request_cache_result}): ${request_cache_error}")
+endif()
+string(JSON request_cache_operation GET "${request_cache_output}" workload operation)
+string(JSON request_cache_capacity GET "${request_cache_output}" workload cache_capacity)
+string(JSON request_cache_result_count LENGTH "${request_cache_output}" results)
+if(NOT request_cache_operation STREQUAL "request-cache-insert-lookup-update-evict" OR
+   NOT request_cache_capacity EQUAL 32 OR NOT request_cache_result_count EQUAL 2)
+    message(FATAL_ERROR "request-cache workload identity or result count is invalid: ${request_cache_output}")
+endif()
+foreach(allocator_index RANGE 0 1)
+    foreach(metric IN ITEMS request_count allocation_count eviction_count checksum)
+        string(JSON metric_type TYPE "${request_cache_output}" results ${allocator_index} ${metric})
+        if(NOT metric_type STREQUAL "NUMBER")
+            message(FATAL_ERROR "request-cache result is missing numeric ${metric}: ${request_cache_output}")
+        endif()
+        string(JSON run_metric_type TYPE "${request_cache_output}" results ${allocator_index} runs 0 ${metric})
+        if(NOT run_metric_type STREQUAL "NUMBER")
+            message(FATAL_ERROR "request-cache run is missing numeric ${metric}: ${request_cache_output}")
+        endif()
+    endforeach()
+    string(JSON request_count GET "${request_cache_output}" results ${allocator_index} request_count)
+    string(JSON evictions GET "${request_cache_output}" results ${allocator_index} eviction_count)
+    string(JSON sample_count GET "${request_cache_output}" results ${allocator_index} sample_count)
+    if(NOT request_count EQUAL 128 OR NOT evictions EQUAL 12 OR NOT sample_count EQUAL 128)
+        message(FATAL_ERROR "request-cache counters or sampled latency count are invalid: ${request_cache_output}")
+    endif()
+endforeach()
+string(JSON system_cache_checksum GET "${request_cache_output}" results 0 checksum)
+string(JSON memguard_cache_checksum GET "${request_cache_output}" results 1 checksum)
+string(JSON memguard_cache_allocations GET "${request_cache_output}" results 1 allocator_memory live_allocations_after_run)
+string(JSON memguard_cache_bytes GET "${request_cache_output}" results 1 allocator_memory live_bytes_after_run)
+if(NOT system_cache_checksum STREQUAL memguard_cache_checksum OR
+   NOT memguard_cache_allocations EQUAL 0 OR NOT memguard_cache_bytes EQUAL 0)
+    message(FATAL_ERROR "system and memguard request-cache results differ or leaked allocations: ${request_cache_output}")
+endif()
+
+execute_process(
+    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 128 --repeats 2 --threads 4 --workload request-cache
+    RESULT_VARIABLE parallel_cache_result
+    OUTPUT_VARIABLE parallel_cache_output
+    ERROR_VARIABLE parallel_cache_error
+)
+if(NOT parallel_cache_result EQUAL 0)
+    message(FATAL_ERROR "parallel request-cache benchmark failed: ${parallel_cache_error}")
+endif()
+string(JSON parallel_cache_samples GET "${parallel_cache_output}" results 0 sample_count)
+if(NOT parallel_cache_samples EQUAL 1024)
+    message(FATAL_ERROR "parallel request-cache latency samples exceeded or missed the per-run cap: ${parallel_cache_output}")
+endif()
+foreach(allocator_index RANGE 0 1)
+    foreach(run_index RANGE 0 1)
+        foreach(metric IN ITEMS request_count allocation_count eviction_count checksum)
+            string(JSON parallel_${metric}_${allocator_index}_${run_index} GET "${parallel_cache_output}"
+                results ${allocator_index} runs ${run_index} ${metric})
+        endforeach()
+        string(JSON parallel_requests GET "${parallel_cache_output}" results ${allocator_index} runs ${run_index} request_count)
+        string(JSON parallel_evictions GET "${parallel_cache_output}" results ${allocator_index} runs ${run_index} eviction_count)
+        if(NOT parallel_requests EQUAL 512 OR NOT parallel_evictions EQUAL 48)
+            message(FATAL_ERROR "parallel request-cache logical counts are invalid: ${parallel_cache_output}")
+        endif()
+    endforeach()
+endforeach()
+foreach(run_index RANGE 0 1)
+    foreach(metric IN ITEMS request_count allocation_count eviction_count checksum)
+        if(NOT parallel_${metric}_0_${run_index} STREQUAL parallel_${metric}_1_${run_index})
+            message(FATAL_ERROR "parallel request-cache ${metric} differs by allocator: ${parallel_cache_output}")
+        endif()
+    endforeach()
+endforeach()
+foreach(metric IN ITEMS request_count allocation_count eviction_count checksum)
+    if(NOT parallel_${metric}_0_0 STREQUAL parallel_${metric}_0_1 OR
+       NOT parallel_${metric}_1_0 STREQUAL parallel_${metric}_1_1)
+        message(FATAL_ERROR "request-cache ${metric} depends on worker scheduling or repeat: ${parallel_cache_output}")
+    endif()
+endforeach()
+
+execute_process(
     COMMAND "${MEMGUARD_CLI}" benchmark --iterations 16 --repeats 1
     RESULT_VARIABLE default_result
     OUTPUT_VARIABLE default_output
@@ -176,3 +384,28 @@ string(FIND "${default_output}" "\"threads\":1" default_threads_position)
 if(default_threads_position EQUAL -1)
     message(FATAL_ERROR "benchmark must default to one worker thread: ${default_output}")
 endif()
+
+foreach(benchmark_output IN ITEMS "${default_output}" "${output}" "${churn_output}" "${request_cache_output}" "${parallel_cache_output}")
+    string(LENGTH "${benchmark_output}" json_size)
+    string(JSON schema_version GET "${benchmark_output}" schema_version)
+    string(JSON result_count LENGTH "${benchmark_output}" results)
+    string(JSON system_allocator GET "${benchmark_output}" results 0 allocator)
+    string(JSON memguard_allocator GET "${benchmark_output}" results 1 allocator)
+    if(json_size GREATER 1048576 OR NOT schema_version EQUAL 1 OR NOT result_count EQUAL 2 OR
+       NOT system_allocator STREQUAL "system_malloc" OR NOT memguard_allocator STREQUAL "memguard")
+        message(FATAL_ERROR "benchmark schema v1 must retain the bounded default comparison")
+    endif()
+    foreach(allocator_index RANGE 0 1)
+        string(JSON run_count LENGTH "${benchmark_output}" results ${allocator_index} runs)
+        math(EXPR last_run "${run_count} - 1")
+        foreach(run_index RANGE 0 ${last_run})
+            foreach(metric IN ITEMS rss_before_bytes rss_after_bytes peak_rss_bytes)
+                string(JSON metric_type TYPE "${benchmark_output}"
+                    results ${allocator_index} runs ${run_index} process_memory ${metric})
+                if(NOT metric_type STREQUAL "NUMBER")
+                    message(FATAL_ERROR "expected numeric child process RSS at ${metric}")
+                endif()
+            endforeach()
+        endforeach()
+    endforeach()
+endforeach()

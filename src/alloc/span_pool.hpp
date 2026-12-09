@@ -24,16 +24,20 @@ struct SpanPoolStatistics {
 // Fixed-capacity first-fit pool for medium allocations. Callers serialize access.
 // Arena and lease metadata stay outside application payloads. Arenas remain read-write;
 // individual spans are never page-protected.
-class SpanPool final {
+template<std::size_t MaximumLeases, std::size_t MaximumArenas = 8>
+class BasicSpanPool final {
 public:
     static constexpr std::size_t kArenaBytes = 1024 * 1024;
-    static constexpr std::size_t kMaximumArenas = 8;
-    static constexpr std::size_t kMaximumLeases = 16'384;
+    static constexpr std::size_t kMaximumArenas = MaximumArenas;
+    static constexpr std::size_t kMaximumLeases = MaximumLeases;
+    static_assert(kMaximumArenas > 0);
+    static_assert(kMaximumLeases > 0);
+    static_assert(kMaximumArenas <= UINT32_MAX && kMaximumLeases <= UINT32_MAX);
 
-    SpanPool() = default;
-    ~SpanPool();
-    SpanPool(const SpanPool&) = delete;
-    SpanPool& operator=(const SpanPool&) = delete;
+    BasicSpanPool() = default;
+    ~BasicSpanPool();
+    BasicSpanPool(const BasicSpanPool&) = delete;
+    BasicSpanPool& operator=(const BasicSpanPool&) = delete;
 
     [[nodiscard]] void* allocate(std::size_t required_bytes,
                                  SpanToken* token) noexcept;
@@ -77,5 +81,8 @@ private:
     std::array<Lease, kMaximumLeases> leases_{};
     std::size_t active_count_{0};
 };
+
+using SpanPool = BasicSpanPool<16'384, 8>;
+using FastSpanPool = BasicSpanPool<1'024, 8>;
 
 } // namespace memguard::alloc

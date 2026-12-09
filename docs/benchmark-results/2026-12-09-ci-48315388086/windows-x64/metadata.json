@@ -1,0 +1,33 @@
+{
+  "study_schema_version": 1,
+  "created_utc": "2026-12-09T13:48:20Z",
+  "platform": "Windows-2022Server-10.0.20348-SP0",
+  "kernel": "2022Server",
+  "distribution": null,
+  "cpu_model": "AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD",
+  "machine": "AMD64",
+  "logical_processors": 4,
+  "git_revision": "784812a47d43d2798e9bdbec3886dd0e13762c2c",
+  "github_runner_image": "win22",
+  "github_runner_image_version": "20261207.389.1",
+  "build_configuration": "Release",
+  "toolchain": {
+    "compiler_id": "MSVC",
+    "compiler_version": "19.44.35230.0",
+    "compiler_path": "C:/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/cl.exe",
+    "compiler": null,
+    "cmake": "cmake version 3.31.6\n\nCMake suite maintained and supported by Kitware (kitware.com/cmake).",
+    "glibc": null
+  },
+  "packages": {},
+  "packages_not_installed": [],
+  "available_allocators": [
+    "system_malloc",
+    "memguard",
+    "memguard_thread_cache",
+    "memguard_balanced"
+  ],
+  "scudo_runtime_loaded": false,
+  "benchmark_cli": "memguard.exe",
+  "timing_note": "Informational measurements from the recorded host; no timing threshold is applied."
+}

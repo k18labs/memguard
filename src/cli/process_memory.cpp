@@ -140,6 +140,39 @@ HostMetadata host_metadata() noexcept {
                     line = end == nullptr ? cpuinfo + bytes_read : end + 1;
                 }
             }
+
+            char cpu_implementer[32]{};
+            char cpu_part[32]{};
+            const auto read_field = [&](const char* const key, char* const destination,
+                                        const std::size_t destination_size) noexcept {
+                const std::size_t key_length = std::strlen(key);
+                const char* line = cpuinfo;
+                while (line < cpuinfo + bytes_read) {
+                    const char* const end = std::strchr(line, '\n');
+                    const char* line_end = end == nullptr ? cpuinfo + bytes_read : end;
+                    if (static_cast<std::size_t>(line_end - line) > key_length &&
+                        std::memcmp(line, key, key_length) == 0) {
+                        const char* value = line + key_length;
+                        while (value < line_end && (*value == ' ' || *value == '\t' || *value == ':')) ++value;
+                        while (line_end > value &&
+                               (line_end[-1] == ' ' || line_end[-1] == '\t' || line_end[-1] == '\r')) {
+                            --line_end;
+                        }
+                        const std::size_t value_length = static_cast<std::size_t>(line_end - value);
+                        if (value_length == 0 || value_length >= destination_size) return false;
+                        std::memcpy(destination, value, value_length);
+                        destination[value_length] = '\0';
+                        return true;
+                    }
+                    line = end == nullptr ? cpuinfo + bytes_read : end + 1;
+                }
+                return false;
+            };
+            if (read_field("CPU implementer", cpu_implementer, sizeof(cpu_implementer)) &&
+                read_field("CPU part", cpu_part, sizeof(cpu_part))) {
+                static_cast<void>(std::snprintf(result.cpu_model, sizeof(result.cpu_model),
+                    "ARM CPU implementer %s part %s", cpu_implementer, cpu_part));
+            }
         }
     }
 #endif

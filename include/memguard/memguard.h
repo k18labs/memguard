@@ -67,6 +67,7 @@ MG_API uint64_t MG_CALL mg_stats_reserved_overhead_and_free_estimate_bytes(const
 
 /* With NULL, loads MEMGUARD_CONFIG or MEMGUARD_PROFILE when set; the variables are exclusive. */
 MG_API mg_status_t  MG_CALL mg_initialize(const mg_config_t *config);
+/* Returns MG_STATUS_BUSY while allocations remain live or a report flush is active. */
 MG_API mg_status_t  MG_CALL mg_shutdown(void);
 MG_API void * MG_CALL mg_malloc(size_t size);
 MG_API void * MG_CALL mg_calloc(size_t count, size_t size);
@@ -76,6 +77,7 @@ MG_API void * MG_CALL mg_aligned_alloc(size_t alignment, size_t size);
 MG_API mg_status_t  MG_CALL mg_last_error(void);
 MG_API mg_status_t  MG_CALL mg_get_stats(mg_stats_t *stats);
 MG_API mg_status_t  MG_CALL mg_validate_heap(void);
+/* Returns MG_STATUS_BUSY while another report flush is active. */
 MG_API mg_status_t  MG_CALL mg_flush_reports(void);
 
 #ifdef __cplusplus

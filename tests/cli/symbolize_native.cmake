@@ -1,0 +1,92 @@
+file(MAKE_DIRECTORY "${TEST_DIRECTORY}")
+foreach(format IN ITEMS json sarif)
+    execute_process(COMMAND "${FIXTURE}" "${format}" WORKING_DIRECTORY "${TEST_DIRECTORY}"
+        RESULT_VARIABLE fixture_status OUTPUT_VARIABLE base ERROR_VARIABLE error)
+    if(NOT fixture_status STREQUAL "0" OR NOT base MATCHES "^0x[1-9a-f][0-9a-f]*$")
+        message(FATAL_ERROR "Capture fixture failed: ${fixture_status} ${base} ${error}")
+    endif()
+    execute_process(
+        COMMAND "${MEMGUARD_CLI}" symbolize "${TEST_DIRECTORY}/memguard-report.${format}"
+            --module-base "${base}=${IMAGE}"
+        RESULT_VARIABLE status OUTPUT_VARIABLE result ERROR_VARIABLE error)
+    if(NOT status STREQUAL "0")
+        message(FATAL_ERROR "Could not symbolize captured ${format} frames: ${status} ${error}")
+    endif()
+    string(JSON input_format GET "${result}" source_format)
+    string(JSON frame_count LENGTH "${result}" frames)
+    if(NOT input_format STREQUAL format OR frame_count EQUAL 0)
+        message(FATAL_ERROR "Unexpected source format or empty frame list: ${result}")
+    endif()
+    math(EXPR last_frame "${frame_count} - 1")
+    file(READ "${TEST_DIRECTORY}/memguard-report.${format}" source)
+    set(found FALSE)
+    set(found_free FALSE)
+    foreach(index RANGE "${last_frame}")
+        string(JSON name ERROR_VARIABLE missing_name GET "${result}" frames "${index}" function)
+        if(name STREQUAL "main")
+            string(JSON event_index GET "${result}" frames "${index}" event_index)
+            string(JSON index_within_event GET "${result}" frames "${index}" frame_index)
+            if(format STREQUAL "json")
+                string(JSON event GET "${source}" events "${event_index}" event)
+                string(JSON source_address GET "${source}" events "${event_index}" stack_trace
+                    "${index_within_event}")
+            else()
+                string(JSON event GET "${source}" runs 0 results "${event_index}" properties event)
+                string(JSON source_address GET "${source}" runs 0 results "${event_index}" properties stack_trace
+                    "${index_within_event}")
+            endif()
+            if(event STREQUAL "FREE")
+                set(found_free TRUE)
+                string(JSON line GET "${result}" frames "${index}" line)
+                string(JSON address GET "${result}" frames "${index}" address)
+                string(JSON offset GET "${result}" frames "${index}" module_offset)
+                math(EXPR expected_offset "${source_address} - ${base}")
+                math(EXPR reported_offset "${offset}")
+                if(NOT line STREQUAL "100" OR NOT address STREQUAL source_address OR
+                   NOT reported_offset EQUAL expected_offset)
+                    message(FATAL_ERROR "Expected the FREE call on line 100 with the raw PC and offset, got line ${line}, PC ${address}, offset ${offset}")
+                endif()
+            endif()
+        endif()
+        if(NOT name STREQUAL "memguard_capture_fixture_frame")
+            continue()
+        endif()
+        string(JSON status GET "${result}" frames "${index}" status)
+        string(JSON file GET "${result}" frames "${index}" file)
+        string(JSON line GET "${result}" frames "${index}" line)
+        string(JSON reported_base GET "${result}" frames "${index}" module_base)
+        if(status STREQUAL "resolved" AND file STREQUAL "capture_symbolization_fixture.cpp"
+           AND line GREATER 0 AND reported_base STREQUAL base)
+            set(found TRUE)
+        endif()
+    endforeach()
+    if(NOT found OR NOT found_free)
+        message(FATAL_ERROR "Captured ${format} frames did not resolve to the expected function/source: ${result}")
+    endif()
+endforeach()
+# A mapped address beyond the native image's address range is a report error.
+set(outside_image "${TEST_DIRECTORY}/outside-image.json")
+file(WRITE "${outside_image}"
+    "{\"schema_version\":1,\"events\":[{\"stack_trace\":[\"0xffffffffffffffff\"],\"stack_module_bases\":[\"${base}\"]}]}")
+execute_process(
+    COMMAND "${MEMGUARD_CLI}" symbolize "${outside_image}" --module-base "${base}=${IMAGE}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error)
+if(NOT status STREQUAL "1" OR NOT error MATCHES "frame offset" OR NOT output STREQUAL "")
+    message(FATAL_ERROR "An out-of-range address did not fail as expected: ${status} ${output} ${error}")
+endif()
+
+# There is no preceding byte in the same module at its first address.
+set(at_base "${TEST_DIRECTORY}/at-base.json")
+file(WRITE "${at_base}"
+    "{\"schema_version\":1,\"events\":[{\"stack_trace\":[\"${base}\"],\"stack_module_bases\":[\"${base}\"]}]}")
+execute_process(
+    COMMAND "${MEMGUARD_CLI}" symbolize "${at_base}" --module-base "${base}=${IMAGE}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error)
+if(NOT status STREQUAL "0")
+    message(FATAL_ERROR "A return PC at the module base could not be preserved: ${error}")
+endif()
+string(JSON offset GET "${output}" frames 0 module_offset)
+string(JSON status GET "${output}" frames 0 status)
+if(NOT offset STREQUAL "0x0" OR NOT status STREQUAL "unresolved")
+    message(FATAL_ERROR "Expected the raw zero offset with no call-site PC: ${output}")
+endif()

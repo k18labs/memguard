@@ -24,7 +24,9 @@
 #define NOMINMAX
 #include <windows.h>
 #include <winnt.h>
+#include "pe_machine.hpp"
 #else
+#include "elf_machine.hpp"
 #include <elf.h>
 #include <fcntl.h>
 #include <sys/types.h>
@@ -101,7 +103,7 @@ bool has_memguard_dependency(const std::filesystem::path& executable) {
     IMAGE_OPTIONAL_HEADER64 optional_header{};
     if (!reader.read(nt_offset, &signature) || signature != IMAGE_NT_SIGNATURE ||
         !reader.read(nt_offset + sizeof(signature), &file_header) ||
-        file_header.Machine != IMAGE_FILE_MACHINE_AMD64 ||
+        !detail::supports_pe_machine(file_header.Machine) ||
         !reader.read(nt_offset + sizeof(signature) + sizeof(file_header), &optional_header) ||
         optional_header.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
         file_header.SizeOfOptionalHeader <
@@ -156,7 +158,7 @@ bool has_memguard_dependency(const std::filesystem::path& executable) {
     Elf64_Ehdr header{};
     if (!reader.read(0, &header) || std::memcmp(header.e_ident, ELFMAG, SELFMAG) != 0 ||
         header.e_ident[EI_CLASS] != ELFCLASS64 || header.e_ident[EI_DATA] != ELFDATA2LSB ||
-        header.e_machine != EM_X86_64 || header.e_phentsize != sizeof(Elf64_Phdr) ||
+        !detail::supports_elf_machine(header.e_machine) || header.e_phentsize != sizeof(Elf64_Phdr) ||
         header.e_phnum == 0 || header.e_phnum > 4096 || header.e_phoff > reader.size() ||
         header.e_phnum > (reader.size() - header.e_phoff) / sizeof(Elf64_Phdr)) return false;
     std::vector<Elf64_Phdr> headers(header.e_phnum);

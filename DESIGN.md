@@ -222,7 +222,11 @@ Events: ALLOC, FREE, REALLOC, INVALID_FREE, DOUBLE_FREE, MEMORY_FAULT, METADATA_
 }
 ```
 
-This is synthetic illustrative output for a report with no captured frames. Configured diagnostic events may include a bounded `stack_trace` array of raw process addresses, in which case `stack_trace_available` is `true`. Function and source-line symbolization is not yet implemented. Fault reports distinguish suspected from confirmed errors. Generic access violations are not automatically heap overflows. Emergency reporting should use preallocated bounded resources and platform-appropriate fault-safe operations; avoid locks, ordinary allocation and expensive symbolization in sensitive fault contexts. Report processing must never be required for enforcement.
+This example shows a report with no captured frames. When stack capture is enabled, JSON and SARIF reports serialize up to eight raw return addresses per event in `stack_trace` and the corresponding module bases in `stack_module_bases`. The report sets `stack_trace_available` when it contains captured frames. Module bases are determined after dequeue, outside the allocator and lifecycle locks. The event stores no capture-time image identity, so a replacement image can be associated with a frame if it reuses the address range before dequeue.
+
+`memguard symbolize REPORT [--module-base 0xBASE=IMAGE ...] [--output FILE]` reads either report format and writes a separate JSON result. It retains raw return addresses, known module-relative offsets, and unresolved frames. Linux x86-64 and AArch64 use optional libdwfl for ELF/DWARF lookup, and Windows x86-64 and ARM64 use DbgHelp for PE/PDB lookup. The CLI uses explicit local mappings and caps input and output at 1 MiB each. Source locations contain only basenames and line numbers. Both symbol libraries are isolated from the allocator core. Module and symbol lookup stay outside allocation event producers, allocator enforcement, and emergency fault handling.
+
+Fault reports distinguish suspected from confirmed errors. Generic access violations are not automatically heap overflows. Emergency reporting should use preallocated bounded resources and platform-appropriate fault-safe operations; avoid locks, ordinary allocation and expensive symbolization in sensitive fault contexts. Report processing must never be required for enforcement.
 
 ## 14. Performance and benchmarks
 

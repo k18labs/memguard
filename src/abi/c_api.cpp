@@ -3,11 +3,11 @@
 #include "memguard/alloc/allocator.hpp"
 #include "memguard/policy/config.hpp"
 #include "memguard/report/json_report.hpp"
+#include "../alloc/report_events.hpp"
 #include "../platform/emergency_report.hpp"
+#include "../report/atomic_report.hpp"
 
 #include <array>
-#include <algorithm>
-#include <atomic>
 #include <cstring>
 #include <exception>
 #include <cstdlib>
@@ -20,17 +20,6 @@
 #include <string_view>
 #include <vector>
 
-#if defined(_WIN32)
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <Windows.h>
-#else
-#include <cerrno>
-#include <fcntl.h>
-#include <unistd.h>
-#endif
-
 struct mg_config { memguard::policy::RuntimeConfig value; };
 struct mg_stats { memguard::alloc::Statistics value{}; };
 
@@ -40,15 +29,24 @@ thread_local mg_status_t last_status = MG_STATUS_OK;
 memguard::policy::RuntimeConfig active_config{};
 bool config_active = false;
 std::mutex lifecycle_mutex;
-std::atomic<unsigned long long> report_temp_sequence{0};
+bool report_flush_active = false;
 
 struct DrainedEventGuard {
+    explicit DrainedEventGuard(std::unique_lock<std::mutex>& lock) noexcept : lock(lock) {
+        report_flush_active = true;
+    }
+    DrainedEventGuard(const DrainedEventGuard&) = delete;
+    DrainedEventGuard& operator=(const DrainedEventGuard&) = delete;
+
+    std::unique_lock<std::mutex>& lock;
     std::size_t count{0};
     bool persisted{false};
     ~DrainedEventGuard() {
+        if (!lock.owns_lock()) lock.lock();
         if (!persisted && count != 0) {
             memguard::alloc::record_lost_events(count);
         }
+        report_flush_active = false;
     }
 };
 
@@ -113,80 +111,6 @@ bool map_profile(mg_profile_t p, memguard::policy::Profile* out) noexcept {
     case MG_PROFILE_DIAGNOSTIC: *out = memguard::policy::Profile::diagnostic; return true;
     }
     return false;
-}
-
-bool write_report_atomically(const std::filesystem::path& destination,
-                             const std::string_view contents) {
-    const auto parent = destination.parent_path();
-    const auto base = destination.filename().string();
-#if defined(_WIN32)
-    const auto process_id = static_cast<unsigned long long>(GetCurrentProcessId());
-#else
-    const auto process_id = static_cast<unsigned long long>(::getpid());
-#endif
-
-    std::filesystem::path temporary;
-#if defined(_WIN32)
-    HANDLE file = INVALID_HANDLE_VALUE;
-    for (unsigned int attempt = 0; attempt < 32; ++attempt) {
-        const auto sequence = report_temp_sequence.fetch_add(1, std::memory_order_relaxed);
-        temporary = parent / (base + ".tmp." + std::to_string(process_id) + "." +
-                              std::to_string(sequence));
-        file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, nullptr);
-        if (file != INVALID_HANDLE_VALUE) break;
-        const DWORD error = GetLastError();
-        if (error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS) return false;
-    }
-    if (file == INVALID_HANDLE_VALUE) return false;
-
-    bool success = true;
-    std::size_t offset = 0;
-    while (offset < contents.size()) {
-        const auto chunk = static_cast<DWORD>(std::min<std::size_t>(
-            contents.size() - offset, static_cast<std::size_t>(MAXDWORD)));
-        DWORD written = 0;
-        if (!WriteFile(file, contents.data() + offset, chunk, &written, nullptr) || written == 0) {
-            success = false;
-            break;
-        }
-        offset += written;
-    }
-    if (success && !FlushFileBuffers(file)) success = false;
-    if (!CloseHandle(file)) success = false;
-    if (success && MoveFileExW(temporary.c_str(), destination.c_str(),
-                              MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
-    (void)DeleteFileW(temporary.c_str());
-    return false;
-#else
-    int file = -1;
-    for (unsigned int attempt = 0; attempt < 32; ++attempt) {
-        const auto sequence = report_temp_sequence.fetch_add(1, std::memory_order_relaxed);
-        temporary = parent / (base + ".tmp." + std::to_string(process_id) + "." +
-                              std::to_string(sequence));
-        file = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-        if (file >= 0) break;
-        if (errno != EEXIST) return false;
-    }
-    if (file < 0) return false;
-
-    bool success = true;
-    std::size_t offset = 0;
-    while (offset < contents.size()) {
-        const auto written = ::write(file, contents.data() + offset, contents.size() - offset);
-        if (written < 0 && errno == EINTR) continue;
-        if (written <= 0) {
-            success = false;
-            break;
-        }
-        offset += static_cast<std::size_t>(written);
-    }
-    if (success && ::fsync(file) != 0) success = false;
-    if (::close(file) != 0) success = false;
-    if (success && ::rename(temporary.c_str(), destination.c_str()) == 0) return true;
-    (void)::unlink(temporary.c_str());
-    return false;
-#endif
 }
 
 bool load_config_file(const std::filesystem::path& path,
@@ -324,6 +248,7 @@ MG_STAT_ACCESSOR(mg_stats_reserved_overhead_and_free_estimate_bytes,
 mg_status_t mg_initialize(const mg_config_t *c) {
     try {
         std::lock_guard<std::mutex> lock(lifecycle_mutex);
+        if (report_flush_active) return publish(MG_STATUS_ALREADY_INITIALIZED);
         memguard::policy::RuntimeConfig cfg{};
         mg_status_t config_status = MG_STATUS_OK;
         if (c) cfg = c->value;
@@ -334,8 +259,15 @@ mg_status_t mg_initialize(const mg_config_t *c) {
     } catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); }
 }
 mg_status_t mg_shutdown(void) {
-    try { std::lock_guard<std::mutex> lock(lifecycle_mutex); memguard::alloc::Error e{}; if (!memguard::alloc::shutdown(&e)) return enforce_status(convert(e)); config_active = false; active_config = {}; return publish(MG_STATUS_OK); }
-    catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); }
+    try {
+        std::lock_guard<std::mutex> lock(lifecycle_mutex);
+        if (report_flush_active) return publish(MG_STATUS_BUSY);
+        memguard::alloc::Error e{};
+        if (!memguard::alloc::shutdown(&e)) return enforce_status(convert(e));
+        config_active = false;
+        active_config = {};
+        return publish(MG_STATUS_OK);
+    } catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); }
 }
 void *mg_malloc(size_t n) { try { memguard::alloc::Error e{}; void* const pointer = memguard::alloc::allocate(n, alignof(std::max_align_t), false, &e); return allocation_result(pointer, e); } catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); return nullptr; } }
 void *mg_calloc(size_t n, size_t s) {
@@ -360,22 +292,24 @@ mg_status_t mg_get_stats(mg_stats_t *s) { try { if (!s) return publish(MG_STATUS
 mg_status_t mg_validate_heap(void) { try { memguard::alloc::Error e{}; if (!memguard::alloc::validate_heap(&e)) return enforce_status(convert(e)); return publish(MG_STATUS_OK); } catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); } }
 mg_status_t mg_flush_reports(void) {
     try {
-        // Serialize the complete snapshot/drain/write transaction with shutdown
-        // so the runtime cannot disappear while this call is persisting events.
-        std::lock_guard<std::mutex> lock(lifecycle_mutex);
+        std::unique_lock<std::mutex> lock(lifecycle_mutex);
         if (!config_active) return publish(MG_STATUS_NOT_INITIALIZED);
-        memguard::policy::RuntimeConfig report_config;
-        report_config = active_config;
+        if (report_flush_active) return publish(MG_STATUS_BUSY);
+        const auto report_config = active_config;
         std::vector<memguard::trace::Event> events;
         events.reserve(memguard::trace::EventBuffer::kCapacity);
-        DrainedEventGuard drained_guard{};
+        DrainedEventGuard drained_guard(lock);
         memguard::trace::Event ev{};
-        while (events.size() < memguard::trace::EventBuffer::kCapacity && memguard::alloc::try_read_event(&ev)) {
+        while (events.size() < memguard::trace::EventBuffer::kCapacity &&
+               memguard::alloc::try_read_raw_event(&ev)) {
             events.push_back(ev);
             ++drained_guard.count;
         }
         memguard::alloc::Statistics stats{}; memguard::alloc::Error e{};
         if (!memguard::alloc::get_statistics(&stats, &e)) return enforce_status(convert(e));
+        // Loader callbacks must be able to use lifecycle APIs while this flush owns its events.
+        lock.unlock();
+        for (auto& event : events) memguard::alloc::resolve_event_module_bases(event);
         std::string report;
         const bool sarif = report_config.report_format == memguard::policy::ReportFormat::sarif;
         const bool built = sarif
@@ -390,7 +324,7 @@ mg_status_t mg_flush_reports(void) {
         const auto path = std::filesystem::path(report_config.report_output) /
             (sarif ? "memguard-report.sarif" : "memguard-report.json");
         if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path());
-        if (!write_report_atomically(path, report)) return publish(MG_STATUS_IO_ERROR);
+        if (!memguard::report::write_report_atomically(path, report)) return publish(MG_STATUS_IO_ERROR);
         drained_guard.persisted = true;
         return publish(MG_STATUS_OK);
     } catch (...) { return publish(MG_STATUS_IO_ERROR); }

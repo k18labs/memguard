@@ -1,21 +1,29 @@
 #include "memguard/report/json_report.hpp"
+#include "json_encoding.hpp"
 
 #include <array>
-#include <charconv>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <string>
 
 namespace memguard::report {
 namespace {
 
+using json::append_escaped;
+using json::append_hex_address;
+using json::append_limited;
+using json::append_number;
+using json::valid_utf8;
 using trace::Event;
 using trace::EventAction;
 using trace::EventConfidence;
 using trace::EventSeverity;
 using trace::EventType;
 
-constexpr std::size_t kEventTextCapacity = 512;
+// Include one full-width quoted hex value and delimiter per module base.
+constexpr std::size_t kEventTextCapacity = 512 + sizeof(",\"stack_module_bases\":[]") +
+    Event{}.stack_module_bases.size() * sizeof("\"0x0123456789abcdef\"");
 
 const char* event_name(const EventType type) noexcept {
     switch (type) {
@@ -68,51 +76,9 @@ bool valid_event(const Event& event) noexcept {
         confidence_name(event.confidence) == nullptr || action_name(event.action) == nullptr ||
         event.stack_depth > event.stack_trace.size()) return false;
     for (std::size_t index = 0; index < event.stack_depth; ++index) {
-        if (event.stack_trace[index] == 0) return false;
-    }
-    return true;
-}
-
-bool valid_utf8(const std::string_view value) noexcept {
-    std::size_t index = 0;
-    while (index < value.size()) {
-        const auto first = static_cast<unsigned char>(value[index]);
-        if (first <= 0x7f) {
-            ++index;
-            continue;
-        }
-
-        std::size_t continuation_count = 0;
-        unsigned char second_min = 0x80;
-        unsigned char second_max = 0xbf;
-        if (first >= 0xc2 && first <= 0xdf) {
-            continuation_count = 1;
-        } else if (first >= 0xe0 && first <= 0xef) {
-            continuation_count = 2;
-            if (first == 0xe0) second_min = 0xa0;
-            if (first == 0xed) second_max = 0x9f;
-        } else if (first >= 0xf0 && first <= 0xf4) {
-            continuation_count = 3;
-            if (first == 0xf0) second_min = 0x90;
-            if (first == 0xf4) second_max = 0x8f;
-        } else {
+        if (event.stack_trace[index] == 0 || event.stack_module_bases[index] > event.stack_trace[index]) {
             return false;
         }
-
-        if (continuation_count > value.size() - index - 1) {
-            return false;
-        }
-        const auto second = static_cast<unsigned char>(value[index + 1]);
-        if (second < second_min || second > second_max) {
-            return false;
-        }
-        for (std::size_t offset = 2; offset <= continuation_count; ++offset) {
-            const auto byte = static_cast<unsigned char>(value[index + offset]);
-            if (byte < 0x80 || byte > 0xbf) {
-                return false;
-            }
-        }
-        index += continuation_count + 1;
     }
     return true;
 }
@@ -131,84 +97,23 @@ bool valid_profile(const std::string_view profile) noexcept {
     return true;
 }
 
-bool append_limited(std::string* const output,
-                    const std::string_view text,
-                    const std::size_t max_bytes) {
-    if (text.size() > max_bytes - output->size() ||
-        text.size() > output->max_size() - output->size()) {
-        return false;
-    }
-    output->append(text.data(), text.size());
-    return true;
-}
-
-bool append_escaped(std::string* const output,
-                    const std::string_view value,
-                    const std::size_t max_bytes) {
-    constexpr char hex[] = "0123456789abcdef";
-    for (const char raw_character : value) {
-        const auto character = static_cast<unsigned char>(raw_character);
-        const char* replacement = nullptr;
-        switch (character) {
-        case '"': replacement = "\\\""; break;
-        case '\\': replacement = "\\\\"; break;
-        case '\b': replacement = "\\b"; break;
-        case '\f': replacement = "\\f"; break;
-        case '\n': replacement = "\\n"; break;
-        case '\r': replacement = "\\r"; break;
-        case '\t': replacement = "\\t"; break;
-        default: break;
-        }
-        if (replacement != nullptr) {
-            if (!append_limited(output, replacement, max_bytes)) {
-                return false;
-            }
-        } else if (character < 0x20) {
-            const char escape[] = {'\\', 'u', '0', '0', hex[character >> 4],
-                                   hex[character & 0x0f]};
-            if (!append_limited(output, std::string_view(escape, sizeof(escape)), max_bytes)) {
-                return false;
-            }
-        } else if (!append_limited(output, std::string_view(&raw_character, 1), max_bytes)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool append_number(std::string* const output,
-                   const std::uint64_t value,
-                   const std::size_t max_bytes) {
-    std::array<char, 20> buffer{};
-    const auto converted = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
-    if (converted.ec != std::errc{}) {
-        return false;
-    }
-    return append_limited(output,
-                          std::string_view(buffer.data(),
-                                           static_cast<std::size_t>(converted.ptr - buffer.data())),
-                          max_bytes);
-}
-
-bool append_hex_address(std::string* const output, const std::uint64_t address,
-                        const std::size_t max_bytes) {
-    std::array<char, 16> buffer{};
-    const auto converted = std::to_chars(buffer.data(), buffer.data() + buffer.size(), address, 16);
-    return converted.ec == std::errc{} && append_limited(output, "\"0x", max_bytes) &&
-           append_limited(output,
-               std::string_view(buffer.data(), static_cast<std::size_t>(converted.ptr - buffer.data())),
-               max_bytes) && append_limited(output, "\"", max_bytes);
-}
-
-bool append_stack_trace(std::string* const output, const Event& event,
-                        const std::size_t max_bytes) {
-    if (event.stack_depth == 0) return true;
-    if (!append_limited(output, ",\"stack_trace\":[", max_bytes)) return false;
-    for (std::size_t index = 0; index < event.stack_depth; ++index) {
+bool append_hex_array(std::string* const output, const std::string_view field_prefix,
+                      const std::span<const std::uint64_t> values, const std::size_t max_bytes) {
+    if (!append_limited(output, field_prefix, max_bytes)) return false;
+    for (std::size_t index = 0; index < values.size(); ++index) {
         if ((index != 0 && !append_limited(output, ",", max_bytes)) ||
-            !append_hex_address(output, event.stack_trace[index], max_bytes)) return false;
+            !append_hex_address(output, values[index], max_bytes)) return false;
     }
     return append_limited(output, "]", max_bytes);
+}
+
+bool append_stack_fields(std::string* const output, const Event& event,
+                         const std::size_t max_bytes) {
+    if (event.stack_depth == 0) return true;
+    return append_hex_array(output, ",\"stack_trace\":[",
+                            std::span(event.stack_trace).first(event.stack_depth), max_bytes) &&
+           append_hex_array(output, ",\"stack_module_bases\":[",
+                            std::span(event.stack_module_bases).first(event.stack_depth), max_bytes);
 }
 
 bool append_event_text(std::array<char, kEventTextCapacity>* const buffer,
@@ -231,7 +136,7 @@ bool append_event_text(std::array<char, kEventTextCapacity>* const buffer,
     if (!append_number(&text, event.value0, text.max_size())) return false;
     text.append(",\"value1\":");
     if (!append_number(&text, event.value1, text.max_size())) return false;
-    if (!append_stack_trace(&text, event, text.max_size())) return false;
+    if (!append_stack_fields(&text, event, text.max_size())) return false;
     text.push_back('}');
     if (text.size() > buffer->size()) {
         return false;
@@ -374,7 +279,7 @@ bool append_sarif_result(std::string* const output,
         append_number(output, event.value0, max_bytes) &&
         append_limited(output, ",\"value1\":", max_bytes) &&
         append_number(output, event.value1, max_bytes) &&
-        append_stack_trace(output, event, max_bytes) &&
+        append_stack_fields(output, event, max_bytes) &&
         append_limited(output, "}}", max_bytes);
 }
 

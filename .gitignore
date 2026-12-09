@@ -18,4 +18,5 @@
 *.dylib
 *.exe
 *.sarif
+__pycache__/
 memguard-reports/

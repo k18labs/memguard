@@ -1,31 +1,35 @@
-execute_process(
-    COMMAND "${MEMGUARD_FIXTURE}" --expect-access-fault
-    TIMEOUT 10
-    RESULT_VARIABLE direct_status
-    ERROR_VARIABLE direct_error
-)
-if(direct_status STREQUAL "0" OR direct_status MATCHES "timeout|timed out")
-    message(FATAL_ERROR "direct access fault did not terminate: status=${direct_status} stderr=${direct_error}")
-endif()
-string(FIND "${direct_error}" "MEMGUARD_FAULT: MEMORY_FAULT suspected" direct_diagnostic)
-if(direct_diagnostic EQUAL -1)
-    message(FATAL_ERROR "direct access fault omitted its notification: ${direct_error}")
-endif()
+function(expect_fault expected_marker description)
+    execute_process(
+        COMMAND ${ARGN}
+        TIMEOUT 10
+        RESULT_VARIABLE status
+        ERROR_VARIABLE error
+    )
+    if(status STREQUAL "0" OR status MATCHES "timeout|timed out")
+        message(FATAL_ERROR "${description} did not terminate: status=${status} stderr=${error}")
+    endif()
+    string(FIND "${error}" "${expected_marker}" diagnostic)
+    if(diagnostic EQUAL -1)
+        message(FATAL_ERROR "${description} omitted expected notification '${expected_marker}': ${error}")
+    endif()
+endfunction()
 
-execute_process(
-    COMMAND "${MEMGUARD_CLI}" run --profile balanced --
-        "${MEMGUARD_FIXTURE}" --expect-access-fault
-    TIMEOUT 10
-    RESULT_VARIABLE child_status
-    ERROR_VARIABLE child_error
-)
-if(child_status STREQUAL "0" OR child_status MATCHES "timeout|timed out")
-    message(FATAL_ERROR "launched access fault did not terminate: status=${child_status} stderr=${child_error}")
-endif()
-string(FIND "${child_error}" "MEMGUARD_FAULT: MEMORY_FAULT suspected" child_diagnostic)
-if(child_diagnostic EQUAL -1)
-    message(FATAL_ERROR "launched access fault omitted its notification: ${child_error}")
-endif()
+expect_fault("MEMGUARD_FAULT: MEMORY_FAULT suspected (access violation)"
+    "direct unrelated access fault" "${MEMGUARD_FIXTURE}" --expect-access-fault)
+expect_fault("MEMGUARD_FAULT: MEMORY_FAULT confirmed (guard page access)"
+    "direct guard-page access fault" "${MEMGUARD_FIXTURE}" --expect-guard-page-fault)
+expect_fault("MEMGUARD_FAULT: MEMORY_FAULT confirmed (quarantined mapping access)"
+    "direct quarantine access fault" "${MEMGUARD_FIXTURE}" --expect-quarantine-fault)
+
+expect_fault("MEMGUARD_FAULT: MEMORY_FAULT suspected (access violation)"
+    "launched unrelated access fault" "${MEMGUARD_CLI}" run --profile balanced --
+    "${MEMGUARD_FIXTURE}" --expect-access-fault)
+expect_fault("MEMGUARD_FAULT: MEMORY_FAULT confirmed (guard page access)"
+    "launched guard-page access fault" "${MEMGUARD_CLI}" run --profile balanced --
+    "${MEMGUARD_FIXTURE}" --expect-guard-page-fault)
+expect_fault("MEMGUARD_FAULT: MEMORY_FAULT confirmed (quarantined mapping access)"
+    "launched quarantine access fault" "${MEMGUARD_CLI}" run --profile balanced --
+    "${MEMGUARD_FIXTURE}" --expect-quarantine-fault)
 
 execute_process(
     COMMAND "${MEMGUARD_FIXTURE}" --expect-access-fault-after-shutdown
@@ -50,7 +54,7 @@ execute_process(
 if(NOT host_status STREQUAL "42")
     message(FATAL_ERROR "preinstalled host handler was not preserved: status=${host_status} stderr=${host_error}")
 endif()
-string(FIND "${host_error}" "MEMGUARD_FAULT: MEMORY_FAULT suspected" host_diagnostic)
+string(FIND "${host_error}" "MEMGUARD_FAULT: MEMORY_FAULT suspected (access violation)" host_diagnostic)
 if(host_diagnostic EQUAL -1)
     message(FATAL_ERROR "memguard omitted its notification before chaining to the host handler: ${host_error}")
 endif()

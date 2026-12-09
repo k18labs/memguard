@@ -1,13 +1,19 @@
 #include "memguard/platform/virtual_memory.hpp"
 #include "memguard/policy/config.hpp"
-#include "memguard/alloc/allocator.hpp"
 #include "memguard/report/json_report.hpp"
+#include "memguard/trace/event_buffer.hpp"
 #include "launcher.hpp"
 #include "process_memory.hpp"
+#include "symbolization_report.hpp"
+#include "../benchmark/process_runner.hpp"
+#include "../report/atomic_report.hpp"
+
+#if defined(MEMGUARD_HAS_LINUX_SYMBOLIZATION) || defined(MEMGUARD_HAS_WINDOWS_SYMBOLIZATION)
+#include "symbolizer.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cctype>
@@ -18,11 +24,12 @@
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
-#include <limits>
+#include <locale>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
-#include <unordered_set>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -33,17 +40,12 @@
 namespace {
 
 constexpr std::size_t kMaximumConfigBytes = 64 * 1024;
-constexpr std::size_t kMaximumReportBytes = 1024 * 1024;
+constexpr auto kMaximumReportBytes = memguard::cli::kMaximumSymbolizationReportBytes;
 constexpr std::size_t kDefaultBenchmarkIterations = 5000;
-constexpr std::size_t kMaximumBenchmarkIterations = 1'000'000;
 constexpr std::size_t kDefaultBenchmarkRepeats = 5;
 constexpr std::size_t kMaximumBenchmarkRepeats = 25;
 constexpr std::size_t kDefaultBenchmarkThreads = 1;
-constexpr std::size_t kMaximumBenchmarkThreads = 64;
-constexpr std::size_t kMaximumLatencySamples = 1024;
-constexpr std::size_t kChurnLiveSetSize = 16;
-constexpr std::array<std::size_t, 16> kBenchmarkSizes{
-    16, 32, 48, 64, 80, 96, 112, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 65536};
+namespace benchmark = memguard::benchmark;
 
 const char* platform_name() noexcept;
 const char* architecture_name() noexcept;
@@ -55,394 +57,13 @@ void print_usage(std::ostream& output) {
               "  memguard capabilities\n"
               "  memguard doctor\n"
               "  memguard config validate FILE\n"
-              "  memguard inspect REPORT.json\n"
+              "  memguard inspect REPORT\n"
+              "  memguard symbolize REPORT [--module-base 0xBASE=IMAGE ...] [--output FILE]\n"
               "  memguard report --format json|sarif [--config FILE]\n"
               "  memguard run [--profile PROFILE|--config FILE] -- PROGRAM [ARGS...]\n"
-              "  memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn]\n";
+              "  memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn|request-cache|route-index|fragmentation|sqlite] [--allocator NAME ...]\n"
+              "  memguard benchmark --list-allocators\n";
 }
-
-class JsonReportParser final {
-public:
-    explicit JsonReportParser(const std::string_view input) noexcept : input_(input) {}
-
-    bool parse(std::uint64_t* schema_version, std::string* profile,
-               std::uint64_t* dropped, std::uint64_t* omitted,
-               std::size_t* event_count) {
-        if (schema_version == nullptr || profile == nullptr || dropped == nullptr ||
-            omitted == nullptr || event_count == nullptr || !consume('{')) return false;
-        bool have_schema = false, have_profile = false, have_events = false,
-             have_loss = false, have_diagnostics = false;
-        std::unordered_set<std::string> keys;
-        skip_space();
-        if (consume('}')) return false;
-        for (;;) {
-            std::string key;
-            if (!parse_string(&key) || !add_key(keys, key) || !consume(':')) return false;
-            if (key == "schema_version") {
-                if (!parse_uint64(schema_version)) return false;
-                have_schema = true;
-            } else if (key == "profile") {
-                if (!parse_string(profile)) return false;
-                have_profile = true;
-            } else if (key == "events") {
-                if (!parse_events(event_count)) return false;
-                have_events = true;
-            } else if (key == "event_loss") {
-                if (!parse_event_loss(dropped, omitted)) return false;
-                have_loss = true;
-            } else if (key == "diagnostics") {
-                if (!parse_diagnostics()) return false;
-                have_diagnostics = true;
-            } else {
-                JsonKind ignored{};
-                if (!parse_value(&ignored, 1)) return false;
-            }
-            skip_space();
-            if (consume('}')) break;
-            if (!consume(',')) return false;
-        }
-        skip_space();
-        return position_ == input_.size() && have_schema && have_profile && have_events &&
-               have_loss && have_diagnostics && *schema_version == 1;
-    }
-
-private:
-    enum class JsonKind { object, array, string, number, boolean, null_value };
-    static constexpr std::size_t kMaximumDepth = 64;
-    static constexpr std::size_t kMaximumObjectMembers = 65'536;
-
-    bool add_key(std::unordered_set<std::string>& keys, const std::string& key) {
-        if (member_count_ == kMaximumObjectMembers || !keys.insert(key).second) return false;
-        ++member_count_;
-        return true;
-    }
-    void skip_space() noexcept {
-        while (position_ < input_.size() &&
-               (input_[position_] == ' ' || input_[position_] == '\t' ||
-                input_[position_] == '\r' || input_[position_] == '\n')) ++position_;
-    }
-    bool consume(const char character) noexcept {
-        skip_space();
-        if (position_ >= input_.size() || input_[position_] != character) return false;
-        ++position_;
-        return true;
-    }
-    bool append_utf8(std::string* output, const std::uint32_t cp) {
-        if (cp <= 0x7f) output->push_back(static_cast<char>(cp));
-        else if (cp <= 0x7ff) {
-            output->push_back(static_cast<char>(0xc0 | (cp >> 6)));
-            output->push_back(static_cast<char>(0x80 | (cp & 0x3f)));
-        } else if (cp <= 0xffff) {
-            output->push_back(static_cast<char>(0xe0 | (cp >> 12)));
-            output->push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3f)));
-            output->push_back(static_cast<char>(0x80 | (cp & 0x3f)));
-        } else if (cp <= 0x10ffff) {
-            output->push_back(static_cast<char>(0xf0 | (cp >> 18)));
-            output->push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3f)));
-            output->push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3f)));
-            output->push_back(static_cast<char>(0x80 | (cp & 0x3f)));
-        } else return false;
-        return true;
-    }
-    bool parse_hex4(std::uint32_t* value) noexcept {
-        if (value == nullptr || input_.size() - position_ < 4) return false;
-        std::uint32_t result = 0;
-        for (int i = 0; i < 4; ++i) {
-            const char c = input_[position_++];
-            const unsigned digit = c >= '0' && c <= '9' ? static_cast<unsigned>(c - '0') :
-                c >= 'a' && c <= 'f' ? static_cast<unsigned>(c - 'a' + 10) :
-                c >= 'A' && c <= 'F' ? static_cast<unsigned>(c - 'A' + 10) : 16U;
-            if (digit > 15) return false;
-            result = (result << 4) | digit;
-        }
-        *value = result;
-        return true;
-    }
-    bool parse_string(std::string* output) {
-        skip_space();
-        if (position_ >= input_.size() || input_[position_++] != '"') return false;
-        std::string result;
-        while (position_ < input_.size()) {
-            const unsigned char c = static_cast<unsigned char>(input_[position_++]);
-            if (c == '"') {
-                if (output != nullptr) *output = std::move(result);
-                return true;
-            }
-            if (c < 0x20) return false;
-            if (c != '\\') {
-                if (c < 0x80) {
-                    result.push_back(static_cast<char>(c));
-                    continue;
-                }
-                const std::size_t sequence_start = position_ - 1;
-                std::uint32_t codepoint = 0;
-                std::uint32_t minimum = 0;
-                std::size_t continuation_count = 0;
-                if (c >= 0xc2 && c <= 0xdf) {
-                    codepoint = c & 0x1f; minimum = 0x80; continuation_count = 1;
-                } else if (c >= 0xe0 && c <= 0xef) {
-                    codepoint = c & 0x0f; minimum = 0x800; continuation_count = 2;
-                } else if (c >= 0xf0 && c <= 0xf4) {
-                    codepoint = c & 0x07; minimum = 0x10000; continuation_count = 3;
-                } else return false;
-                if (input_.size() - position_ < continuation_count) return false;
-                for (std::size_t i = 0; i < continuation_count; ++i) {
-                    const unsigned char next = static_cast<unsigned char>(input_[position_++]);
-                    if ((next & 0xc0) != 0x80) return false;
-                    codepoint = (codepoint << 6) | (next & 0x3f);
-                }
-                if (codepoint < minimum || codepoint > 0x10ffff ||
-                    (codepoint >= 0xd800 && codepoint <= 0xdfff)) return false;
-                result.append(input_.substr(sequence_start, continuation_count + 1));
-                continue;
-            }
-            if (position_ >= input_.size()) return false;
-            const char escaped = input_[position_++];
-            switch (escaped) {
-            case '"': result.push_back('"'); break;
-            case '\\': result.push_back('\\'); break;
-            case '/': result.push_back('/'); break;
-            case 'b': result.push_back('\b'); break;
-            case 'f': result.push_back('\f'); break;
-            case 'n': result.push_back('\n'); break;
-            case 'r': result.push_back('\r'); break;
-            case 't': result.push_back('\t'); break;
-            case 'u': {
-                std::uint32_t cp = 0;
-                if (!parse_hex4(&cp)) return false;
-                if (cp >= 0xd800 && cp <= 0xdbff) {
-                    if (input_.size() - position_ < 6 || input_[position_] != '\\' ||
-                        input_[position_ + 1] != 'u') return false;
-                    position_ += 2;
-                    std::uint32_t low = 0;
-                    if (!parse_hex4(&low) || low < 0xdc00 || low > 0xdfff) return false;
-                    cp = 0x10000 + ((cp - 0xd800) << 10) + (low - 0xdc00);
-                } else if (cp >= 0xdc00 && cp <= 0xdfff) return false;
-                if (!append_utf8(&result, cp)) return false;
-                break;
-            }
-            default: return false;
-            }
-        }
-        return false;
-    }
-    bool parse_number(std::uint64_t* unsigned_integer) noexcept {
-        skip_space();
-        const std::size_t start = position_;
-        bool negative = false;
-        if (position_ < input_.size() && input_[position_] == '-') {
-            negative = true;
-            ++position_;
-        }
-        if (position_ >= input_.size()) return false;
-        if (input_[position_] == '0') ++position_;
-        else {
-            if (input_[position_] < '1' || input_[position_] > '9') return false;
-            do { ++position_; } while (position_ < input_.size() &&
-                input_[position_] >= '0' && input_[position_] <= '9');
-        }
-        bool integral = true;
-        if (position_ < input_.size() && input_[position_] == '.') {
-            integral = false;
-            ++position_;
-            const std::size_t digits = position_;
-            while (position_ < input_.size() && input_[position_] >= '0' && input_[position_] <= '9') ++position_;
-            if (digits == position_) return false;
-        }
-        if (position_ < input_.size() && (input_[position_] == 'e' || input_[position_] == 'E')) {
-            integral = false;
-            ++position_;
-            if (position_ < input_.size() && (input_[position_] == '+' || input_[position_] == '-')) ++position_;
-            const std::size_t digits = position_;
-            while (position_ < input_.size() && input_[position_] >= '0' && input_[position_] <= '9') ++position_;
-            if (digits == position_) return false;
-        }
-        if (unsigned_integer != nullptr) {
-            if (negative || !integral) return false;
-            const auto parsed = std::from_chars(input_.data() + start,
-                input_.data() + position_, *unsigned_integer);
-            if (parsed.ec != std::errc{} || parsed.ptr != input_.data() + position_) return false;
-        }
-        return true;
-    }
-    bool literal(std::string_view text) noexcept {
-        skip_space();
-        if (input_.substr(position_, text.size()) != text) return false;
-        position_ += text.size();
-        return true;
-    }
-    bool parse_boolean() noexcept {
-        skip_space();
-        return literal("true") || literal("false");
-    }
-    bool parse_object(std::size_t depth) {
-        if (depth > kMaximumDepth || !consume('{')) return false;
-        std::unordered_set<std::string> keys;
-        skip_space();
-        if (consume('}')) return true;
-        for (;;) {
-            std::string key;
-            if (!parse_string(&key) || !add_key(keys, key) || !consume(':')) return false;
-            JsonKind kind{};
-            if (!parse_value(&kind, depth + 1)) return false;
-            skip_space();
-            if (consume('}')) return true;
-            if (!consume(',')) return false;
-        }
-    }
-    bool parse_array(std::size_t depth) {
-        if (depth > kMaximumDepth || !consume('[')) return false;
-        skip_space();
-        if (consume(']')) return true;
-        for (;;) {
-            JsonKind kind{};
-            if (!parse_value(&kind, depth + 1)) return false;
-            skip_space();
-            if (consume(']')) return true;
-            if (!consume(',')) return false;
-        }
-    }
-    bool parse_value(JsonKind* kind, const std::size_t depth) {
-        if (kind == nullptr || depth > kMaximumDepth) return false;
-        skip_space();
-        if (position_ >= input_.size()) return false;
-        switch (input_[position_]) {
-        case '{': *kind = JsonKind::object; return parse_object(depth);
-        case '[': *kind = JsonKind::array; return parse_array(depth);
-        case '"': *kind = JsonKind::string; return parse_string(nullptr);
-        case 't': *kind = JsonKind::boolean; return literal("true");
-        case 'f': *kind = JsonKind::boolean; return literal("false");
-        case 'n': *kind = JsonKind::null_value; return literal("null");
-        default: *kind = JsonKind::number; return parse_number(nullptr);
-        }
-    }
-    bool parse_uint64(std::uint64_t* value) noexcept {
-        skip_space();
-        if (position_ >= input_.size() || input_[position_] < '0' || input_[position_] > '9') return false;
-        return parse_number(value);
-    }
-    bool parse_events(std::size_t* count) {
-        if (count == nullptr || !consume('[')) return false;
-        std::size_t total = 0;
-        skip_space();
-        if (!consume(']')) {
-            for (;;) {
-                if (!parse_event() || total == std::numeric_limits<std::size_t>::max()) return false;
-                ++total;
-                skip_space();
-                if (consume(']')) break;
-                if (!consume(',')) return false;
-            }
-        }
-        *count = total;
-        return true;
-    }
-    bool parse_event() {
-        if (!consume('{')) return false;
-        std::unordered_set<std::string> keys;
-        bool have_event = false, have_severity = false, have_confidence = false;
-        bool have_action = false, have_timestamp = false, have_id = false;
-        bool have_value0 = false, have_value1 = false;
-        skip_space();
-        if (consume('}')) return false;
-        for (;;) {
-            std::string key;
-            if (!parse_string(&key) || !add_key(keys, key) || !consume(':')) return false;
-            if (key == "event" || key == "severity" || key == "confidence" || key == "action") {
-                std::string value;
-                if (!parse_string(&value)) return false;
-                if (key == "event") {
-                    static constexpr std::array<std::string_view, 11> valid{
-                        "ALLOC", "FREE", "REALLOC", "INVALID_FREE", "DOUBLE_FREE",
-                        "MEMORY_FAULT", "METADATA_CORRUPTION", "OUTSTANDING_ALLOCATION",
-                        "LIMIT_EXCEEDED", "PROTECTION_DEGRADED", "EVENT_LOSS"};
-                    if (std::find(valid.begin(), valid.end(), value) == valid.end()) return false;
-                    have_event = true;
-                } else if (key == "severity") {
-                    if (value != "info" && value != "warning" && value != "error" &&
-                        value != "critical") return false;
-                    have_severity = true;
-                } else if (key == "confidence") {
-                    if (value != "observed" && value != "suspected" && value != "confirmed") {
-                        return false;
-                    }
-                    have_confidence = true;
-                } else {
-                    if (value != "none" && value != "record" && value != "continue" &&
-                        value != "terminate") return false;
-                    have_action = true;
-                }
-            } else if (key == "timestamp_ns" || key == "allocation_id" ||
-                       key == "value0" || key == "value1") {
-                std::uint64_t value = 0;
-                if (!parse_uint64(&value)) return false;
-                if (key == "timestamp_ns") have_timestamp = true;
-                else if (key == "allocation_id") have_id = true;
-                else if (key == "value0") have_value0 = true;
-                else have_value1 = true;
-            } else {
-                JsonKind ignored{};
-                if (!parse_value(&ignored, 1)) return false;
-            }
-            skip_space();
-            if (consume('}')) break;
-            if (!consume(',')) return false;
-        }
-        return have_event && have_severity && have_confidence && have_action &&
-               have_timestamp && have_id && have_value0 && have_value1;
-    }
-    bool parse_diagnostics() {
-        if (!consume('{')) return false;
-        std::unordered_set<std::string> keys;
-        bool have_stack_trace = false;
-        skip_space();
-        if (consume('}')) return false;
-        for (;;) {
-            std::string key;
-            if (!parse_string(&key) || !add_key(keys, key) || !consume(':')) return false;
-            if (key == "stack_trace_available") {
-                if (!parse_boolean()) return false;
-                have_stack_trace = true;
-            } else {
-                JsonKind ignored{};
-                if (!parse_value(&ignored, 1)) return false;
-            }
-            skip_space();
-            if (consume('}')) break;
-            if (!consume(',')) return false;
-        }
-        return have_stack_trace;
-    }
-    bool parse_event_loss(std::uint64_t* dropped, std::uint64_t* omitted) {
-        if (!consume('{')) return false;
-        bool have_dropped = false, have_omitted = false;
-        std::unordered_set<std::string> keys;
-        skip_space();
-        if (consume('}')) return false;
-        for (;;) {
-            std::string key;
-            if (!parse_string(&key) || !add_key(keys, key) || !consume(':')) return false;
-            if (key == "dropped") {
-                if (!parse_uint64(dropped)) return false;
-                have_dropped = true;
-            } else if (key == "omitted") {
-                if (!parse_uint64(omitted)) return false;
-                have_omitted = true;
-            } else {
-                JsonKind ignored{};
-                if (!parse_value(&ignored, 1)) return false;
-            }
-            skip_space();
-            if (consume('}')) break;
-            if (!consume(',')) return false;
-        }
-        return have_dropped && have_omitted;
-    }
-
-    std::string_view input_;
-    std::size_t position_{0};
-    std::size_t member_count_{0};
-};
 
 int inspect_report(const char* const path) {
     std::ifstream file(path, std::ios::binary);
@@ -466,26 +87,16 @@ int inspect_report(const char* const path) {
         json.remove_suffix(1);
     }
     if (json.size() < 2 || json.front() != '{' || json.back() != '}') {
-        std::cerr << "inspect: invalid schema-v1 JSON report\n";
+        std::cerr << "inspect: invalid schema-v1 JSON report or memguard SARIF 2.1.0 report\n";
         return 1;
     }
 
-    std::uint64_t schema_version = 0;
-    std::uint64_t dropped = 0;
-    std::uint64_t omitted = 0;
-    std::string profile;
-    std::size_t event_count = 0;
-    bool valid_report = false;
-    try {
-        JsonReportParser parser(json);
-        valid_report = parser.parse(&schema_version, &profile, &dropped, &omitted, &event_count);
-    } catch (...) {
-        valid_report = false;
-    }
-    if (!valid_report) {
-        std::cerr << "inspect: invalid schema-v1 JSON report\n";
+    memguard::cli::InspectReportSummary summary;
+    if (!memguard::cli::parse_inspect_report(json, &summary)) {
+        std::cerr << "inspect: invalid schema-v1 JSON report or memguard SARIF 2.1.0 report\n";
         return 1;
     }
+    const auto& profile = summary.profile;
     bool safe_profile = !profile.empty();
     for (const unsigned char character : profile) {
         safe_profile = safe_profile &&
@@ -495,9 +106,9 @@ int inspect_report(const char* const path) {
     }
     std::cout << "memguard report (schema 1)\n"
               << "profile: " << (safe_profile ? profile : "custom") << '\n'
-              << "events: " << event_count << '\n'
-              << "dropped events: " << dropped << '\n'
-              << "omitted events: " << omitted << '\n';
+              << "events: " << summary.event_count << '\n'
+              << "dropped events: " << summary.dropped << '\n'
+              << "omitted events: " << summary.omitted << '\n';
     return 0;
 }
 
@@ -521,436 +132,362 @@ const char* build_type() noexcept {
 #endif
 }
 
-template <typename Worker>
-bool run_parallel_workload(const std::size_t iterations, const std::size_t thread_count,
-                           std::uint64_t* const elapsed_ns,
-                           std::vector<std::uint64_t>* const latency_samples,
-                           Worker&& worker) {
-    const std::size_t stride = std::max<std::size_t>(
-        1, (iterations + kMaximumLatencySamples - 1) / kMaximumLatencySamples);
-    std::vector<std::vector<std::uint64_t>> samples_by_thread(thread_count);
-    for (auto& samples : samples_by_thread) {
-        samples.reserve(std::min(iterations, kMaximumLatencySamples));
-    }
-
-    std::atomic<bool> begin{false};
-    std::atomic<bool> succeeded{true};
-    std::vector<std::thread> workers;
-    workers.reserve(thread_count);
-    try {
-        for (std::size_t thread_index = 0; thread_index < thread_count; ++thread_index) {
-            workers.emplace_back([&, thread_index] {
-                while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
-                worker(thread_index, stride, &samples_by_thread[thread_index], &succeeded);
-            });
-        }
-    } catch (...) {
-        begin.store(true, std::memory_order_release);
-        for (auto& thread : workers) thread.join();
-        return false;
-    }
-
-    const auto start = std::chrono::steady_clock::now();
-    begin.store(true, std::memory_order_release);
-    for (auto& thread : workers) thread.join();
-    const auto finish = std::chrono::steady_clock::now();
-    *elapsed_ns = static_cast<std::uint64_t>(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(finish - start).count());
-    for (const auto& samples : samples_by_thread) {
-        latency_samples->insert(latency_samples->end(), samples.begin(), samples.end());
-    }
-    return succeeded.load(std::memory_order_relaxed);
-}
-
-bool measure_system_allocator(const std::size_t iterations, const std::size_t thread_count,
-                                std::uint64_t* const elapsed_ns,
-                                std::vector<std::uint64_t>* const latency_samples) {
-    return run_parallel_workload(iterations, thread_count, elapsed_ns, latency_samples,
-        [iterations](const std::size_t thread_index, const std::size_t stride,
-           std::vector<std::uint64_t>* const samples, std::atomic<bool>* const succeeded) {
-            for (std::size_t index = 0; index < iterations; ++index) {
-                const std::size_t size = kBenchmarkSizes[(index + thread_index) % kBenchmarkSizes.size()];
-                const bool sample = index % stride == 0;
-                const auto operation_start = sample ? std::chrono::steady_clock::now()
-                                                    : std::chrono::steady_clock::time_point{};
-                void* const allocation = std::malloc(size);
-                if (allocation == nullptr) {
-                    succeeded->store(false, std::memory_order_relaxed);
-                    return;
-                }
-                auto* const memory = static_cast<volatile unsigned char*>(allocation);
-                memory[0] = static_cast<unsigned char>(index + thread_index);
-                memory[size - 1] = static_cast<unsigned char>((index + thread_index) >> 8);
-                std::free(allocation);
-                if (sample) samples->push_back(static_cast<std::uint64_t>(
-                    std::chrono::duration_cast<std::chrono::nanoseconds>(
-                        std::chrono::steady_clock::now() - operation_start).count()));
-            }
-        });
-}
-
-bool measure_memguard_allocator(const std::size_t iterations, const std::size_t thread_count,
-                                std::uint64_t* const elapsed_ns,
-                                std::vector<std::uint64_t>* const latency_samples,
-                                memguard::alloc::Statistics* const statistics) {
-    memguard::policy::RuntimeConfig config{};
-    memguard::policy::ConfigError config_error{};
-    constexpr std::string_view benchmark_config =
-        "schema_version = 1\n[runtime]\nprofile = \"performance\"\n"
-        "[diagnostics]\nenabled = false\nallocation_tracking = false\n";
-    if (!memguard::policy::parse_config(benchmark_config, &config, &config_error)) {
-        return false;
-    }
-    memguard::alloc::Error error{};
-    if (!memguard::alloc::initialize(config, &error)) {
-        return false;
-    }
-
-    const bool succeeded = run_parallel_workload(iterations, thread_count, elapsed_ns, latency_samples,
-        [iterations](const std::size_t thread_index, const std::size_t stride,
-           std::vector<std::uint64_t>* const samples, std::atomic<bool>* const all_succeeded) {
-            memguard::alloc::Error worker_error{};
-            for (std::size_t index = 0; index < iterations; ++index) {
-                const std::size_t size = kBenchmarkSizes[(index + thread_index) % kBenchmarkSizes.size()];
-                const bool sample = index % stride == 0;
-                const auto operation_start = sample ? std::chrono::steady_clock::now()
-                                                    : std::chrono::steady_clock::time_point{};
-                void* const allocation = memguard::alloc::allocate(size, 16, false, &worker_error);
-                if (allocation == nullptr) {
-                    all_succeeded->store(false, std::memory_order_relaxed);
-                    return;
-                }
-                auto* const memory = static_cast<volatile unsigned char*>(allocation);
-                memory[0] = static_cast<unsigned char>(index + thread_index);
-                memory[size - 1] = static_cast<unsigned char>((index + thread_index) >> 8);
-                if (!memguard::alloc::deallocate(allocation, &worker_error)) {
-                    all_succeeded->store(false, std::memory_order_relaxed);
-                    return;
-                }
-                if (sample) samples->push_back(static_cast<std::uint64_t>(
-                    std::chrono::duration_cast<std::chrono::nanoseconds>(
-                        std::chrono::steady_clock::now() - operation_start).count()));
-            }
-        });
-    const bool statistics_succeeded =
-        memguard::alloc::get_statistics(statistics, &error);
-    const bool shutdown_succeeded = memguard::alloc::shutdown(&error);
-    return succeeded && statistics_succeeded && shutdown_succeeded;
-}
-
-void* churn_allocate(const bool use_memguard, const std::size_t size) noexcept {
-    if (!use_memguard) return std::malloc(size);
-    memguard::alloc::Error error{};
-    return memguard::alloc::allocate(size, 16, false, &error);
-}
-
-bool churn_free(const bool use_memguard, void* const pointer) noexcept {
-    if (pointer == nullptr) return true;
-    if (!use_memguard) {
-        std::free(pointer);
-        return true;
-    }
-    memguard::alloc::Error error{};
-    return memguard::alloc::deallocate(pointer, &error);
-}
-
-bool measure_churn_allocator(const bool use_memguard, const std::size_t iterations,
-                             const std::size_t thread_count, std::uint64_t* const elapsed_ns,
-                             std::vector<std::uint64_t>* const latency_samples,
-                             memguard::alloc::Statistics* const statistics) {
-    if (use_memguard) {
-        memguard::policy::RuntimeConfig config{};
-        memguard::policy::ConfigError config_error{};
-        constexpr std::string_view benchmark_config =
-            "schema_version = 1\n[runtime]\nprofile = \"performance\"\n"
-            "[diagnostics]\nenabled = false\nallocation_tracking = false\n";
-        if (!memguard::policy::parse_config(benchmark_config, &config, &config_error)) return false;
-        memguard::alloc::Error error{};
-        if (!memguard::alloc::initialize(config, &error)) return false;
-    }
-
-    const std::size_t live_set_size = std::min(iterations, kChurnLiveSetSize);
-    const std::size_t stride = std::max<std::size_t>(
-        1, (iterations + kMaximumLatencySamples - 1) / kMaximumLatencySamples);
-    std::vector<std::vector<std::uint64_t>> samples_by_thread(thread_count);
-    for (auto& samples : samples_by_thread) samples.reserve(std::min(iterations, kMaximumLatencySamples));
-
-    std::atomic<std::size_t> ready_workers{0};
-    std::atomic<std::size_t> completed_workers{0};
-    std::atomic<bool> begin{false};
-    std::atomic<bool> drain{false};
-    std::atomic<bool> cancelled{false};
-    std::atomic<bool> succeeded{true};
-    std::vector<std::thread> workers;
-    workers.reserve(thread_count);
-    try {
-        for (std::size_t thread_index = 0; thread_index < thread_count; ++thread_index) {
-            workers.emplace_back([&, thread_index] {
-                std::array<void*, kChurnLiveSetSize> live{};
-                bool worker_succeeded = true;
-                for (std::size_t slot = 0; slot < live_set_size; ++slot) {
-                    const std::size_t size =
-                        kBenchmarkSizes[(slot + thread_index) % kBenchmarkSizes.size()];
-                    live[slot] = churn_allocate(use_memguard, size);
-                    if (live[slot] == nullptr) {
-                        worker_succeeded = false;
-                        succeeded.store(false, std::memory_order_relaxed);
-                        break;
-                    }
-                    auto* const memory = static_cast<volatile unsigned char*>(live[slot]);
-                    memory[0] = static_cast<unsigned char>(slot + thread_index);
-                    memory[size - 1] = static_cast<unsigned char>((slot + thread_index) >> 8);
-                }
-                ready_workers.fetch_add(1, std::memory_order_release);
-                while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
-                if (worker_succeeded && succeeded.load(std::memory_order_relaxed) &&
-                    !cancelled.load(std::memory_order_acquire)) {
-                    for (std::size_t index = 0; index < iterations; ++index) {
-                        const std::size_t slot = index % live_set_size;
-                        const bool sample = index % stride == 0;
-                        const auto operation_start = sample ? std::chrono::steady_clock::now()
-                                                            : std::chrono::steady_clock::time_point{};
-                        if (!churn_free(use_memguard, live[slot])) {
-                            succeeded.store(false, std::memory_order_relaxed);
-                            worker_succeeded = false;
-                            break;
-                        }
-                        live[slot] = nullptr;
-                        const std::size_t size =
-                            kBenchmarkSizes[(index + thread_index) % kBenchmarkSizes.size()];
-                        live[slot] = churn_allocate(use_memguard, size);
-                        if (live[slot] == nullptr) {
-                            succeeded.store(false, std::memory_order_relaxed);
-                            worker_succeeded = false;
-                            break;
-                        }
-                        auto* const memory = static_cast<volatile unsigned char*>(live[slot]);
-                        memory[0] = static_cast<unsigned char>(index + thread_index);
-                        memory[size - 1] = static_cast<unsigned char>((index + thread_index) >> 8);
-                        if (sample) samples_by_thread[thread_index].push_back(static_cast<std::uint64_t>(
-                            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                std::chrono::steady_clock::now() - operation_start).count()));
-                    }
-                }
-                completed_workers.fetch_add(1, std::memory_order_release);
-                while (!drain.load(std::memory_order_acquire)) std::this_thread::yield();
-                for (auto* const allocation : live) {
-                    if (!churn_free(use_memguard, allocation)) {
-                        succeeded.store(false, std::memory_order_relaxed);
-                    }
-                }
-            });
-        }
-    } catch (...) {
-        cancelled.store(true, std::memory_order_release);
-        begin.store(true, std::memory_order_release);
-        drain.store(true, std::memory_order_release);
-        for (auto& thread : workers) thread.join();
-        if (use_memguard) {
-            memguard::alloc::Error error{};
-            static_cast<void>(memguard::alloc::shutdown(&error));
-        }
-        return false;
-    }
-
-    while (ready_workers.load(std::memory_order_acquire) != thread_count) std::this_thread::yield();
-    const auto start = std::chrono::steady_clock::now();
-    begin.store(true, std::memory_order_release);
-    while (completed_workers.load(std::memory_order_acquire) != thread_count) std::this_thread::yield();
-    const auto finish = std::chrono::steady_clock::now();
-    *elapsed_ns = static_cast<std::uint64_t>(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(finish - start).count());
-    drain.store(true, std::memory_order_release);
-    for (auto& thread : workers) thread.join();
-    for (const auto& samples : samples_by_thread) {
-        latency_samples->insert(latency_samples->end(), samples.begin(), samples.end());
-    }
-
-    bool shutdown_succeeded = true;
-    if (use_memguard) {
-        memguard::alloc::Error error{};
-        shutdown_succeeded = memguard::alloc::get_statistics(statistics, &error);
-        if (!shutdown_succeeded) {
-            static_cast<void>(memguard::alloc::shutdown(&error));
-            return false;
-        }
-        shutdown_succeeded = memguard::alloc::shutdown(&error);
-    }
-    return succeeded.load(std::memory_order_relaxed) && shutdown_succeeded;
-}
-
-std::uint64_t percentile(std::vector<std::uint64_t> samples, const std::size_t numerator) {
-    std::sort(samples.begin(), samples.end());
-    const std::size_t rank = (samples.size() * numerator + 99) / 100;
-    return samples[std::max<std::size_t>(rank, 1) - 1];
-}
-
-void print_json_string(const std::string_view value) {
+void print_json_string(std::ostream& output, const std::string_view value) {
     constexpr char hex[] = "0123456789abcdef";
-    std::cout.put('"');
+    output.put('"');
     for (const unsigned char character : value) {
         switch (character) {
-        case '"': std::cout << "\\\""; break;
-        case '\\': std::cout << "\\\\"; break;
-        case '\b': std::cout << "\\b"; break;
-        case '\f': std::cout << "\\f"; break;
-        case '\n': std::cout << "\\n"; break;
-        case '\r': std::cout << "\\r"; break;
-        case '\t': std::cout << "\\t"; break;
+        case '"': output << "\\\""; break;
+        case '\\': output << "\\\\"; break;
+        case '\b': output << "\\b"; break;
+        case '\f': output << "\\f"; break;
+        case '\n': output << "\\n"; break;
+        case '\r': output << "\\r"; break;
+        case '\t': output << "\\t"; break;
         default:
             if (character < 0x20) {
-                std::cout << "\\u00" << hex[character >> 4] << hex[character & 0x0f];
+                output << "\\u00" << hex[character >> 4] << hex[character & 0x0f];
             } else {
-                std::cout.put(static_cast<char>(character));
+                output.put(static_cast<char>(character));
             }
         }
     }
-    std::cout.put('"');
+    output.put('"');
+}
+
+const char* worker_error(const benchmark::WorkerLaunchResult result) noexcept {
+    using Result = benchmark::WorkerLaunchResult;
+    switch (result) {
+    case Result::launch_failed: return "could not start worker";
+    case Result::child_failed: return "worker exited unsuccessfully";
+    case Result::timed_out: return "worker exceeded the 120-second timeout";
+    case Result::invalid_record: return "worker returned an invalid result";
+    case Result::success: break;
+    }
+    return "unexpected worker result";
+}
+
+void print_process_memory(std::ostream& output, const std::uint32_t availability,
+                          const std::uint64_t before, const std::uint64_t after,
+                          const std::uint64_t peak) {
+    using Record = benchmark::BenchmarkWorkerRecord;
+    const auto print_value = [&](const std::uint32_t flag, const std::uint64_t value) {
+        if ((availability & flag) != 0) output << value;
+        else output << "null";
+    };
+    output << "{\"rss_before_bytes\":";
+    print_value(Record::rss_before_available, before);
+    output << ",\"rss_after_bytes\":";
+    print_value(Record::rss_after_available, after);
+    output << ",\"peak_rss_bytes\":";
+    print_value(Record::peak_rss_available, peak);
+    output << '}';
+}
+
+void print_allocator_memory(std::ostream& output, const benchmark::AllocatorMemoryStats& statistics) {
+    if (statistics.available == 0) {
+        output << "null";
+        return;
+    }
+    output << "{\"peak_live_requested_bytes\":" << statistics.peak_live_bytes
+           << ",\"live_allocations_after_run\":" << statistics.live_allocations
+           << ",\"live_bytes_after_run\":" << statistics.live_bytes
+           << ",\"quarantined_bytes_after_run\":" << statistics.quarantined_bytes
+           << ",\"span_free_bytes_after_run\":" << statistics.span_free_bytes
+           << ",\"span_largest_free_range_bytes_after_run\":" << statistics.span_largest_free_range_bytes
+           << ",\"span_fragmented_free_bytes_after_run\":" << statistics.span_fragmented_free_bytes
+           << ",\"reserved_virtual_bytes_after_run\":" << statistics.reserved_virtual_bytes
+           << ",\"reserved_overhead_and_free_estimate_bytes_after_run\":"
+           << statistics.reserved_overhead_and_free_estimate_bytes << '}';
+}
+
+void print_fragmentation_stage(std::ostream& output, const benchmark::AllocatorMemoryStats& statistics) {
+    if (statistics.available == 0) {
+        output << "null";
+        return;
+    }
+    output << "{\"live_allocations\":" << statistics.live_allocations
+           << ",\"live_bytes\":" << statistics.live_bytes
+           << ",\"span_free_bytes\":" << statistics.span_free_bytes
+           << ",\"span_largest_free_range_bytes\":" << statistics.span_largest_free_range_bytes
+           << ",\"span_fragmented_free_bytes\":" << statistics.span_fragmented_free_bytes
+           << ",\"reserved_virtual_bytes\":" << statistics.reserved_virtual_bytes << '}';
+}
+
+void print_payload_capacity_sample(
+    std::ostream& output, const benchmark::BenchmarkWorkerRecord::PayloadCapacitySample& sample) {
+    if (sample.available == 0) {
+        output << "null";
+        return;
+    }
+    output << "{\"allocation_count\":" << sample.allocation_count
+           << ",\"requested_bytes\":" << sample.requested_bytes
+           << ",\"usable_payload_bytes\":" << sample.usable_payload_bytes
+           << ",\"payload_capacity_slack_bytes\":"
+           << (sample.usable_payload_bytes - sample.requested_bytes) << '}';
+}
+
+void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdapter& allocator,
+                            const bool churn, const bool request_cache, const bool route_index,
+                            const bool fragmentation, const bool sqlite,
+                            const std::size_t threads,
+                            const std::vector<benchmark::BenchmarkWorkerRecord>& runs) {
+    const bool application_workload = request_cache || route_index || sqlite;
+    const bool logical_workload = application_workload || fragmentation;
+    const char* const rate_key = fragmentation ? "fragmentation_probes_per_second" : (application_workload ? "requests_per_second" : (churn
+        ? "live_set_rotations_per_second" : "allocation_free_pairs_per_second"));
+    std::vector<std::uint64_t> elapsed;
+    std::vector<std::uint64_t> latency;
+    elapsed.reserve(runs.size());
+    latency.reserve(runs.size() * benchmark::kMaximumLatencySamples);
+    for (const auto& run : runs) {
+        elapsed.push_back(run.elapsed_ns);
+        latency.insert(latency.end(), run.latency_samples.begin(), run.latency_samples.begin() + run.sample_count);
+    }
+    std::sort(elapsed.begin(), elapsed.end());
+    std::sort(latency.begin(), latency.end());
+    const auto median_elapsed = elapsed[elapsed.size() / 2];
+    const auto median_run = std::find_if(runs.begin(), runs.end(), [median_elapsed](const auto& run) {
+        return run.elapsed_ns == median_elapsed;
+    });
+    const auto throughput = [](const benchmark::BenchmarkWorkerRecord& run) {
+        return static_cast<double>(run.operations) * 1'000'000'000.0 / static_cast<double>(run.elapsed_ns);
+    };
+    const auto percentile = [&](const std::size_t p) {
+        return benchmark::latency_percentile(latency.data(), latency.size(), p);
+    };
+
+    output << "{\"allocator\":";
+    print_json_string(output, allocator.id);
+    output << ",\"protection_profile\":";
+    if (allocator.protection_profile.empty()) output << "null";
+    else print_json_string(output, allocator.protection_profile);
+    output << ",\"allocator_version\":";
+    if (allocator.version == nullptr || allocator.version() == nullptr) output << "null";
+    else print_json_string(output, allocator.version());
+    output << ",\"threads\":" << threads << ",\"elapsed_ns\":" << median_elapsed
+           << ",\"" << rate_key << "\":" << throughput(*median_run)
+           << ",\"sample_count\":" << latency.size()
+           << ",\"latency_ns\":{\"p50_ns\":" << percentile(50)
+           << ",\"p95_ns\":" << percentile(95) << ",\"p99_ns\":" << percentile(99)
+           << '}';
+    if (logical_workload) {
+        output << ",\"request_count\":" << median_run->request_count
+               << ",\"allocation_count\":" << median_run->allocation_count
+               << ",\"eviction_count\":" << median_run->eviction_count
+               << ",\"update_count\":" << median_run->update_count
+               << ",\"checksum\":" << median_run->checksum;
+    }
+    output << ",\"allocator_memory\":";
+    print_allocator_memory(output, median_run->allocator_memory);
+    if (fragmentation) {
+        output << ",\"allocator_fragmentation_at_staged_holes\":";
+        print_fragmentation_stage(output, median_run->allocator_fragmentation_stage);
+        output << ",\"payload_capacity_slack_sample\":";
+        print_payload_capacity_sample(output, median_run->payload_capacity_sample);
+    }
+    output << ",\"runs\":[";
+    for (std::size_t index = 0; index < runs.size(); ++index) {
+        const auto& run = runs[index];
+        if (index != 0) output << ',';
+        output << "{\"elapsed_ns\":" << run.elapsed_ns << ",\"" << rate_key << "\":" << throughput(run);
+        if (logical_workload) {
+            output << ",\"request_count\":" << run.request_count
+                   << ",\"allocation_count\":" << run.allocation_count
+                   << ",\"eviction_count\":" << run.eviction_count
+                   << ",\"update_count\":" << run.update_count
+                   << ",\"checksum\":" << run.checksum;
+        }
+        output << ",\"allocator_memory\":";
+        print_allocator_memory(output, run.allocator_memory);
+        if (fragmentation) {
+            output << ",\"allocator_fragmentation_at_staged_holes\":";
+            print_fragmentation_stage(output, run.allocator_fragmentation_stage);
+            output << ",\"payload_capacity_slack_sample\":";
+            print_payload_capacity_sample(output, run.payload_capacity_sample);
+        }
+        output << ",\"process_memory\":";
+        print_process_memory(output, run.memory_flags, run.rss_before_bytes, run.rss_after_bytes, run.peak_rss_bytes);
+        output << '}';
+    }
+    output << "]}";
 }
 
 int run_benchmark(const std::size_t iterations, const std::size_t repeats,
-                  const std::size_t thread_count, const bool churn) {
+                  const std::size_t thread_count, const bool churn, const bool request_cache,
+                  const bool route_index, const bool fragmentation, const bool sqlite,
+                  const std::span<const std::string_view> selected_allocators,
+                  const std::span<const std::pair<std::string_view, std::filesystem::path>> replacement_libraries) {
+    using Record = benchmark::BenchmarkWorkerRecord;
     const auto memory_before = memguard::cli::process_memory_snapshot();
     const auto host = memguard::cli::host_metadata();
-    std::vector<std::uint64_t> system_latencies;
-    std::vector<std::uint64_t> memguard_latencies;
-    std::vector<std::uint64_t> system_elapsed;
-    std::vector<std::uint64_t> memguard_elapsed;
-    std::vector<memguard::alloc::Statistics> memguard_statistics;
-    system_latencies.reserve(std::min(iterations, kMaximumLatencySamples) * repeats);
-    memguard_latencies.reserve(std::min(iterations, kMaximumLatencySamples) * repeats);
-    memguard_statistics.reserve(repeats);
+    const auto executable = benchmark::benchmark_executable_path();
+    constexpr std::array<std::string_view, 2> defaults{"system_malloc", "memguard"};
+    const auto allocators = selected_allocators.empty()
+        ? std::span<const std::string_view>(defaults)
+        : selected_allocators;
+    std::vector<std::vector<Record>> results(allocators.size());
+    for (auto& runs : results) runs.resize(repeats);
+
+    benchmark::BenchmarkWorkerRequest request{
+        .workload = sqlite ? "sqlite" : (fragmentation ? "fragmentation" : (request_cache ? "request_cache" : (route_index ? "route_index" : (churn ? "churn" : "pair")))),
+        .iterations = iterations,
+        .threads = thread_count,
+    };
     for (std::size_t run = 0; run < repeats; ++run) {
-        std::uint64_t system_ns = 0;
-        std::uint64_t memguard_ns = 0;
-        memguard::alloc::Statistics run_statistics{};
-        const auto measure_system = [&] {
-            return churn
-                ? measure_churn_allocator(false, iterations, thread_count, &system_ns,
-                                           &system_latencies, nullptr)
-                : measure_system_allocator(iterations, thread_count, &system_ns, &system_latencies);
-        };
-        const auto measure_memguard = [&] {
-            return churn
-                ? measure_churn_allocator(true, iterations, thread_count, &memguard_ns,
-                                          &memguard_latencies, &run_statistics)
-                : measure_memguard_allocator(iterations, thread_count, &memguard_ns,
-                                             &memguard_latencies, &run_statistics);
-        };
-        const bool measured = run % 2 == 0
-            ? measure_system() && measure_memguard()
-            : measure_memguard() && measure_system();
-        if (!measured) {
-            std::cerr << "benchmark: an allocation or runtime operation failed\n";
+        for (std::size_t offset = 0; offset < allocators.size(); ++offset) {
+            const std::size_t backend = (run + offset) % allocators.size();
+            request.allocator = allocators[backend];
+            std::string preload_environment;
+            std::string replacement_library_path;
+            std::array<benchmark::EnvironmentOverride, 2> environment_overrides{};
+            std::size_t environment_override_count = 0;
+            std::span<const benchmark::EnvironmentOverride> environment;
+#if defined(__linux__)
+            const bool replacement = request.allocator == "scudo" || request.allocator == "hardened_malloc";
+            const auto mapped_library = std::find_if(replacement_libraries.begin(), replacement_libraries.end(),
+                [&](const auto& mapping) { return mapping.first == request.allocator; });
+            if (replacement) {
+                if (mapped_library == replacement_libraries.end()) {
+                    std::cerr << "benchmark: replacement allocator requires a matching --allocator-library mapping\n";
+                    return 1;
+                }
+                replacement_library_path = mapped_library->second.string();
+            } else if (request.allocator == "jemalloc") {
+                const char* const library_path = benchmark::allocator_worker_library_path(request.allocator);
+                if (library_path == nullptr) {
+                    std::cerr << "benchmark: jemalloc worker library path is unavailable\n";
+                    return 1;
+                }
+                preload_environment = library_path;
+                if (const char* const existing_preload = std::getenv("LD_PRELOAD");
+                    existing_preload != nullptr && existing_preload[0] != '\0') {
+                    preload_environment.push_back(':');
+                    preload_environment.append(existing_preload);
+                }
+                environment_overrides[environment_override_count++] = {"LD_PRELOAD", preload_environment};
+            }
+            if (replacement) {
+                preload_environment = replacement_library_path;
+                if (const char* const existing_preload = std::getenv("LD_PRELOAD");
+                    existing_preload != nullptr && existing_preload[0] != '\0') {
+                    preload_environment.push_back(':');
+                    preload_environment.append(existing_preload);
+                }
+                environment_overrides[environment_override_count++] = {"LD_PRELOAD", preload_environment};
+                environment_overrides[environment_override_count++] = {
+                    "MEMGUARD_BENCH_REPLACEMENT_LIBRARY", replacement_library_path};
+            }
+            environment = std::span(environment_overrides).first(environment_override_count);
+#endif
+            const auto launched = benchmark::launch_benchmark_worker(
+                executable, request, std::chrono::seconds(120), environment, &results[backend][run]);
+            if (launched != benchmark::WorkerLaunchResult::success) {
+                std::cerr << "benchmark: " << request.allocator << " run " << run + 1
+                          << ": " << worker_error(launched) << '\n';
+                return 1;
+            }
+        }
+    }
+
+    const auto memory_after = memguard::cli::process_memory_snapshot();
+    const std::uint32_t memory_flags =
+        (memory_before.available ? Record::rss_before_available : 0U) |
+        (memory_after.available ? Record::rss_after_available | Record::peak_rss_available : 0U);
+    std::ostringstream output;
+    output.imbue(std::locale::classic());
+    output << std::fixed << std::setprecision(2)
+           << "{\"schema_version\":1,\"measurement\":\"" << ((route_index || sqlite) ? "application-workload" : (fragmentation ? "fragmentation-study" : "microbenchmark"))
+           << "\",\"profile\":\"performance\","
+           << "\"platform\":\"" << platform_name() << "\","
+           << "\"architecture\":\"" << architecture_name() << "\",\"compiler\":";
+    print_json_string(output, compiler_name());
+    output << ",\"build_type\":\"" << build_type() << "\",\"host\":{\"os_version\":";
+    print_json_string(output, host.os_version);
+    output << ",\"cpu_model\":";
+    print_json_string(output, host.cpu_model);
+    output << "},\"hardware\":{\"logical_processors\":" << std::thread::hardware_concurrency() << "},"
+           << "\"process_memory\":";
+    print_process_memory(output, memory_flags, memory_before.resident_bytes, memory_after.resident_bytes,
+                         memory_after.peak_resident_bytes);
+    output << ",\"workload\":{\"operation\":\""
+           << (sqlite ? "sqlite-memory-insert-select-update-delete" : (request_cache ? "request-cache-insert-lookup-update-evict" :
+               (route_index ? "route-config-index-build-lookup-update" :
+               (fragmentation ? "alternating-medium-span-holes" :
+               (churn ? "live-set-churn" : "allocate-write-free")))
+               ))
+           << "\",\"live_set_allocations_per_thread\":"
+           << (churn ? std::min(iterations, benchmark::kChurnLiveSetSize) : 0)
+           << ",\"iterations\":" << iterations
+           << ",\"iterations_per_thread\":" << iterations << ",\"threads\":" << thread_count
+           << ",\"total_operations_per_run\":" << iterations * thread_count << ",\"repeats\":" << repeats
+           << (sqlite
+                ? ",\"database_engine\":\"SQLite\",\"database_mode\":\"in-memory\",\"request_operations\":[\"insert\",\"select\",\"update\",\"delete\"]},"
+                : (request_cache
+                ? ",\"key_size_bytes_range\":[3,42],\"value_size_bytes_range\":[24,128],\"cache_capacity\":32},"
+                : (route_index
+                    ? ",\"index_entries\":512,\"config_value_bytes_range\":[72,256],\"update_fraction\":0.2},"
+                    : (fragmentation
+                        ? ",\"population\":512,\"population_size_bytes_range\":[4096,16384],\"released_fraction\":0.5},"
+                        : ",\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536]} ,"))))
+           << "\"results\":[";
+    for (std::size_t backend = 0; backend < allocators.size(); ++backend) {
+        if (backend != 0) output << ',';
+        const auto* const adapter = benchmark::find_allocator_adapter(allocators[backend]);
+        if (adapter == nullptr) {
+            std::cerr << "benchmark: allocator became unavailable during the run\n";
             return 1;
         }
-        system_elapsed.push_back(system_ns);
-        memguard_elapsed.push_back(memguard_ns);
-        memguard_statistics.push_back(run_statistics);
+        print_benchmark_result(output, *adapter, churn, request_cache, route_index, fragmentation, sqlite, thread_count, results[backend]);
     }
-    const auto print_result = [iterations, thread_count, churn](const char* name,
-            const std::vector<std::uint64_t>& elapsed,
-            const std::vector<std::uint64_t>& latency,
-            const std::vector<memguard::alloc::Statistics>* const allocator_statistics) {
-        const char* const rate_key = churn
-            ? "live_set_rotations_per_second" : "allocation_free_pairs_per_second";
-        std::vector<std::uint64_t> sorted_elapsed = elapsed;
-        std::sort(sorted_elapsed.begin(), sorted_elapsed.end());
-        const auto median_elapsed = sorted_elapsed[sorted_elapsed.size() / 2];
-        std::size_t median_run_index = 0;
-        for (std::size_t index = 0; index < elapsed.size(); ++index) {
-            if (elapsed[index] == median_elapsed) {
-                median_run_index = index;
-                break;
-            }
+    output << "]}\n";
+
+    constexpr std::size_t kMaximumBenchmarkResultBytes = 1024 * 1024;
+    if (!output || output.view().size() > kMaximumBenchmarkResultBytes) {
+        std::cerr << "benchmark: could not serialize result within 1 MiB\n";
+        return 1;
+    }
+    std::cout << output.view();
+    return std::cout ? 0 : 1;
+}
+
+int list_benchmark_allocators() {
+    constexpr std::array<std::string_view, 8> names{
+        "system_malloc", "memguard", "memguard_thread_cache", "memguard_balanced",
+        "mimalloc", "jemalloc", "scudo", "hardened_malloc"};
+    for (const auto name : names) {
+        if (name == "scudo" || name == "hardened_malloc") {
+            std::cout << name << "\t";
+#if defined(__linux__)
+            std::cout << "requires an explicit local --allocator-library mapping";
+#else
+            std::cout << "unavailable (Linux only)";
+#endif
+            std::cout << '\n';
+            continue;
         }
-        const auto print_allocator_memory = [&](const std::size_t run_index) {
-            if (allocator_statistics == nullptr || allocator_statistics->empty()) {
-                std::cout << "null";
-                return;
+        const auto* const adapter = benchmark::find_allocator_adapter(name);
+        std::cout << name << "\t";
+        if (adapter == nullptr) {
+            std::cout << "unavailable";
+            if (name == "mimalloc" || name == "jemalloc") {
+                std::cout << " (configure with MEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=ON and install locally)";
+            } else if (name == "scudo" || name == "hardened_malloc") {
+                std::cout << " (Linux only; requires an explicit local library path)";
             }
-            const auto& statistics = (*allocator_statistics)[run_index];
-            std::cout << "{\"peak_live_requested_bytes\":" << statistics.peak_live_bytes
-                      << ",\"live_allocations_after_run\":" << statistics.live_allocations
-                      << ",\"live_bytes_after_run\":" << statistics.live_bytes
-                      << ",\"quarantined_bytes_after_run\":" << statistics.quarantined_bytes
-                      << ",\"span_free_bytes_after_run\":" << statistics.span_free_bytes
-                      << ",\"span_largest_free_range_bytes_after_run\":"
-                      << statistics.span_largest_free_range_bytes
-                      << ",\"span_fragmented_free_bytes_after_run\":"
-                      << statistics.span_fragmented_free_bytes
-                      << ",\"reserved_virtual_bytes_after_run\":"
-                      << statistics.reserved_virtual_bytes
-                      << ",\"reserved_overhead_and_free_estimate_bytes_after_run\":"
-                      << statistics.reserved_overhead_and_free_estimate_bytes << '}';
-        };
-        const double median_rate = static_cast<double>(iterations * thread_count) * 1'000'000'000.0 /
-            static_cast<double>(std::max<std::uint64_t>(median_elapsed, 1));
-        std::cout << "{\"allocator\":\"" << name << "\",\"threads\":" << thread_count
-                  << ",\"elapsed_ns\":"
-                  << median_elapsed << ",\"" << rate_key << "\":"
-                  << median_rate << ",\"sample_count\":" << latency.size()
-                  << ",\"latency_ns\":{\"p50_ns\":" << percentile(latency, 50)
-                  << ",\"p95_ns\":" << percentile(latency, 95)
-                  << ",\"p99_ns\":" << percentile(latency, 99)
-                  << "},\"allocator_memory\":";
-        print_allocator_memory(median_run_index);
-        std::cout << ",\"runs\":[";
-        for (std::size_t index = 0; index < elapsed.size(); ++index) {
-            if (index != 0) std::cout << ',';
-            std::cout << "{\"elapsed_ns\":" << elapsed[index]
-                      << ",\"" << rate_key << "\":"
-                      << static_cast<double>(iterations * thread_count) * 1'000'000'000.0 /
-                          static_cast<double>(std::max<std::uint64_t>(elapsed[index], 1))
-                      << ",\"allocator_memory\":";
-            print_allocator_memory(index);
-            std::cout << '}';
+        } else {
+            std::cout << "available\tversion=";
+            const char* const version = adapter->version == nullptr ? nullptr : adapter->version();
+            if (version == nullptr) std::cout << "unknown";
+            else std::cout << version;
         }
-        std::cout << "]}";
-    };
-    const auto memory_after = memguard::cli::process_memory_snapshot();
-    const auto print_memory_value = [](const bool available, const std::uint64_t value) {
-        if (available) std::cout << value;
-        else std::cout << "null";
-    };
-    std::cout << std::fixed << std::setprecision(2)
-              << "{\"schema_version\":1,\"measurement\":\"microbenchmark\",\"profile\":\"performance\","
-              << "\"platform\":\"" << platform_name() << "\","
-              << "\"architecture\":\"" << architecture_name() << "\","
-              << "\"compiler\":\"" << compiler_name() << "\","
-              << "\"build_type\":\"" << build_type() << "\","
-              << "\"host\":{\"os_version\":";
-    print_json_string(host.os_version);
-    std::cout << ",\"cpu_model\":";
-    print_json_string(host.cpu_model);
-    std::cout << "},"
-              << "\"hardware\":{\"logical_processors\":"
-              << std::thread::hardware_concurrency() << "},"
-              << "\"process_memory\":{\"rss_before_bytes\":";
-    print_memory_value(memory_before.available, memory_before.resident_bytes);
-    std::cout << ",\"rss_after_bytes\":";
-    print_memory_value(memory_after.available, memory_after.resident_bytes);
-    std::cout << ",\"peak_rss_bytes\":";
-    print_memory_value(memory_after.available, memory_after.peak_resident_bytes);
-    std::cout << "},"
-              << "\"workload\":{\"operation\":\""
-              << (churn ? "live-set-churn" : "allocate-write-free")
-              << "\",\"live_set_allocations_per_thread\":"
-              << (churn ? std::min(iterations, kChurnLiveSetSize) : 0)
-              << ",\"iterations\":" << iterations
-              << ",\"iterations_per_thread\":" << iterations << ",\"threads\":" << thread_count
-              << ",\"total_operations_per_run\":"
-              << iterations * thread_count << ",\"repeats\":" << repeats
-              << ",\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536]},"
-              << "\"results\":[";
-    print_result("system_malloc", system_elapsed, system_latencies, nullptr);
-    std::cout << ',';
-    print_result("memguard", memguard_elapsed, memguard_latencies, &memguard_statistics);
-    std::cout << "]}\n";
-    return 0;
+        std::cout << '\n';
+    }
+    return std::cout ? 0 : 1;
 }
 
 int benchmark_command(const int argc, char** const argv) {
+    if (argc == 3 && std::string_view(argv[2]) == "--list-allocators") return list_benchmark_allocators();
     std::size_t iterations = kDefaultBenchmarkIterations;
     std::size_t repeats = kDefaultBenchmarkRepeats;
     std::size_t thread_count = kDefaultBenchmarkThreads;
@@ -959,16 +496,98 @@ int benchmark_command(const int argc, char** const argv) {
     bool have_threads = false;
     bool have_workload = false;
     bool churn = false;
-    for (int index = 2; index < argc; index += 2) {
-        if (index + 1 >= argc) break;
-        const std::string_view option(argv[index]);
-        const std::string_view value(argv[index + 1]);
+    bool request_cache = false;
+    bool route_index = false;
+    bool fragmentation = false;
+    bool sqlite = false;
+    std::vector<std::string_view> allocators;
+    std::vector<std::pair<std::string_view, std::filesystem::path>> replacement_libraries;
+    for (int index = 2; index < argc;) {
+        const std::string_view option(argv[index++]);
+        if (option == "--list-allocators") {
+            std::cerr << "benchmark: --list-allocators cannot be combined with other options\n";
+            return 2;
+        }
+        if (index >= argc) {
+            std::cerr << "benchmark: missing value for " << option << '\n';
+            return 2;
+        }
+        const std::string_view value(argv[index++]);
+        if (option == "--allocator-library") {
+#if defined(__linux__)
+            const auto separator = value.find('=');
+            if (separator == value.npos || separator == 0 || separator + 1 >= value.size()) {
+                std::cerr << "benchmark: --allocator-library requires NAME=PATH\n";
+                return 2;
+            }
+            const auto name = value.substr(0, separator);
+            const bool replacement = name == "scudo" || name == "hardened_malloc";
+            if (!replacement) {
+                std::cerr << "benchmark: --allocator-library supports only scudo and hardened_malloc\n";
+                return 2;
+            }
+            if (std::find_if(replacement_libraries.begin(), replacement_libraries.end(),
+                    [&](const auto& mapping) { return mapping.first == name; }) != replacement_libraries.end()) {
+                std::cerr << "benchmark: duplicate --allocator-library mapping\n";
+                return 2;
+            }
+            std::error_code filesystem_error;
+            const std::filesystem::path supplied_path(value.substr(separator + 1));
+            if (!std::filesystem::is_regular_file(supplied_path, filesystem_error) || filesystem_error) {
+                std::cerr << "benchmark: replacement library path must name a local regular file\n";
+                return 2;
+            }
+            const auto canonical_path = std::filesystem::canonical(supplied_path, filesystem_error);
+            if (filesystem_error || canonical_path.empty()) {
+                std::cerr << "benchmark: replacement library path must name a local regular file\n";
+                return 2;
+            }
+            replacement_libraries.emplace_back(name, canonical_path);
+            continue;
+#else
+            std::cerr << "benchmark: replacement allocators are Linux-only\n";
+            return 2;
+#endif
+        }
+        if (option == "--allocator") {
+            if (std::find(allocators.begin(), allocators.end(), value) != allocators.end()) {
+                std::cerr << "benchmark: allocator was selected more than once: " << value << '\n';
+                return 2;
+            }
+            if (!benchmark::is_known_allocator_name(value)) {
+                std::cerr << "benchmark: unknown allocator '" << value << "'\n";
+                return 2;
+            }
+            const bool replacement = value == "scudo" || value == "hardened_malloc";
+#if !defined(__linux__)
+            if (replacement) {
+                std::cerr << "benchmark: replacement allocators are Linux-only\n";
+                return 2;
+            }
+#endif
+            if (!replacement && benchmark::find_allocator_adapter(value) == nullptr) {
+                std::cerr << "benchmark: allocator '" << value
+                          << "' is unavailable; configure with MEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=ON "
+                             "and install its local development package\n";
+                return 2;
+            }
+            allocators.push_back(value);
+            continue;
+        }
         if (option == "--workload") {
-            if (have_workload || (value != "pair" && value != "churn")) {
-                std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn]\n";
+            if (have_workload || (value != "pair" && value != "churn" && value != "request-cache" && value != "route-index" && value != "fragmentation" && value != "sqlite")) {
+                std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn|request-cache|route-index|fragmentation|sqlite]\n";
+                return 2;
+            }
+            if (value == "sqlite" && !benchmark::sqlite_workload_available()) {
+                std::cerr << "benchmark: sqlite workload is unavailable; configure with MEMGUARD_BENCH_ENABLE_SQLITE=ON and install SQLite3 development files\n";
                 return 2;
             }
             churn = value == "churn";
+            request_cache = value == "request-cache";
+            route_index = value == "route-index";
+            fragmentation = value == "fragmentation";
+            sqlite = value == "sqlite";
             have_workload = true;
             continue;
         }
@@ -978,25 +597,45 @@ int benchmark_command(const int argc, char** const argv) {
             std::cerr << "benchmark: option values must be positive integers\n";
             return 2;
         }
-        if (option == "--iterations" && !have_iterations && parsed_value <= kMaximumBenchmarkIterations) {
+        if (option == "--iterations" && !have_iterations && parsed_value <= benchmark::kMaximumBenchmarkIterations) {
             iterations = parsed_value;
             have_iterations = true;
         } else if (option == "--repeats" && !have_repeats && parsed_value <= kMaximumBenchmarkRepeats) {
             repeats = parsed_value;
             have_repeats = true;
-        } else if (option == "--threads" && !have_threads && parsed_value <= kMaximumBenchmarkThreads) {
+        } else if (option == "--threads" && !have_threads && parsed_value <= benchmark::kMaximumBenchmarkThreads) {
             thread_count = parsed_value;
             have_threads = true;
         } else {
-            std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn]\n";
+            std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn|request-cache|route-index|fragmentation]\n";
             return 2;
         }
     }
-    if (argc % 2 != 0) {
-        std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn]\n";
+    for (const auto& [name, path] : replacement_libraries) {
+        static_cast<void>(path);
+        if (std::find(allocators.begin(), allocators.end(), name) == allocators.end()) {
+            std::cerr << "benchmark: --allocator-library mapping has no matching selected allocator\n";
+            return 2;
+        }
+    }
+    for (const auto name : allocators) {
+        if ((name == "scudo" || name == "hardened_malloc") &&
+            std::find_if(replacement_libraries.begin(), replacement_libraries.end(),
+                [&](const auto& mapping) { return mapping.first == name; }) == replacement_libraries.end()) {
+            std::cerr << "benchmark: selected replacement allocator requires a matching --allocator-library mapping\n";
+            return 2;
+        }
+    }
+    if (fragmentation && thread_count != 1) {
+        std::cerr << "benchmark: fragmentation workload currently requires --threads 1\n";
         return 2;
     }
-    return run_benchmark(iterations, repeats, thread_count, churn);
+    if (sqlite && thread_count != 1) {
+        std::cerr << "benchmark: sqlite workload currently requires --threads 1\n";
+        return 2;
+    }
+    return run_benchmark(iterations, repeats, thread_count, churn, request_cache, route_index, fragmentation, sqlite,
+                         allocators, replacement_libraries);
 }
 
 const char* platform_name() noexcept {
@@ -1030,6 +669,164 @@ const char* profile_name(const memguard::policy::Profile profile) noexcept {
     return "unknown";
 }
 
+const char* symbolization_capability() noexcept {
+#if defined(MEMGUARD_HAS_LINUX_SYMBOLIZATION)
+    return "available (ELF/DWARF via libdwfl)";
+#elif defined(MEMGUARD_HAS_WINDOWS_SYMBOLIZATION)
+    return "available (PE/PDB via DbgHelp)";
+#else
+    return "unavailable";
+#endif
+}
+
+int symbolize_report(const int argc, char** const argv) {
+    if (argc < 3 || std::string_view(argv[2]).empty() || std::string_view(argv[2]).starts_with("--")) {
+        std::cerr << "symbolize: a report is required\n";
+        print_usage(std::cerr);
+        return 2;
+    }
+
+    struct ModuleMapping {
+        std::filesystem::path image;
+        bool matched = false;
+    };
+    std::unordered_map<std::uint64_t, ModuleMapping> mappings;
+    const std::filesystem::path source_path(argv[2]);
+    std::filesystem::path output_path;
+    for (int index = 3; index < argc; ++index) {
+        const std::string_view option(argv[index]);
+        if (option != "--module-base" && option != "--output") {
+            print_usage(std::cerr);
+            return 2;
+        }
+        if (++index == argc || std::string_view(argv[index]).empty() ||
+            std::string_view(argv[index]).starts_with("--")) {
+            std::cerr << "symbolize: " << option << " requires a value\n";
+            return 2;
+        }
+        if (option == "--output") {
+            if (!output_path.empty()) {
+                std::cerr << "symbolize: duplicate --output option\n";
+                return 2;
+            }
+            output_path = argv[index];
+            continue;
+        }
+
+        const std::string_view mapping(argv[index]);
+        const auto separator = mapping.find('=');
+        const auto base = memguard::cli::parse_hex_address(mapping.substr(0, separator));
+        if (separator == std::string_view::npos || separator + 1 == mapping.size() || !base || *base == 0) {
+            std::cerr << "symbolize: invalid module mapping (expected a nonzero 0xBASE=IMAGE)\n";
+            return 2;
+        }
+        if (!mappings.try_emplace(*base, ModuleMapping{mapping.substr(separator + 1)}).second) {
+            std::cerr << "symbolize: duplicate module base\n";
+            return 2;
+        }
+    }
+
+    std::ifstream report(source_path, std::ios::binary);
+    if (!report) {
+        std::cerr << "symbolize: cannot open report\n";
+        return 1;
+    }
+    std::string input(kMaximumReportBytes + 1, '\0');
+    report.read(input.data(), static_cast<std::streamsize>(input.size()));
+    const auto bytes_read = static_cast<std::size_t>(report.gcount());
+    if (bytes_read > kMaximumReportBytes) {
+        std::cerr << "symbolize: report exceeds 1 MiB\n";
+        return 1;
+    }
+    if (report.bad() || (report.fail() && !report.eof())) {
+        std::cerr << "symbolize: could not read report\n";
+        return 1;
+    }
+    report.close();
+
+    std::vector<memguard::cli::ReportedFrame> frames;
+    std::string format;
+    if (!memguard::cli::parse_symbolization_report(std::string_view(input.data(), bytes_read), &frames, &format)) {
+        std::cerr << "symbolize: invalid report (expected schema-v1 JSON or SARIF 2.1.0 with valid stack frames)\n";
+        return 1;
+    }
+    for (const auto& frame : frames) {
+        if (!memguard::cli::checked_module_offset(frame)) continue;
+        const auto mapping = mappings.find(frame.module_base);
+        if (mapping != mappings.end()) mapping->second.matched = true;
+    }
+    if (std::any_of(mappings.begin(), mappings.end(), [](const auto& entry) { return !entry.second.matched; })) {
+        std::cerr << "symbolize: supplied module base is not present in the report\n";
+        return 2;
+    }
+
+#if !defined(MEMGUARD_HAS_LINUX_SYMBOLIZATION) && !defined(MEMGUARD_HAS_WINDOWS_SYMBOLIZATION)
+    if (!mappings.empty()) {
+        std::cerr << "symbolize: offline symbolization unavailable in this build\n";
+        return 1;
+    }
+#endif
+
+    std::vector<memguard::cli::SymbolizedFrame> results;
+    results.reserve(frames.size());
+    for (const auto& frame : frames) {
+        auto& result = results.emplace_back();
+        result.frame = frame;
+#if defined(MEMGUARD_HAS_LINUX_SYMBOLIZATION) || defined(MEMGUARD_HAS_WINDOWS_SYMBOLIZATION)
+        const auto mapping = mappings.find(frame.module_base);
+        // A saved PC points just beyond the call. Leave the raw PC and offset
+        // in the result, and look up the preceding byte within the same image.
+        if (mapping == mappings.end() || frame.address <= frame.module_base) continue;
+
+        auto symbol = memguard::symbol::symbolize_image(
+            mapping->second.image, frame.module_base, frame.address - 1);
+        if (symbol.status == memguard::symbol::SymbolizationStatus::invalid) {
+            std::cerr << "symbolize: frame offset is outside the mapped image or overflows its address range\n";
+            return 1;
+        }
+        if (symbol.status == memguard::symbol::SymbolizationStatus::resolved) {
+            result.status = memguard::cli::SymbolizationStatus::resolved;
+            result.function = std::move(symbol.function);
+            result.file = std::move(symbol.file);
+            result.line = symbol.line;
+        }
+#endif
+    }
+
+    std::string output;
+    if (!memguard::cli::build_symbolization_report(format, results, &output)) {
+        std::cerr << "symbolize: result exceeds 1 MiB or could not be encoded\n";
+        return 1;
+    }
+
+    if (output_path.empty()) {
+        std::cout.write(output.data(), static_cast<std::streamsize>(output.size())).flush();
+        if (std::cout) return 0;
+        std::cerr << "symbolize: could not write result to standard output\n";
+        return 1;
+    }
+
+    std::error_code error;
+    const auto destination = std::filesystem::status(output_path, error);
+    if (error && error != std::errc::no_such_file_or_directory) {
+        std::cerr << "symbolize: could not check output path\n";
+        return 1;
+    }
+    if (std::filesystem::exists(destination)) {
+        if (std::filesystem::equivalent(source_path, output_path, error)) {
+            std::cerr << "symbolize: output must be separate from the source report\n";
+            return 1;
+        }
+        if (error) {
+            std::cerr << "symbolize: could not check output path\n";
+            return 1;
+        }
+    }
+    if (memguard::report::write_report_atomically(output_path, output)) return 0;
+    std::cerr << "symbolize: could not write output file\n";
+    return 1;
+}
+
 int show_capabilities() {
     const auto capabilities = memguard::platform::memory_capabilities();
     std::cout << "memguard " MEMGUARD_VERSION " capabilities\n"
@@ -1042,7 +839,8 @@ int show_capabilities() {
               << (capabilities.non_executable_pages ? "available" : "unavailable") << '\n'
               << "allocator: small slabs through 2 KiB; medium spans above 2 KiB through 64 KiB; "
                  "dedicated mappings for guarded and larger requests\n"
-              << "stack traces: bounded raw return addresses; offline symbolization unavailable\n"
+              << "stack traces: bounded raw return addresses and module bases; offline symbolization "
+              << symbolization_capability() << '\n'
               << "allocator thresholds: provisional; guarded and quarantine coverage depends on profile\n"
               << "runtime protection profiles: partial; see DESIGN.md for uncovered requirements\n";
     return capabilities.page_size != 0 && capabilities.allocation_granularity != 0 ? 0 : 1;
@@ -1254,8 +1052,24 @@ int main(const int argc, char** const argv) {
         }
         return run_doctor();
     }
+    if (command == benchmark::kBenchmarkWorkerCommand) {
+        return benchmark::benchmark_worker_command(argc, argv);
+    }
     if (command == "benchmark") {
-        return benchmark_command(argc, argv);
+        try {
+            return benchmark_command(argc, argv);
+        } catch (...) {
+            std::cerr << "benchmark: could not complete measurement or serialize result\n";
+            return 1;
+        }
+    }
+    if (command == "symbolize") {
+        try {
+            return symbolize_report(argc, argv);
+        } catch (...) {
+            std::cerr << "symbolize: could not process report or paths\n";
+            return 1;
+        }
     }
     if (command == "report") {
         return report_command(argc, argv);
