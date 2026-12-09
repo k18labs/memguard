@@ -1,8 +1,10 @@
 # Offline Stack Symbolization Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. All implementation checklist items are complete.
 
-**Goal:** Add bounded offline function and source-line symbolization for memguard JSON and SARIF reports on Linux x86-64 and Windows x86-64.
+**Goal:** Add bounded offline function and source-line symbolization for memguard JSON and SARIF reports on Linux x86-64/AArch64 and Windows x86-64/ARM64.
+
+**Status:** Implementation checklist complete on `main` at `c5a722d`. Hosted native CI validates Linux and Windows x86-64 and ARM64; remaining release-level gaps are recorded in [design coverage](../../design-coverage.md).
 
 **Architecture:** Keep capture fixed-size and allocation-free by recording each raw address and its containing module base. Add optional module-base arrays to reports without removing `stack_trace`. A CLI-only symbolization layer parses reports, accepts explicit base-to-image mappings, and calls libdwfl for ELF/DWARF or DbgHelp for PE/PDB; the allocator core does not depend on either symbol library.
 
@@ -12,7 +14,7 @@
 
 ## Global Constraints
 
-- Support claims remain limited to native Linux x86-64 and Windows x86-64; macOS is out of scope.
+- Support claims remain limited to native Linux x86-64/AArch64 and Windows x86-64/ARM64; macOS is out of scope.
 - Preserve `stack_trace` and schema version 1; new `stack_module_bases` data is optional and additive.
 - Capture no more than eight frames and perform no module or symbol lookup in allocator enforcement or fault-sensitive callbacks.
 - Keep symbol libraries out of `memguard_core`; Linux symbolization must be optional if libdwfl is unavailable.
@@ -64,11 +66,11 @@
 - A zero module base represents an address that could not be associated with a loaded image.
 - In `alloc::try_read_event`, resolve module bases only after removing an event from the bounded ring; this operates on the consumer's copy and outside the allocator mutex. Lookup reflects the mappings at report consumption. An unmapped address yields zero. A replacement image that reuses the address may be associated with the frame.
 
-- [ ] Add platform tests asserting raw frames are bounded, each nonzero module base is no greater than its address, and unknown addresses remain unresolved; add an event-consumer test verifying module bases are filled after dequeue.
-- [ ] Run `cmake --build --preset debug --parallel` and focused `ctest --test-dir out/build/debug -R "stack_trace" --output-on-failure`; confirm the new assertions fail before implementation.
-- [ ] Implement post-dequeue lookup: Linux uses `dladdr` for `dli_fbase`; Windows uses `VirtualQuery` and `AllocationBase`; leave base zero on lookup failure. Event producers enqueue raw addresses without module lookup while holding the allocator mutex.
-- [ ] Run the focused tests on Windows and Linux CI, then run the full Debug suite.
-- [ ] Commit the capture slice.
+- [x] Add platform tests asserting raw frames are bounded, each nonzero module base is no greater than its address, and unknown addresses remain unresolved; add an event-consumer test verifying module bases are filled after dequeue.
+- [x] Run `cmake --build --preset debug --parallel` and focused `ctest --test-dir out/build/debug -R "stack_trace" --output-on-failure`; confirm the new assertions fail before implementation.
+- [x] Implement post-dequeue lookup: Linux uses `dladdr` for `dli_fbase`; Windows uses `VirtualQuery` and `AllocationBase`; leave base zero on lookup failure. Event producers enqueue raw addresses without module lookup while holding the allocator mutex.
+- [x] Run the focused tests on Windows and Linux CI, then run the full Debug suite.
+- [x] Commit the capture slice.
 
 ### Task 2: Serialize optional module bases in reports
 
@@ -84,12 +86,12 @@
 - SARIF result property: same field and encoding.
 - Existing reports without the new field remain valid.
 
-- [ ] Add JSON and SARIF tests for populated bases, all-zero/unavailable bases, no-stack events, and unchanged legacy raw-address data.
-- [ ] Add CLI inspect cases rejecting non-arrays, malformed hex values, and unequal parallel array lengths while continuing to accept old fixtures.
-- [ ] Run the focused report/inspect tests and confirm new-field tests fail first.
-- [ ] Serialize bounded base arrays; extend validation to require equal lengths and a maximum of eight.
-- [ ] Run report and inspect suites plus full Debug CTest.
-- [ ] Commit the report format slice.
+- [x] Add JSON and SARIF tests for populated bases, all-zero/unavailable bases, no-stack events, and unchanged legacy raw-address data.
+- [x] Add CLI inspect cases rejecting non-arrays, malformed hex values, and unequal parallel array lengths while continuing to accept old fixtures.
+- [x] Run the focused report/inspect tests and confirm new-field tests fail first.
+- [x] Serialize bounded base arrays; extend validation to require equal lengths and a maximum of eight.
+- [x] Run report and inspect suites plus full Debug CTest.
+- [x] Commit the report format slice.
 
 ### Task 3: Define bounded symbolization input and output
 
@@ -105,12 +107,12 @@
 - JSON reads `events[].stack_trace` and optional `events[].stack_module_bases`; SARIF reads the same properties under `runs[].results[].properties`.
 - Result records contain `event_index`, `frame_index`, raw `address`, `module_base`, checked `module_offset`, `status`, and optional `function`, source basename, and line.
 
-- [ ] Add parser tests for JSON and SARIF, legacy reports with no module bases, invalid frame arrays, unequal arrays, duplicate keys, depth limit, and 1 MiB input limit.
-- [ ] Add output tests verifying unresolved frames are preserved and absolute source paths are reduced to basenames.
-- [ ] Run focused parser tests and confirm new cases fail first.
-- [ ] Implement a fixed result schema and bounded JSON writer; avoid preserving any path from the input report.
-- [ ] Run parser/output tests plus existing inspect tests.
-- [ ] Commit the bounded report parsing slice.
+- [x] Add parser tests for JSON and SARIF, legacy reports with no module bases, invalid frame arrays, unequal arrays, duplicate keys, depth limit, and 1 MiB input limit.
+- [x] Add output tests verifying unresolved frames are preserved and absolute source paths are reduced to basenames.
+- [x] Run focused parser tests and confirm new cases fail first.
+- [x] Implement a fixed result schema and bounded JSON writer; avoid preserving any path from the input report.
+- [x] Run parser/output tests plus existing inspect tests.
+- [x] Commit the bounded report parsing slice.
 
 ### Task 4: Implement native Linux ELF/DWARF symbolization
 
@@ -126,12 +128,12 @@
 - Result states are `resolved`, `unresolved`, and `invalid`; resolved results may include a function, source basename, and line number.
 - Detect `libdwfl` through pkg-config for the CLI only. When unavailable, build the allocator and CLI without Linux symbolization and report the capability as unavailable.
 
-- [ ] Add a Linux native fixture compiled with DWARF and one known function/line; assert resolution by module-relative address.
-- [ ] Add tests for missing debug data, invalid module-relative addresses, and absolute DWARF source paths being reduced to basenames.
-- [ ] Add `libdw-dev` to the Linux CI setup and verify the fixture fails before backend implementation.
-- [ ] Implement local ELF/DWARF resolution through libdwfl with no subprocess or network access.
-- [ ] Run the Linux symbol test and full Linux Debug CTest; verify a no-libdwfl configure still builds and clearly reports the unavailable capability.
-- [ ] Commit the Linux backend slice.
+- [x] Add a Linux native fixture compiled with DWARF and one known function/line; assert resolution by module-relative address.
+- [x] Add tests for missing debug data, invalid module-relative addresses, and absolute DWARF source paths being reduced to basenames.
+- [x] Add `libdw-dev` to the Linux CI setup and verify the fixture fails before backend implementation.
+- [x] Implement local ELF/DWARF resolution through libdwfl with no subprocess or network access.
+- [x] Run the Linux symbol test and full Linux Debug CTest; verify a no-libdwfl configure still builds and clearly reports the unavailable capability.
+- [x] Commit the Linux backend slice.
 
 ### Task 5: Implement native Windows PE/PDB symbolization
 
@@ -144,12 +146,12 @@
 - Implement the same `SymbolizationResult symbolize_image(...)` contract as Task 4.
 - Serialize DbgHelp operations with an internal mutex; initialize and clean up symbol state within the symbolization operation.
 
-- [ ] Add a Windows fixture with a known non-inlined function and PDB line data; assert resolution by captured module-relative address.
-- [ ] Add tests for missing PDB, unresolved addresses, and source path basename behavior.
-- [ ] Link `Dbghelp` only into the CLI/test targets and verify the Windows fixture fails before backend implementation.
-- [ ] Implement local PE/PDB symbol lookup with DbgHelp; do not invoke it from event capture or allocator paths.
-- [ ] Run the Windows symbol test and full Windows Debug CTest.
-- [ ] Commit the Windows backend slice.
+- [x] Add a Windows fixture with a known non-inlined function and PDB line data; assert resolution by captured module-relative address.
+- [x] Add tests for missing PDB, unresolved addresses, and source path basename behavior.
+- [x] Link `Dbghelp` only into the CLI/test targets and verify the Windows fixture fails before backend implementation.
+- [x] Implement local PE/PDB symbol lookup with DbgHelp; do not invoke it from event capture or allocator paths.
+- [x] Run the Windows symbol test and full Windows Debug CTest.
+- [x] Commit the Windows backend slice.
 
 ### Task 6: Add `memguard symbolize` and end-to-end validation
 
@@ -167,13 +169,13 @@
 - Without `--output`, write the bounded JSON result to stdout; with it, atomically write a separate file and never modify the source report.
 - Add a capability line for native symbolization availability on the current platform.
 
-- [ ] Add CLI tests for JSON and SARIF inputs, multiple module maps, malformed/duplicate/zero bases, missing symbols, unresolved frames, output limits, stdout output, atomic file output, and source-report preservation.
-- [ ] Add an end-to-end test on Linux and Windows where at least one captured frame resolves against a local symbol image.
-- [ ] Add CTest cases for usage errors and a build where Linux symbolization is unavailable.
-- [ ] Implement argument parsing, checked address subtraction, native backend dispatch, and a separate result write path using the existing atomic file helper.
-- [ ] Update CLI help, capabilities, README, C ABI diagnostics docs, and the coverage checklist with the exact platform/dependency behavior.
-- [ ] Run local Debug, Release, and Sanitizer CTest suites; run full Linux/Windows CI and CodeQL.
-- [ ] Commit the CLI integration slice and push all verified commits.
+- [x] Add CLI tests for JSON and SARIF inputs, multiple module maps, malformed/duplicate/zero bases, missing symbols, unresolved frames, output limits, stdout output, atomic file output, and source-report preservation.
+- [x] Add an end-to-end test on Linux and Windows where at least one captured frame resolves against a local symbol image.
+- [x] Add CTest cases for usage errors and a build where Linux symbolization is unavailable.
+- [x] Implement argument parsing, checked address subtraction, native backend dispatch, and a separate result write path using the existing atomic file helper.
+- [x] Update CLI help, capabilities, README, C ABI diagnostics docs, and the coverage checklist with the exact platform/dependency behavior.
+- [x] Run local Debug, Release, and Sanitizer CTest suites; run full Linux/Windows CI and CodeQL.
+- [x] Commit the CLI integration slice and push all verified commits.
 
 ## Verification
 
