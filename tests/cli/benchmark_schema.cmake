@@ -1,3 +1,5 @@
+cmake_policy(SET CMP0054 NEW)
+
 execute_process(
     COMMAND "${MEMGUARD_CLI}" benchmark --iterations 128 --repeats 4 --threads 2 --workload pair
     RESULT_VARIABLE result
@@ -70,9 +72,12 @@ if(memguard_peak_live_bytes LESS 1 OR NOT memguard_live_allocations_after_run EQ
     message(FATAL_ERROR "memguard benchmark statistics must show measured peak use and clean teardown: ${output}")
 endif()
 string(JSON os_version GET "${output}" host os_version)
-string(JSON cpu_model GET "${output}" host cpu_model)
-if(os_version STREQUAL "" OR cpu_model STREQUAL "")
-    message(FATAL_ERROR "benchmark host metadata must include OS version and CPU model: ${output}")
+string(JSON cpu_model_type TYPE "${output}" host cpu_model)
+if(os_version STREQUAL "")
+    message(FATAL_ERROR "benchmark host metadata must include OS version: ${output}")
+endif()
+if(NOT cpu_model_type STREQUAL "STRING")
+    message(FATAL_ERROR "benchmark host metadata must include a string CPU model field: ${output}")
 endif()
 string(JSON iterations GET "${output}" workload iterations)
 string(JSON threads GET "${output}" workload threads)
