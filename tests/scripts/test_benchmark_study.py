@@ -139,7 +139,7 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
             benchmark_study.validate_result(result, "sqlite", ["system_malloc", "memguard"],
                                             iterations=10, threads=1, repeats=1)
 
-    def test_accepts_fragmentation_workload_with_only_memguard_internal_counters(self):
+    def test_accepts_fragmentation_workload_with_memguard_cache_counters(self):
         result = {
             "workload": {"operation": "alternating-medium-span-holes",
                          "iterations": 10, "threads": 1, "total_operations_per_run": 10,
@@ -157,9 +157,17 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
                     "allocator_fragmentation_at_staged_holes": {
                         "live_allocations": 256, "live_bytes": 2_500_000,
                         "span_fragmented_free_bytes": 1_000_000}}]},
+                {"allocator": "memguard_thread_cache", "runs": [{
+                    "elapsed_ns": 115, "fragmentation_probes_per_second": 86_956,
+                    "request_count": 10, "allocation_count": 522,
+                    "eviction_count": 0, "update_count": 0, "checksum": 456,
+                    "allocator_fragmentation_at_staged_holes": {
+                        "live_allocations": 256, "live_bytes": 2_500_000,
+                        "span_fragmented_free_bytes": 1_000_000}}]},
             ],
         }
-        benchmark_study.validate_result(result, "fragmentation", ["system_malloc", "memguard"],
+        benchmark_study.validate_result(result, "fragmentation",
+                                        ["system_malloc", "memguard", "memguard_thread_cache"],
                                         iterations=10, threads=1, repeats=1)
 
     def test_rejects_fragmentation_counters_for_system_allocator(self):
@@ -194,6 +202,32 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
         self.assertEqual(summary["max_over_min"], 3.0)
         self.assertIn("coefficient_of_variation", summary)
 
+    def test_summary_reports_cache_on_off_throughput_ratio(self):
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            benchmark_study._write_summary(Path(temporary_directory), [{
+                "workload": "pair", "threads": 1, "result": {"results": [
+                    {"allocator": "system_malloc", "runs": [{
+                        "allocation_free_pairs_per_second": 100.0, "process_memory": {},
+                        "allocator_memory": {},
+                    }]},
+                    {"allocator": "memguard", "runs": [{
+                        "allocation_free_pairs_per_second": 50.0, "process_memory": {},
+                        "allocator_memory": {},
+                    }]},
+                    {"allocator": "memguard_thread_cache", "runs": [{
+                        "allocation_free_pairs_per_second": 60.0, "process_memory": {},
+                        "allocator_memory": {},
+                    }]},
+                ]},
+            }], "Linux")
+            summary = json.loads((Path(temporary_directory) / "summary.json").read_text())
+        cached = next(row for row in summary["rows"]
+                      if row["allocator"] == "memguard_thread_cache")
+        self.assertEqual(cached["throughput_ratio_vs_memguard_uncached"], 1.2)
+
     def test_cmake_cache_metadata_reads_visual_studio_toolchain_fields(self):
         import tempfile
 
@@ -218,10 +252,11 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
         self.assertEqual(values["CMAKE_CXX_COMPILER"], "C:/VS/VC/bin/cl.exe")
 
     def test_windows_default_allocator_set_needs_no_optional_packages(self):
-        self.assertEqual(benchmark_study.WINDOWS_ALLOCATORS, ("system_malloc", "memguard"))
+        self.assertEqual(benchmark_study.WINDOWS_ALLOCATORS,
+                         ("system_malloc", "memguard", "memguard_thread_cache"))
         self.assertEqual(
             benchmark_study.LINUX_ALLOCATORS,
-            ("system_malloc", "memguard", "mimalloc", "jemalloc"),
+            ("system_malloc", "memguard", "memguard_thread_cache", "mimalloc", "jemalloc"),
         )
 
     def test_summary_identifies_native_platform_without_timing_claims(self):

@@ -185,6 +185,14 @@ int main(const int argc, char** const argv) {
                     record.operations == 16 && record.allocator_memory.available == 1 &&
                     record.allocator_memory.live_allocations == 0,
                 "measure memguard churn and free live set");
+    request.workload = "fragmentation";
+    request.allocator = "memguard_thread_cache";
+    request.iterations = 8;
+    request.threads = 1;
+    ok &= check(launch_benchmark_worker(cli, request, 15s, {}, &record) == Result::success &&
+                    record.allocator_fragmentation_stage.available == 1 &&
+                    record.allocator_fragmentation_stage.live_allocations == 256,
+                "measure staged fragmentation with the thread cache enabled");
     if (sqlite_workload_available()) {
         request.workload = "sqlite";
         request.allocator = "system_malloc";

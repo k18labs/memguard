@@ -432,8 +432,8 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
 }
 
 int list_benchmark_allocators() {
-    constexpr std::array<std::string_view, 6> names{
-        "system_malloc", "memguard", "mimalloc", "jemalloc", "scudo", "hardened_malloc"};
+    constexpr std::array<std::string_view, 7> names{
+        "system_malloc", "memguard", "memguard_thread_cache", "mimalloc", "jemalloc", "scudo", "hardened_malloc"};
     for (const auto name : names) {
         if (name == "scudo" || name == "hardened_malloc") {
             std::cout << name << "\t";

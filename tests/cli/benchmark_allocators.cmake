@@ -7,7 +7,7 @@ execute_process(
 if(NOT list_result EQUAL 0)
     message(FATAL_ERROR "allocator listing failed (${list_result}): ${list_error}")
 endif()
-foreach(required IN ITEMS system_malloc memguard)
+foreach(required IN ITEMS system_malloc memguard memguard_thread_cache)
     if(NOT list_output MATCHES "${required}")
         message(FATAL_ERROR "allocator listing omitted ${required}: ${list_output}")
     endif()
@@ -90,7 +90,7 @@ endif()
 foreach(metric IN ITEMS request_count allocation_count eviction_count checksum)
     string(JSON baseline_${metric} GET "${request_cache_baseline_output}" results 0 ${metric})
 endforeach()
-foreach(allocator IN ITEMS memguard mimalloc jemalloc)
+foreach(allocator IN ITEMS memguard memguard_thread_cache mimalloc jemalloc)
     if(list_output MATCHES "${allocator}[	 ]+available")
         execute_process(
             COMMAND "${MEMGUARD_CLI}" benchmark --allocator "${allocator}" --workload request-cache

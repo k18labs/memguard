@@ -79,13 +79,18 @@ bool system_shutdown(AllocatorMemoryStats* const statistics) noexcept {
     return true;
 }
 
-bool memguard_initialize() noexcept {
+bool initialize_memguard(const bool thread_cache) noexcept {
     constexpr std::string_view benchmark_config =
         "schema_version = 1\n[runtime]\nprofile = \"performance\"\n"
         "[diagnostics]\nenabled = false\nallocation_tracking = false\n";
     policy::RuntimeConfig config{};
-    return policy::parse_config(benchmark_config, &config, nullptr) && alloc::initialize(config);
+    if (!policy::parse_config(benchmark_config, &config, nullptr)) return false;
+    config.thread_cache = thread_cache;
+    return alloc::initialize(config);
 }
+
+bool memguard_initialize() noexcept { return initialize_memguard(false); }
+bool memguard_thread_cache_initialize() noexcept { return initialize_memguard(true); }
 
 bool memguard_snapshot(AllocatorMemoryStats* const statistics) noexcept {
     if (statistics == nullptr) return false;
@@ -133,6 +138,7 @@ bool memguard_shutdown(AllocatorMemoryStats* const statistics) noexcept {
 constexpr AllocatorAdapter kAdapters[]{
     {"system_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown, nullptr, system_reallocate},
     {"memguard", memguard_version, memguard_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate},
+    {"memguard_thread_cache", memguard_version, memguard_thread_cache_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate},
 };
 #if defined(__linux__)
 // These worker-only adapter records call malloc/free after the selected replacement is preloaded.
@@ -163,7 +169,8 @@ const AllocatorAdapter* find_allocator_adapter(const std::string_view id) noexce
 }
 
 bool is_known_allocator_name(const std::string_view id) noexcept {
-    return id == "system_malloc" || id == "memguard" || id == "mimalloc" || id == "jemalloc" ||
+    return id == "system_malloc" || id == "memguard" || id == "memguard_thread_cache" ||
+        id == "mimalloc" || id == "jemalloc" ||
         id == "scudo" || id == "hardened_malloc";
 }
 

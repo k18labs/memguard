@@ -361,7 +361,7 @@ bool valid_worker_record(const BenchmarkWorkerRequest& request,
         : record.request_count == 0 && record.allocation_count == 0 &&
               record.eviction_count == 0 && record.update_count == 0 && record.checksum == 0;
     const bool fragmentation_snapshot_valid = request.workload != "fragmentation" ||
-        (request.allocator == "memguard"
+        ((request.allocator == "memguard" || request.allocator == "memguard_thread_cache")
             ? record.allocator_fragmentation_stage.available == 1 &&
                   record.allocator_fragmentation_stage.live_allocations == kFragmentationPopulation / 2 &&
                   record.allocator_fragmentation_stage.live_bytes != 0
