@@ -5,8 +5,17 @@
 #include <stdio.h>
 #include <string.h>
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
 #include <direct.h>
 #define remove_directory _rmdir
+#elif defined(__linux__)
+#include <dirent.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#define remove_directory rmdir
 #else
 #include <unistd.h>
 #define remove_directory rmdir
@@ -112,6 +121,47 @@ int main(void) {
     assert(strstr(report_contents, "\"event\":\"EVENT_LOSS\"") != NULL);
     assert(strstr(report_contents, "\"allocator_statistics\"") != NULL);
     assert(strstr(report_contents, "\"span_fragmented_free_bytes\"") != NULL);
+
+    /* A failed replacement must leave the last complete report readable. */
+#ifdef _WIN32
+    HANDLE held_report = CreateFileA(
+        "memguard-c-abi-output-blocker\\memguard-report.json", GENERIC_READ,
+        FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    assert(held_report != INVALID_HANDLE_VALUE);
+    assert(mg_flush_reports() == MG_STATUS_IO_ERROR);
+    assert(CloseHandle(held_report));
+#elif defined(__linux__)
+    if (geteuid() != 0) {
+        assert(chmod("memguard-c-abi-output-blocker", S_IRUSR | S_IXUSR) == 0);
+        assert(mg_flush_reports() == MG_STATUS_IO_ERROR);
+        assert(chmod("memguard-c-abi-output-blocker", S_IRUSR | S_IWUSR | S_IXUSR) == 0);
+    }
+#endif
+    report = fopen("memguard-c-abi-output-blocker/memguard-report.json", "rb");
+    assert(report != NULL);
+    char preserved_contents[65536];
+    const size_t preserved_size = fread(preserved_contents, 1, sizeof(preserved_contents), report);
+    assert(fclose(report) == 0);
+    assert(preserved_size == report_size);
+    assert(memcmp(preserved_contents, report_contents, report_size) == 0);
+#ifdef _WIN32
+    WIN32_FIND_DATAA temporary_entry;
+    HANDLE temporary_search = FindFirstFileA(
+        "memguard-c-abi-output-blocker\\memguard-report.json.tmp.*", &temporary_entry);
+    assert(temporary_search == INVALID_HANDLE_VALUE);
+#elif defined(__linux__)
+    DIR *report_directory = opendir("memguard-c-abi-output-blocker");
+    assert(report_directory != NULL);
+    int found_temporary = 0;
+    struct dirent *entry;
+    while ((entry = readdir(report_directory)) != NULL) {
+        if (strstr(entry->d_name, "memguard-report.json.tmp.") == entry->d_name) {
+            found_temporary = 1;
+        }
+    }
+    assert(closedir(report_directory) == 0);
+    assert(found_temporary == 0);
+#endif
 
     unsigned char *live_at_shutdown = (unsigned char *)mg_malloc(24);
     assert(live_at_shutdown != NULL);
