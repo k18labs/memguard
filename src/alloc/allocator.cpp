@@ -51,6 +51,8 @@ struct QuarantineEntry {
     std::size_t bytes{0};
 };
 
+class ScopedEventPublication;
+
 struct AllocatorState {
     std::mutex mutex;
     std::optional<policy::RuntimeConfig> config;
@@ -67,6 +69,7 @@ struct AllocatorState {
     std::size_t peak_live_bytes{0};
     std::size_t failed_allocations{0};
     trace::EventBuffer events;
+    ScopedEventPublication* event_publication{nullptr};
     bool initialized{false};
 
     AllocatorState() noexcept {
@@ -74,6 +77,58 @@ struct AllocatorState {
             free_slots[index] = free_slots.size() - index - 1;
         }
     }
+};
+
+class ScopedEventPublication final {
+public:
+    explicit ScopedEventPublication(AllocatorState& runtime) noexcept
+        : runtime_(runtime), lock_(runtime.mutex) {
+        runtime_.event_publication = this;
+    }
+
+    ~ScopedEventPublication() noexcept {
+        runtime_.event_publication = nullptr;
+        lock_.unlock();
+        // The Linux loader lock can be held by code that calls the allocator.
+        publish_staged(/*resolve_modules=*/true);
+    }
+
+    void push(const trace::Event& event) noexcept {
+        if (staged_count_ == 0 && event.stack_depth == 0) {
+            static_cast<void>(runtime_.events.try_push(&event));
+            return;
+        }
+        if (!staged_) {
+            staged_.emplace();
+        }
+        if (staged_count_ == staged_->size()) {
+            runtime_.events.record_dropped(1);
+            return;
+        }
+        (*staged_)[staged_count_++] = event;
+    }
+
+    void publish_staged(const bool resolve_modules) noexcept {
+        for (std::size_t index = 0; index < staged_count_; ++index) {
+            auto& event = (*staged_)[index];
+            if (resolve_modules) {
+                for (std::size_t frame = 0; frame < event.stack_depth; ++frame) {
+                    event.stack_module_bases[frame] =
+                        platform::module_base_for_address(event.stack_trace[frame]);
+                }
+            }
+            static_cast<void>(runtime_.events.try_push(&event));
+        }
+        staged_count_ = 0;
+    }
+
+private:
+    // One allocator call can emit several events, for example while replacing a block.
+    static constexpr std::size_t kMaximumStagedEvents = 8;
+    AllocatorState& runtime_;
+    std::unique_lock<std::mutex> lock_;
+    std::optional<std::array<trace::Event, kMaximumStagedEvents>> staged_;
+    std::size_t staged_count_{0};
 };
 
 AllocatorState& state() noexcept {
@@ -121,9 +176,13 @@ void emit(AllocatorState& runtime,
          (severity == trace::EventSeverity::critical || sample_stack));
     if (capture_stack) {
         event.stack_depth = static_cast<std::uint8_t>(platform::capture_stack_trace(
-            event.stack_trace.data(), event.stack_trace.size()));
+            event.stack_trace.data(), nullptr, event.stack_trace.size()));
     }
-    static_cast<void>(runtime.events.try_push(&event));
+    if (runtime.event_publication != nullptr) {
+        runtime.event_publication->push(event);
+    } else {
+        static_cast<void>(runtime.events.try_push(&event));
+    }
 }
 
 void count_failure(AllocatorState& runtime) noexcept {
@@ -234,6 +293,9 @@ bool release_slot(AllocatorState& runtime,
         emit(runtime, trace::EventType::METADATA_CORRUPTION,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
              trace::EventAction::terminate);
+        if (runtime.event_publication != nullptr) {
+            runtime.event_publication->publish_staged(/*resolve_modules=*/false);
+        }
         platform::emergency_report("MEMGUARD_FATAL: METADATA_CORRUPTION\n");
         platform::emergency_terminate(128 + SIGABRT);
     }
@@ -717,7 +779,7 @@ bool initialize(const policy::RuntimeConfig& config, Error* const error) noexcep
         static_cast<void>(platform::capture_stack_trace(frames.data(), frames.size()));
     }
     auto& runtime = state();
-    std::lock_guard<std::mutex> lock(runtime.mutex);
+    ScopedEventPublication publication(runtime);
     set_error(error, Error::none);
     if (runtime.initialized) {
         set_error(error, Error::already_initialized);
@@ -773,7 +835,7 @@ bool initialize(const policy::RuntimeConfig& config, Error* const error) noexcep
 
 bool shutdown(Error* const error) noexcept {
     auto& runtime = state();
-    std::lock_guard<std::mutex> lock(runtime.mutex);
+    ScopedEventPublication publication(runtime);
     set_error(error, Error::none);
     if (!runtime.initialized) {
         set_error(error, Error::not_initialized);
@@ -817,13 +879,13 @@ void* allocate(const std::size_t size,
                const bool zero_initialize,
                Error* const error) noexcept {
     auto& runtime = state();
-    std::lock_guard<std::mutex> lock(runtime.mutex);
+    ScopedEventPublication publication(runtime);
     return allocate_locked(runtime, size, alignment, zero_initialize, error);
 }
 
 bool deallocate(void* const pointer, Error* const error) noexcept {
     auto& runtime = state();
-    std::lock_guard<std::mutex> lock(runtime.mutex);
+    ScopedEventPublication publication(runtime);
     return deallocate_locked(runtime, pointer, error);
 }
 
@@ -834,7 +896,7 @@ void* reallocate(void* const pointer,
         return allocate(new_size, alignof(std::max_align_t), false, error);
     }
     auto& runtime = state();
-    std::lock_guard<std::mutex> lock(runtime.mutex);
+    ScopedEventPublication publication(runtime);
     set_error(error, Error::none);
     if (new_size == 0) {
         if (!deallocate_locked(runtime, pointer, error)) {
@@ -895,7 +957,7 @@ void* reallocate(void* const pointer,
 
 bool validate_heap(Error* const error) noexcept {
     auto& runtime = state();
-    std::lock_guard<std::mutex> lock(runtime.mutex);
+    ScopedEventPublication publication(runtime);
     set_error(error, Error::none);
     if (!runtime.initialized) {
         set_error(error, Error::not_initialized);

@@ -56,6 +56,7 @@ struct Event {
     std::uint64_t value1{0};
     std::uint8_t stack_depth{0};
     std::array<std::uint64_t, 8> stack_trace{};
+    std::array<std::uint64_t, 8> stack_module_bases{};
 };
 
 static_assert(std::is_trivially_copyable_v<Event>);

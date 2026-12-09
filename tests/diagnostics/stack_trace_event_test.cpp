@@ -24,6 +24,7 @@ int main() {
     }
 
     bool found_allocation_trace = false;
+    bool found_allocation_module = false;
     memguard::trace::Event allocation_event{};
     memguard::trace::Event event{};
     while (memguard::alloc::try_read_event(&event)) {
@@ -31,12 +32,16 @@ int main() {
         allocation_event = event;
         found_allocation_trace = event.stack_depth > 0 &&
             event.stack_depth <= event.stack_trace.size();
-        for (std::size_t index = 0; index < event.stack_depth; ++index) {
-            found_allocation_trace = found_allocation_trace && event.stack_trace[index] != 0;
+        found_allocation_module = false;
+        for (std::size_t index = 0; found_allocation_trace && index < event.stack_depth; ++index) {
+            const auto address = event.stack_trace[index];
+            const auto base = event.stack_module_bases[index];
+            found_allocation_trace = address != 0 && base <= address;
+            found_allocation_module = found_allocation_module || base != 0;
         }
     }
-    if (!found_allocation_trace) {
-        std::cerr << "diagnostic ALLOC event did not contain bounded stack frames\n";
+    if (!found_allocation_trace || !found_allocation_module) {
+        std::cerr << "diagnostic ALLOC event must contain bounded frames and module bases\n";
         static_cast<void>(memguard::alloc::deallocate(allocation, &error));
         static_cast<void>(memguard::alloc::shutdown(&error));
         return 1;

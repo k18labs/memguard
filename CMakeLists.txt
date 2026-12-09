@@ -28,6 +28,9 @@ add_library(memguard_core STATIC
 add_library(memguard::core ALIAS memguard_core)
 target_compile_features(memguard_core PUBLIC cxx_std_20)
 target_link_libraries(memguard_core PUBLIC Threads::Threads)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(memguard_core PRIVATE ${CMAKE_DL_LIBS})
+endif()
 target_include_directories(memguard_core
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -71,6 +74,7 @@ if(MEMGUARD_BUILD_SHARED)
         VISIBILITY_INLINES_HIDDEN YES
     )
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_libraries(memguard_shared PRIVATE ${CMAKE_DL_LIBS})
         target_link_options(memguard_shared PRIVATE
             "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/abi/memguard.map")
     endif()
