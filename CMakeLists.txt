@@ -13,6 +13,19 @@ option(MEMGUARD_BUILD_EXAMPLES "Build the C and C++ integration examples" ON)
 option(MEMGUARD_ENABLE_FAULT_NOTIFICATIONS "Install process-wide OS access-fault notifications" ON)
 option(MEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS
     "Enable local mimalloc and jemalloc adapters in the benchmark CLI" OFF)
+option(MEMGUARD_BUILD_FUZZERS "Build Clang libFuzzer targets for parser and allocation inputs" OFF)
+
+if(MEMGUARD_BUILD_FUZZERS)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "MEMGUARD_BUILD_FUZZERS requires Clang with libFuzzer support")
+    endif()
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "MEMGUARD_BUILD_FUZZERS is currently supported on Linux only")
+    endif()
+    if(NOT MEMGUARD_BUILD_TESTS)
+        message(FATAL_ERROR "MEMGUARD_BUILD_FUZZERS requires MEMGUARD_BUILD_TESTS=ON")
+    endif()
+endif()
 
 add_library(memguard_core STATIC
     src/core/checked_math.cpp
@@ -30,6 +43,10 @@ add_library(memguard_core STATIC
     src/report/json_report.cpp
 )
 add_library(memguard::core ALIAS memguard_core)
+if(MEMGUARD_BUILD_FUZZERS)
+    target_compile_options(memguard_core PRIVATE -fsanitize=fuzzer-no-link,address,undefined -fno-omit-frame-pointer)
+    target_link_options(memguard_core INTERFACE -fsanitize=address,undefined)
+endif()
 target_compile_features(memguard_core PUBLIC cxx_std_20)
 target_link_libraries(memguard_core PUBLIC Threads::Threads)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -109,7 +126,7 @@ else()
     set(MEMGUARD_BENCH_PROCESS_RUNNER src/benchmark/process_runner_linux.cpp)
 endif()
 add_library(memguard_benchmark OBJECT src/benchmark/allocator_backend.cpp src/benchmark/optional_backends.cpp
-    src/benchmark/request_cache.cpp src/benchmark/worker.cpp
+    src/benchmark/request_cache.cpp src/benchmark/route_index.cpp src/benchmark/worker.cpp
     src/cli/process_memory.cpp ${MEMGUARD_BENCH_PROCESS_RUNNER})
 target_compile_features(memguard_benchmark PUBLIC cxx_std_20)
 target_include_directories(memguard_benchmark PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/benchmark)
@@ -352,6 +369,16 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_executable(memguard_allocation_request_smoke_test tests/fuzz/allocation_request_smoke_test.cpp)
     target_link_libraries(memguard_allocation_request_smoke_test PRIVATE memguard::core)
     add_test(NAME memguard.allocation_request_fuzz_smoke COMMAND memguard_allocation_request_smoke_test)
+
+    if(MEMGUARD_BUILD_FUZZERS)
+        foreach(fuzz_target IN ITEMS config_parser allocation_request)
+            add_executable(memguard_${fuzz_target}_fuzzer tests/fuzz/${fuzz_target}_fuzzer.cpp)
+            target_link_libraries(memguard_${fuzz_target}_fuzzer PRIVATE memguard::core)
+            target_compile_options(memguard_${fuzz_target}_fuzzer PRIVATE
+                -fsanitize=fuzzer-no-link,address,undefined -fno-omit-frame-pointer)
+            target_link_options(memguard_${fuzz_target}_fuzzer PRIVATE -fsanitize=fuzzer,address,undefined)
+        endforeach()
+    endif()
 
     add_executable(memguard_allocator_test tests/correctness/allocator_test.cpp)
     target_include_directories(memguard_allocator_test PRIVATE

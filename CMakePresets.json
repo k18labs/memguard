@@ -39,6 +39,16 @@
       }
     },
     {
+      "name": "fuzz",
+      "displayName": "Clang libFuzzer targets",
+      "inherits": "debug",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++",
+        "MEMGUARD_BUILD_SHARED": "OFF",
+        "MEMGUARD_BUILD_FUZZERS": "ON"
+      }
+    },
+    {
       "name": "benchmark",
       "displayName": "Optimized benchmark build",
       "inherits": "release",
@@ -52,6 +62,7 @@
     { "name": "debug", "configurePreset": "debug" },
     { "name": "release", "configurePreset": "release" },
     { "name": "sanitizer", "configurePreset": "sanitizer" },
+    { "name": "fuzz", "configurePreset": "fuzz" },
     { "name": "benchmark", "configurePreset": "benchmark" }
   ],
   "testPresets": [

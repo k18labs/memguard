@@ -2,6 +2,7 @@
 
 #include "../cli/process_memory.hpp"
 #include "request_cache.hpp"
+#include "route_index.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -61,12 +62,13 @@ bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adap
     const auto seed = static_cast<std::size_t>(request.seed);
     const bool churn = request.workload == "churn";
     const bool request_cache = request.workload == "request_cache";
+    const bool route_index = request.workload == "route_index";
     const std::size_t live_set_size = churn ? std::min(iterations, kChurnLiveSetSize) : 0;
     const std::size_t samples_per_thread = kMaximumLatencySamples / thread_count;
     const std::size_t stride = (iterations + samples_per_thread - 1) / samples_per_thread;
     std::vector<std::vector<std::uint64_t>> samples_by_thread(thread_count);
     for (auto& samples : samples_by_thread) samples.reserve(std::min(iterations, samples_per_thread));
-    if (request_cache) {
+    if (request_cache || route_index) {
         for (auto& samples : samples_by_thread) samples.resize(samples_per_thread);
     }
     std::vector<RequestCacheResult> cache_results(thread_count);
@@ -93,12 +95,16 @@ bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adap
                 ready_workers.fetch_add(1, std::memory_order_release);
                 while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
                 if (succeeded.load(std::memory_order_relaxed)) {
-                    if (request_cache) {
+                    if (request_cache || route_index) {
                         const auto thread_seed = static_cast<std::uint64_t>(seed) ^
                             (0x9e3779b97f4a7c15ULL * (thread_index + 1));
                         auto& samples = samples_by_thread[thread_index];
-                        if (!run_request_cache(adapter, request.iterations, thread_seed,
-                                               samples, &cache_results[thread_index])) {
+                        const bool workload_succeeded = route_index
+                            ? run_route_index(adapter, request.iterations, thread_seed, samples,
+                                              &cache_results[thread_index])
+                            : run_request_cache(adapter, request.iterations, thread_seed, samples,
+                                                &cache_results[thread_index]);
+                        if (!workload_succeeded) {
                             succeeded.store(false, std::memory_order_relaxed);
                         }
                         samples.resize(static_cast<std::size_t>(cache_results[thread_index].sample_count));
@@ -164,7 +170,7 @@ bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adap
 
     record->elapsed_ns = std::max<std::uint64_t>(1, duration_ns(start, finish));
     record->operations = request.iterations * request.threads;
-    if (request_cache) {
+    if (request_cache || route_index) {
         record->request_count = 0;
         record->allocation_count = 0;
         record->eviction_count = 0;
@@ -175,6 +181,7 @@ bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adap
             record->request_count += result.request_count;
             record->allocation_count += result.allocation_count;
             record->eviction_count += result.eviction_count;
+            record->update_count += result.update_count;
             record->checksum ^= result.checksum +
                 0x9e3779b97f4a7c15ULL * (thread_index + 1);
             record->checksum *= 1099511628211ULL;
@@ -225,10 +232,10 @@ bool valid_worker_record(const BenchmarkWorkerRequest& request,
         return false;
     }
     const auto* const samples = record.latency_samples.data();
-    const bool logical_counts_valid = request.workload == "request_cache"
+    const bool logical_counts_valid = request.workload == "request_cache" || request.workload == "route_index"
         ? record.request_count == record.operations && record.allocation_count != 0
         : record.request_count == 0 && record.allocation_count == 0 &&
-              record.eviction_count == 0 && record.checksum == 0;
+              record.eviction_count == 0 && record.update_count == 0 && record.checksum == 0;
     return logical_counts_valid && std::is_sorted(samples, samples + record.sample_count) &&
         record.p50_ns == latency_percentile(samples, record.sample_count, 50) &&
         record.p95_ns == latency_percentile(samples, record.sample_count, 95) &&
@@ -258,7 +265,8 @@ int benchmark_worker_command(const int argc, char** const argv) noexcept {
         !parse_integer(argv[6], &request.threads) ||
         !parse_integer(argv[7], &request.seed) ||
         !valid_worker_request(request) ||
-        (request.workload != "pair" && request.workload != "churn" && request.workload != "request_cache")) {
+        (request.workload != "pair" && request.workload != "churn" &&
+         request.workload != "request_cache" && request.workload != "route_index")) {
         return 2;
     }
     const auto* const adapter = find_allocator_adapter(request.allocator);

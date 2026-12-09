@@ -34,10 +34,10 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
                 {"allocator": name, "runs": [
                     {"elapsed_ns": 100, "requests_per_second": 100_000,
                      "request_count": 10, "allocation_count": 21,
-                     "eviction_count": 2, "checksum": 123},
+                     "eviction_count": 2, "update_count": 2, "checksum": 123},
                     {"elapsed_ns": 110, "requests_per_second": 90_909,
                      "request_count": 10, "allocation_count": 21,
-                     "eviction_count": 2, "checksum": 123},
+                     "eviction_count": 2, "update_count": 2, "checksum": 123},
                 ]}
                 for name in ("system_malloc", "memguard")
             ],
@@ -54,15 +54,51 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
                 {"allocator": "system_malloc", "runs": [{
                     "elapsed_ns": 100, "requests_per_second": 100_000,
                     "request_count": 10, "allocation_count": 21,
-                    "eviction_count": 2, "checksum": 123}]},
+                    "eviction_count": 2, "update_count": 2, "checksum": 123}]},
                 {"allocator": "memguard", "runs": [{
                     "elapsed_ns": 100, "requests_per_second": 100_000,
                     "request_count": 10, "allocation_count": 21,
-                    "eviction_count": 2, "checksum": 124}]},
+                    "eviction_count": 2, "update_count": 2, "checksum": 124}]},
             ],
         }
         with self.assertRaisesRegex(ValueError, "logical results differ"):
             benchmark_study.validate_result(result, "request-cache", ["system_malloc", "memguard"],
+                                            iterations=10, threads=1, repeats=1)
+
+    def test_accepts_matching_route_index_application_workload(self):
+        result = {
+            "workload": {"operation": "route-config-index-build-lookup-update",
+                         "iterations": 10, "threads": 1, "total_operations_per_run": 10,
+                         "repeats": 1},
+            "results": [
+                {"allocator": name, "runs": [{
+                    "elapsed_ns": 100, "requests_per_second": 100_000,
+                    "request_count": 10, "allocation_count": 520,
+                    "eviction_count": 0, "update_count": 2, "checksum": 456}]}
+                for name in ("system_malloc", "memguard")
+            ],
+        }
+        benchmark_study.validate_result(result, "route-index", ["system_malloc", "memguard"],
+                                        iterations=10, threads=1, repeats=1)
+
+    def test_rejects_route_index_checksum_mismatch(self):
+        result = {
+            "workload": {"operation": "route-config-index-build-lookup-update",
+                         "iterations": 10, "threads": 1, "total_operations_per_run": 10,
+                         "repeats": 1},
+            "results": [
+                {"allocator": "system_malloc", "runs": [{
+                    "elapsed_ns": 100, "requests_per_second": 100_000,
+                    "request_count": 10, "allocation_count": 520,
+                    "eviction_count": 0, "update_count": 2, "checksum": 456}]},
+                {"allocator": "memguard", "runs": [{
+                    "elapsed_ns": 100, "requests_per_second": 100_000,
+                    "request_count": 10, "allocation_count": 520,
+                    "eviction_count": 0, "update_count": 2, "checksum": 457}]},
+            ],
+        }
+        with self.assertRaisesRegex(ValueError, "logical results differ"):
+            benchmark_study.validate_result(result, "route-index", ["system_malloc", "memguard"],
                                             iterations=10, threads=1, repeats=1)
 
     def test_summary_reports_repeat_spread_without_a_threshold(self):

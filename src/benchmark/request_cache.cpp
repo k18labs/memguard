@@ -117,6 +117,7 @@ bool execute(const std::uint64_t iterations, const std::uint64_t seed,
     std::size_t eviction_cursor = 0;
     std::uint64_t checksum = 0xcbf29ce484222325ULL;
     std::uint64_t evictions = 0;
+    std::uint64_t updates = 0;
     const std::uint64_t stride = latency_samples.empty()
         ? iterations + 1
         : std::max<std::uint64_t>(1, (iterations + latency_samples.size() - 1) / latency_samples.size());
@@ -160,6 +161,7 @@ bool execute(const std::uint64_t iterations, const std::uint64_t seed,
             if (update) {
                 auto value = make_value(seed, index, resource);
                 found->value.assign(value);
+                ++updates;
             }
             value_hash = hash_text(found->value);
         }
@@ -175,6 +177,7 @@ bool execute(const std::uint64_t iterations, const std::uint64_t seed,
     result->request_count = iterations;
     result->allocation_count = resource->allocations();
     result->eviction_count = evictions;
+    result->update_count = updates;
     result->checksum = checksum;
     result->sample_count = sample_index;
     return resource->healthy();

@@ -3,14 +3,18 @@
 #include "allocator_backend.hpp"
 
 #include <cstdint>
+#include <cstddef>
 #include <span>
 
 namespace memguard::benchmark {
+
+inline constexpr std::size_t kRouteIndexEntries = 512;
 
 struct RequestCacheResult {
     std::uint64_t request_count{0};
     std::uint64_t allocation_count{0};
     std::uint64_t eviction_count{0};
+    std::uint64_t update_count{0};
     std::uint64_t checksum{0};
     std::uint64_t outstanding_allocations{0};
     std::uint64_t sample_count{0};

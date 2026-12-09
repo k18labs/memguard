@@ -35,6 +35,51 @@ foreach(expected IN ITEMS
 endforeach()
 
 execute_process(
+    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 128 --repeats 2 --threads 2 --workload route-index
+    RESULT_VARIABLE route_index_result
+    OUTPUT_VARIABLE route_index_output
+    ERROR_VARIABLE route_index_error
+)
+if(NOT route_index_result EQUAL 0)
+    message(FATAL_ERROR "route-index benchmark failed: ${route_index_error}")
+endif()
+string(JSON route_index_operation GET "${route_index_output}" workload operation)
+string(JSON route_index_entries GET "${route_index_output}" workload index_entries)
+string(JSON route_index_measurement GET "${route_index_output}" measurement)
+if(NOT route_index_operation STREQUAL "route-config-index-build-lookup-update" OR
+   NOT route_index_entries EQUAL 512 OR NOT route_index_measurement STREQUAL "application-workload")
+    message(FATAL_ERROR "route-index workload metadata is invalid: ${route_index_output}")
+endif()
+foreach(allocator_index RANGE 0 1)
+    foreach(run_index RANGE 0 1)
+        foreach(metric IN ITEMS request_count allocation_count update_count checksum)
+            string(JSON route_${metric}_${allocator_index}_${run_index} GET "${route_index_output}"
+                results ${allocator_index} runs ${run_index} ${metric})
+        endforeach()
+        string(JSON route_requests GET "${route_index_output}" results ${allocator_index} runs ${run_index} request_count)
+        string(JSON route_updates GET "${route_index_output}" results ${allocator_index} runs ${run_index} update_count)
+        if(NOT route_requests EQUAL 256 OR NOT route_updates EQUAL 52)
+            message(FATAL_ERROR "route-index request/update totals are invalid: ${route_index_output}")
+        endif()
+    endforeach()
+endforeach()
+foreach(metric IN ITEMS request_count allocation_count update_count checksum)
+    foreach(run_index RANGE 0 1)
+        if(NOT route_${metric}_0_${run_index} STREQUAL route_${metric}_1_${run_index})
+            message(FATAL_ERROR "route-index ${metric} differs across allocators: ${route_index_output}")
+        endif()
+    endforeach()
+    if(NOT route_${metric}_0_0 STREQUAL route_${metric}_0_1 OR
+       NOT route_${metric}_1_0 STREQUAL route_${metric}_1_1)
+        message(FATAL_ERROR "route-index ${metric} varies across repeats: ${route_index_output}")
+    endif()
+endforeach()
+string(JSON route_index_live GET "${route_index_output}" results 1 allocator_memory live_allocations_after_run)
+if(NOT route_index_live EQUAL 0)
+    message(FATAL_ERROR "route-index leaked memguard allocations: ${route_index_output}")
+endif()
+
+execute_process(
     COMMAND "${MEMGUARD_CLI}" benchmark --iterations 64 --repeats 25 --threads 1 --workload request-cache
     RESULT_VARIABLE maximum_runs_result
     OUTPUT_VARIABLE maximum_runs_output

@@ -32,11 +32,13 @@ WORKLOADS = {
     "pair": 200_000,
     "churn": 200_000,
     "request-cache": 50_000,
+    "route-index": 20_000,
 }
 RATE_KEYS = {
     "pair": "allocation_free_pairs_per_second",
     "churn": "live_set_rotations_per_second",
     "request-cache": "requests_per_second",
+    "route-index": "requests_per_second",
 }
 
 
@@ -68,6 +70,7 @@ def validate_result(result: dict[str, Any], workload: str, allocators: list[str]
         "pair": "allocate-write-free",
         "churn": "live-set-churn",
         "request-cache": "request-cache-insert-lookup-update-evict",
+        "route-index": "route-config-index-build-lookup-update",
     }[workload]
     if (operation.get("operation") != expected_operation_name or
             operation.get("iterations") != iterations or
@@ -80,7 +83,7 @@ def validate_result(result: dict[str, Any], workload: str, allocators: list[str]
     if not isinstance(results, list) or [item.get("allocator") for item in results] != allocators:
         raise ValueError(f"{workload}: allocator results do not match the requested backend list")
 
-    logical_signatures: set[tuple[int, int, int, int]] = set()
+    logical_signatures: set[tuple[int, int, int, int, int]] = set()
     for allocator_result in results:
         runs = allocator_result.get("runs")
         if not isinstance(runs, list) or len(runs) != repeats:
@@ -88,16 +91,16 @@ def validate_result(result: dict[str, Any], workload: str, allocators: list[str]
         for run in runs:
             if run.get("elapsed_ns", 0) <= 0 or run.get(RATE_KEYS[workload], 0) <= 0:
                 raise ValueError(f"{workload}: missing positive elapsed time or throughput")
-            if workload == "request-cache":
+            if workload in ("request-cache", "route-index"):
                 signature = (
                     run.get("request_count", -1), run.get("allocation_count", -1),
-                    run.get("eviction_count", -1), run.get("checksum", -1),
+                    run.get("eviction_count", -1), run.get("update_count", -1), run.get("checksum", -1),
                 )
                 if signature[0] != expected_operations or signature[1] <= 0:
-                    raise ValueError(f"request-cache: invalid logical counts for {allocator_result['allocator']}")
+                    raise ValueError(f"{workload}: invalid logical counts for {allocator_result['allocator']}")
                 logical_signatures.add(signature)
-    if workload == "request-cache" and len(logical_signatures) != 1:
-        raise ValueError("request-cache logical results differ across allocators or repeats")
+    if workload in ("request-cache", "route-index") and len(logical_signatures) != 1:
+        raise ValueError(f"{workload} logical results differ across allocators or repeats")
 
 
 def _run(command: list[str], timeout_seconds: int = COMMAND_TIMEOUT_SECONDS) -> subprocess.CompletedProcess[str]:
