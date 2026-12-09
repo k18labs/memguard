@@ -18,6 +18,13 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
              "libmimalloc-dev", "libjemalloc-dev", "libclang-rt-18-dev"),
         )
 
+    def test_metadata_separates_installed_and_absent_package_names(self):
+        installed, absent = benchmark_study.package_inventory({
+            "libdw-dev": "0.194-4", "libclang-rt-18-dev": None,
+        })
+        self.assertEqual(installed, {"libdw-dev": "0.194-4"})
+        self.assertEqual(absent, ["libclang-rt-18-dev"])
+
     def test_accepts_matching_request_cache_logical_results(self):
         result = {
             "workload": {"operation": "request-cache-insert-lookup-update-evict",

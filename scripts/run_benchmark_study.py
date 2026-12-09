@@ -125,6 +125,12 @@ def _version(package: str) -> str | None:
     return output or None
 
 
+def package_inventory(versions: dict[str, str | None]) -> tuple[dict[str, str], list[str]]:
+    installed = {name: version for name, version in versions.items() if version is not None}
+    absent = sorted(name for name, version in versions.items() if version is None)
+    return installed, absent
+
+
 def collect_metadata(cli: Path, allocators: list[str], scudo_loaded: bool) -> dict[str, Any]:
     cpu_model = None
     try:
@@ -138,6 +144,7 @@ def collect_metadata(cli: Path, allocators: list[str], scudo_loaded: bool) -> di
         distro = Path("/etc/os-release").read_text(errors="replace")
     except OSError:
         distro = ""
+    packages, packages_not_installed = package_inventory({name: _version(name) for name in PACKAGE_NAMES})
     return {
         "study_schema_version": 1,
         "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -154,9 +161,8 @@ def collect_metadata(cli: Path, allocators: list[str], scudo_loaded: bool) -> di
             "cmake": _capture(["cmake", "--version"]),
             "glibc": _capture(["ldd", "--version"]),
         },
-        "packages": {
-            name: _version(name) for name in PACKAGE_NAMES
-        },
+        "packages": packages,
+        "packages_not_installed": packages_not_installed,
         "available_allocators": allocators,
         "scudo_runtime_loaded": scudo_loaded,
         "benchmark_cli": str(cli.name),
