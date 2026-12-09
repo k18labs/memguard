@@ -4,6 +4,8 @@ Pushing a version tag matching `v*` starts `.github/workflows/release.yml`. The 
 
 Fresh main workflow-dispatch validation passed in [run 48333425559](https://github.com/k18labs/memguard/actions/runs/48333425559). Tag-triggered release publication passed in [run 48334872439](https://github.com/k18labs/memguard/actions/runs/48334872439), creating [v0.1.0-rc.1](https://github.com/k18labs/memguard/releases/tag/v0.1.0-rc.1) as a prerelease with Linux x86-64, Linux AArch64, Windows x86-64, and Windows AArch64 packages and SBOMs. Provenance and SBOM attestations are published for every archive; archive attestations have been verified with GitHub CLI.
 
+The second candidate [v0.1.0-rc.2](https://github.com/k18labs/memguard/releases/tag/v0.1.0-rc.2) was built, tested, inventoried, and attested across all four Linux/Windows architectures in [run 48345112222](https://github.com/k18labs/memguard/actions/runs/48345112222). Its prerelease entry existed before the final publish step, so the workflow's create-release command failed; the validated run artifacts were attached to that release afterward. All eight asset digests match the workflow files, and the provenance and SBOM attestations verify. See the [RC2 validation record](release-validation/2026-12-09-v0.1.0-rc.2.md).
+
 Each archive has two signed GitHub attestations: SLSA build provenance linking its digest to the workflow run, and a CycloneDX SBOM predicate bound to that archive. This is provenance verification; it is not Authenticode signing of the Windows binaries. Do not describe the archives as platform code-signed.
 
 Workflow actions are pinned to full immutable commit SHAs under the [dependency policy](dependency-policy.md).

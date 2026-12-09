@@ -1,8 +1,10 @@
 # Memguard Benchmark Comparisons Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. All implementation checklist items are complete.
 
 **Goal:** Extend `memguard benchmark` with deterministic application-style workloads and optional, process-isolated allocator comparisons while preserving the current dependency-free system/memguard behavior.
+
+**Status:** Implementation checklist complete on `main` at `c5a722d`. Hosted native CI validates Linux and Windows x86-64 and ARM64; remaining release-level gaps are recorded in [design coverage](../../design-coverage.md).
 
 **Architecture:** Move benchmark execution behind a small adapter and worker boundary. The CLI parent launches one bounded child per allocator/workload/repeat, captures a fixed-size result record, and aggregates JSON; Linux replacement allocators are injected only into their worker child. Optional named-API allocators are detected locally and linked to the CLI only.
 
@@ -71,13 +73,13 @@
 - `EnvironmentOverride` contains a name/value pair applied only to the child process environment.
 - `launch_benchmark_worker(const std::filesystem::path&, const BenchmarkWorkerRequest&, std::chrono::milliseconds, std::span<const EnvironmentOverride>, BenchmarkWorkerRecord*)` starts a worker without a shell, bounds its output, validates the record and exit status, and terminates a timed-out child.
 
-- [ ] Add worker-protocol tests for valid records, wrong version/size, truncation, excess output, child failure, and timeout on Linux and Windows.
-- [ ] Add CLI regression assertions that default `pair` and `churn` JSON retain the current fields and `system_malloc`/`memguard` results.
-- [ ] Verify the worker tests fail before implementation.
-- [ ] Move current system/memguard pair and churn execution behind `AllocatorAdapter` and the child worker mode. Use `posix_spawn`/`waitpid` and `CreateProcessW`; do not invoke a shell. Launch one child per backend per repeat.
-- [ ] Record child-local RSS and optional memguard statistics in each run. Preserve the current top-level host metadata and median summary fields.
-- [ ] Enforce the 120-second per-worker timeout and existing CLI count limits; never write partial JSON on failure.
-- [ ] Run focused worker and benchmark CLI tests, then full Debug CTest on Linux and Windows x64; commit.
+- [x] Add worker-protocol tests for valid records, wrong version/size, truncation, excess output, child failure, and timeout on Linux and Windows.
+- [x] Add CLI regression assertions that default `pair` and `churn` JSON retain the current fields and `system_malloc`/`memguard` results.
+- [x] Verify the worker tests fail before implementation.
+- [x] Move current system/memguard pair and churn execution behind `AllocatorAdapter` and the child worker mode. Use `posix_spawn`/`waitpid` and `CreateProcessW`; do not invoke a shell. Launch one child per backend per repeat.
+- [x] Record child-local RSS and optional memguard statistics in each run. Preserve the current top-level host metadata and median summary fields.
+- [x] Enforce the 120-second per-worker timeout and existing CLI count limits; never write partial JSON on failure.
+- [x] Run focused worker and benchmark CLI tests, then full Debug CTest on Linux and Windows x64; commit.
 
 ### Task 2: Add optional mimalloc and jemalloc adapters
 
@@ -92,12 +94,12 @@
 - CLI accepts repeated `--allocator NAME`; omitting it preserves the current default pair `system_malloc,memguard`.
 - `memguard benchmark --list-allocators` prints available ids and version/availability without running a workload.
 
-- [ ] Add tests for registry contents with optional adapters absent, repeated allocator selection, unknown ids, and requested-but-unavailable ids.
-- [ ] Add alignment and allocate/free pairing tests for every adapter present in the build.
-- [ ] Implement mimalloc with its `mi_malloc_aligned`/matching free API and jemalloc with `mallocx`/`dallocx` alignment flags; expose each version string without leaking package paths.
-- [ ] Detect optional packages only when `MEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=ON`; use existing installed packages through CMake/pkg-config and perform no fetch/build. Keep all optional links on the CLI target.
-- [ ] Add a no-option build check proving the CLI and allocator targets still build without either package.
-- [ ] Run adapter tests when installed and full Debug CTest on Linux/Windows; commit.
+- [x] Add tests for registry contents with optional adapters absent, repeated allocator selection, unknown ids, and requested-but-unavailable ids.
+- [x] Add alignment and allocate/free pairing tests for every adapter present in the build.
+- [x] Implement mimalloc with its `mi_malloc_aligned`/matching free API and jemalloc with `mallocx`/`dallocx` alignment flags; expose each version string without leaking package paths.
+- [x] Detect optional packages only when `MEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=ON`; use existing installed packages through CMake/pkg-config and perform no fetch/build. Keep all optional links on the CLI target.
+- [x] Add a no-option build check proving the CLI and allocator targets still build without either package.
+- [x] Run adapter tests when installed and full Debug CTest on Linux/Windows; commit.
 
 ### Task 3: Add deterministic request-cache workload
 
@@ -111,12 +113,12 @@
 - Each worker uses a PMR resource backed by its selected `AllocatorAdapter` and a fixed-seed trace.
 - The result records workload operation name, request count, allocation count, eviction count, and checksum.
 
-- [ ] Add deterministic workload tests checking the exact operation counts/checksum for a fixed seed and iteration count.
-- [ ] Add tests asserting identical logical results for system and memguard, independent of worker scheduling.
-- [ ] Add a test that all allocated PMR objects are destroyed and backend live-allocation counts return to zero after the run.
-- [ ] Implement request-cache insert, lookup, update, and eviction over deterministic variable-length keys and values; keep each thread's cache state isolated.
-- [ ] Extend CLI schema tests for request-cache result names, counts, checksum, and per-run latency/memory fields.
-- [ ] Run benchmark workload and full Debug CTest on Linux/Windows; commit.
+- [x] Add deterministic workload tests checking the exact operation counts/checksum for a fixed seed and iteration count.
+- [x] Add tests asserting identical logical results for system and memguard, independent of worker scheduling.
+- [x] Add a test that all allocated PMR objects are destroyed and backend live-allocation counts return to zero after the run.
+- [x] Implement request-cache insert, lookup, update, and eviction over deterministic variable-length keys and values; keep each thread's cache state isolated.
+- [x] Extend CLI schema tests for request-cache result names, counts, checksum, and per-run latency/memory fields.
+- [x] Run benchmark workload and full Debug CTest on Linux/Windows; commit.
 
 ### Task 4: Add explicit Linux replacement allocators, final schema, docs, and CI
 
@@ -130,12 +132,12 @@
 - A requested replacement library is placed in the child environment only; child startup verifies it is loaded. The parent allocator and environment remain unchanged.
 - Benchmark output remains schema version 1 and additively includes `allocator_version`, per-run `process_memory`, and workload-specific logical counts/checksum. Total output is capped at 1 MiB.
 
-- [ ] Add CLI tests for missing/unmatched library mappings, missing files, directory paths, child loader failure, unavailable replacement support on Windows, bounded output, and secret path exclusion. Use a test-only preload fixture to verify child-only loading without requiring Scudo or hardened_malloc in CI.
-- [ ] Implement Linux child-only `LD_PRELOAD` for the explicit library mapping. Reject unsupported platform use and never guess dependency paths.
-- [ ] Check result JSON size before writing stdout; failed children or output overflow must leave stdout empty and return a clear nonzero status.
-- [ ] Add Linux/Windows CI smoke tests for system/memguard pair, churn, and request-cache; timing values are never thresholds. Add an optional-adapter-off build check. Do not install alternative allocator dependencies in normal CI.
-- [ ] Update README command/options and examples; mark benchmark comparisons as partially covered until alternative allocator results and representative application evidence exist. Update build-plan progress without claiming DESIGN.md targets are met.
-- [ ] Run Linux and Windows Debug, Release, and sanitizer-compatible suites. Verify the CLI/shared allocator builds and links without optional allocators. Commit.
+- [x] Add CLI tests for missing/unmatched library mappings, missing files, directory paths, child loader failure, unavailable replacement support on Windows, bounded output, and secret path exclusion. Use a test-only preload fixture to verify child-only loading without requiring Scudo or hardened_malloc in CI.
+- [x] Implement Linux child-only `LD_PRELOAD` for the explicit library mapping. Reject unsupported platform use and never guess dependency paths.
+- [x] Check result JSON size before writing stdout; failed children or output overflow must leave stdout empty and return a clear nonzero status.
+- [x] Add Linux/Windows CI smoke tests for system/memguard pair, churn, and request-cache; timing values are never thresholds. Add an optional-adapter-off build check. Do not install alternative allocator dependencies in normal CI.
+- [x] Update README command/options and examples; mark benchmark comparisons as partially covered until alternative allocator results and representative application evidence exist. Update build-plan progress without claiming DESIGN.md targets are met.
+- [x] Run Linux and Windows Debug, Release, and sanitizer-compatible suites. Verify the CLI/shared allocator builds and links without optional allocators. Commit.
 
 ## Verification
 
