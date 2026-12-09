@@ -542,28 +542,15 @@ void test_initialization_failure_and_protection_degradation() {
 #if defined(MEMGUARD_TEST_FAULT_NOTIFICATIONS)
     policy::RuntimeConfig strict_faults{};
     platform::testing::fail_next_fault_notification_install();
-    expect(!alloc::initialize(strict_faults, &error),
-           "strict runtime rejects failed fault-notification installation");
-    expect(error == alloc::Error::resource_failure,
-           "strict fault-notification failure is classified as resource failure");
-    saw_degradation = false;
-    while (alloc::try_read_event(&event)) {
-        saw_degradation |= event.type == trace::EventType::PROTECTION_DEGRADED;
-    }
-    expect(saw_degradation,
-           "strict fault-notification failure records degraded coverage");
-
-    strict_faults.strict = false;
-    platform::testing::fail_next_fault_notification_install();
     expect(alloc::initialize(strict_faults, &error),
-           "non-strict runtime continues after fault-notification install failure");
+           "strict runtime continues when automatic optional fault notifications are unavailable");
     saw_degradation = false;
     while (alloc::try_read_event(&event)) {
         saw_degradation |= event.type == trace::EventType::PROTECTION_DEGRADED;
     }
     expect(saw_degradation,
-           "non-strict fault-notification failure is reported as degraded coverage");
-    expect(alloc::shutdown(&error), "non-strict degraded runtime shuts down");
+           "fault-notification failure is reported as degraded coverage in strict mode");
+    expect(alloc::shutdown(&error), "strict runtime with degraded notification shuts down");
 #endif
 }
 

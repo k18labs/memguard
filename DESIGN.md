@@ -99,7 +99,7 @@ The trusted computing base includes the kernel, platform APIs, compiler and memg
 
 Mandatory protections must fail initialization if unavailable. Optional features may degrade only with explicit reporting. Confirmed critical corruption or metadata inconsistency must terminate execution; diagnostic failure must not suppress enforcement. Ordinary allocation failure follows the documented API contract. Unsupported configurations are rejected. No mandatory telemetry; diagnostic memory contents and environment variables are excluded by default.
 
-When `runtime.strict = true`, initialization also fails if an explicitly requested optional feature is unavailable, or if the enabled build's fault-notification handler cannot be installed. With `strict = false`, the runtime continues and emits a `PROTECTION_DEGRADED` event for each unavailable optional feature. Mandatory virtual-memory capability checks always fail initialization regardless of this setting. Unknown configuration keys are rejected in both modes.
+When `runtime.strict = true`, initialization also fails if an explicitly requested optional feature is unavailable. With `strict = false`, the runtime continues and emits a `PROTECTION_DEGRADED` event for each unavailable optional feature. Automatically enabled fault notifications are optional rather than a configuration request, so an installation failure emits `PROTECTION_DEGRADED` and startup continues in either mode. Mandatory virtual-memory capability checks always fail initialization regardless of this setting. Unknown configuration keys are rejected in both modes.
 
 ## 8. Protection profiles
 
