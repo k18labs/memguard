@@ -33,6 +33,7 @@ int child_mode() {
     const char* const fixture = std::getenv("MEMGUARD_BENCH_TEST_MODE");
     if (fixture == nullptr) return 3;
     const std::string_view mode(fixture);
+    if (mode == "preload-check" && std::getenv("MEMGUARD_BENCH_PRELOAD_FIXTURE") == nullptr) return 4;
     if (mode == "timeout") std::this_thread::sleep_for(15s);
     if (mode == "terminate") {
         // End the fixture without invoking a Debug CRT assertion dialog or writing a record.
@@ -122,7 +123,7 @@ bool check_system_alignment() {
 
 int main(const int argc, char** const argv) {
     if (argc > 1 && std::string_view(argv[1]) == kBenchmarkWorkerCommand) return child_mode();
-    if (argc != 2) return 2;
+    if (argc != 2 && argc != 3) return 2;
 
     const auto fixture = std::filesystem::absolute(argv[0]);
     const auto cli = std::filesystem::absolute(argv[1]);
@@ -138,6 +139,23 @@ int main(const int argc, char** const argv) {
                     record.operations == 8 && record.p99_ns == 2,
                 "capture valid record from child-only environment");
     ok &= check(std::getenv("MEMGUARD_BENCH_TEST_MODE") == nullptr, "preserve parent environment");
+#if defined(__linux__)
+    if (argc == 3) {
+        const char* const original_marker = std::getenv("MEMGUARD_BENCH_PRELOAD_FIXTURE");
+        const std::string original_marker_value = original_marker == nullptr ? "" : original_marker;
+        const char* const original_preload = std::getenv("LD_PRELOAD");
+        const std::string original_preload_value = original_preload == nullptr ? "" : original_preload;
+        std::array<EnvironmentOverride, 2> preload_environment{{
+            {"MEMGUARD_BENCH_TEST_MODE", "preload-check"}, {"LD_PRELOAD", argv[2]}}};
+        ok &= check(launch_benchmark_worker(fixture, request, 5s, preload_environment, &record) == Result::success,
+                    "preload fixture is loaded only in benchmark child");
+        const char* const marker_after = std::getenv("MEMGUARD_BENCH_PRELOAD_FIXTURE");
+        const char* const preload_after = std::getenv("LD_PRELOAD");
+        ok &= check((marker_after == nullptr ? "" : marker_after) == original_marker_value &&
+                        (preload_after == nullptr ? "" : preload_after) == original_preload_value,
+                    "preload fixture does not modify parent environment");
+    }
+#endif
     ok &= check(run("wrong-version") == Result::invalid_record, "reject wrong version");
     ok &= check(run("wrong-size") == Result::invalid_record, "reject wrong size");
     ok &= check(run("bad-status") == Result::invalid_record, "reject failed record status");

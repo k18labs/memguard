@@ -117,7 +117,7 @@ if(WIN32)
     target_link_libraries(memguard_benchmark PUBLIC Psapi)
 endif()
 
-set(MEMGUARD_BENCH_OPTIONAL_RUNTIME_LIBRARIES)
+set(MEMGUARD_BENCH_OPTIONAL_RUNTIME_LIBRARIES ${CMAKE_DL_LIBS})
 if(MEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS)
     find_package(mimalloc CONFIG QUIET)
     if(TARGET mimalloc)
@@ -425,13 +425,27 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
         COMMAND memguard_cli config validate ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/config/invalid-schema.toml)
     set_tests_properties(memguard.cli.config_invalid PROPERTIES WILL_FAIL TRUE)
     add_test(NAME memguard.cli.benchmark COMMAND memguard_cli benchmark --iterations 128)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_library(memguard_benchmark_preload_fixture SHARED tests/benchmark/preload_fixture.c)
+        set_target_properties(memguard_benchmark_preload_fixture PROPERTIES PREFIX "")
+        set(MEMGUARD_BENCH_PRELOAD_FIXTURE $<TARGET_FILE:memguard_benchmark_preload_fixture>)
+    else()
+        set(MEMGUARD_BENCH_PRELOAD_FIXTURE $<TARGET_FILE:memguard_cli>)
+    endif()
     add_executable(memguard_benchmark_worker_test tests/benchmark/worker_protocol_test.cpp)
     set_target_properties(memguard_benchmark_worker_test PROPERTIES OUTPUT_NAME "benchmark worker test")
     target_link_libraries(memguard_benchmark_worker_test PRIVATE memguard_benchmark
         ${MEMGUARD_BENCH_OPTIONAL_RUNTIME_LIBRARIES})
     add_dependencies(memguard_benchmark_worker_test memguard_cli)
-    add_test(NAME memguard.benchmark.worker_protocol
-        COMMAND memguard_benchmark_worker_test $<TARGET_FILE:memguard_cli>)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_test(NAME memguard.benchmark.worker_protocol
+            COMMAND memguard_benchmark_worker_test $<TARGET_FILE:memguard_cli>
+                $<TARGET_FILE:memguard_benchmark_preload_fixture>)
+        add_dependencies(memguard_benchmark_worker_test memguard_benchmark_preload_fixture)
+    else()
+        add_test(NAME memguard.benchmark.worker_protocol
+            COMMAND memguard_benchmark_worker_test $<TARGET_FILE:memguard_cli>)
+    endif()
     set_tests_properties(memguard.benchmark.worker_protocol PROPERTIES TIMEOUT 45)
     add_executable(memguard_benchmark_optional_test tests/benchmark/optional_backend_test.cpp)
     target_link_libraries(memguard_benchmark_optional_test PRIVATE memguard_benchmark
@@ -447,6 +461,15 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_test(NAME memguard.cli.benchmark_allocators
         COMMAND ${CMAKE_COMMAND} -DMEMGUARD_CLI=$<TARGET_FILE:memguard_cli>
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/benchmark_allocators.cmake)
+    add_test(NAME memguard.cli.benchmark_replacements
+        COMMAND ${CMAKE_COMMAND} -DMEMGUARD_CLI=$<TARGET_FILE:memguard_cli>
+            -DFIXTURE=${MEMGUARD_BENCH_PRELOAD_FIXTURE}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/benchmark_replacements.cmake)
+    if(CMAKE_CXX_FLAGS MATCHES "sanitize")
+        # The test preload fixture is loaded before the ASan runtime; relax its link-order check only for these tests.
+        set_tests_properties(memguard.benchmark.worker_protocol memguard.cli.benchmark_replacements
+            PROPERTIES ENVIRONMENT "ASAN_OPTIONS=verify_asan_link_order=0")
+    endif()
     add_test(NAME memguard.cli.benchmark_invalid
         COMMAND memguard_cli benchmark --iterations 0)
     set_tests_properties(memguard.cli.benchmark_invalid PROPERTIES WILL_FAIL TRUE)

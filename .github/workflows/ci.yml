@@ -17,11 +17,13 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions-rust-lang/setup-rust-toolchain@v2
       - name: Configure
-        run: cmake -S . -B out/build/ci -A x64
+        run: cmake -S . -B out/build/ci -A x64 -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
       - name: Build
         run: cmake --build out/build/ci --config Debug --parallel
       - name: Test
         run: ctest --test-dir out/build/ci -C Debug --output-on-failure
+      - name: Benchmark smoke tests
+        run: ctest --test-dir out/build/ci -C Debug -R '^memguard.cli.benchmark_schema$' --output-on-failure
       - name: Rust integration
         shell: pwsh
         run: |
@@ -43,11 +45,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libdw-dev
       - name: Configure
-        run: cmake --preset debug
+        run: cmake --preset debug -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
       - name: Build
         run: cmake --build --preset debug --parallel
       - name: Test
         run: ctest --preset debug
+      - name: Benchmark smoke tests
+        run: ctest --test-dir out/build/debug -R '^memguard.cli.benchmark_schema$' --output-on-failure
       - name: Test with sanitizers
         env:
           CC: clang

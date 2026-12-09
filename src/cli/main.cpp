@@ -269,7 +269,8 @@ void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdap
 
 int run_benchmark(const std::size_t iterations, const std::size_t repeats,
                   const std::size_t thread_count, const bool churn, const bool request_cache,
-                  const std::span<const std::string_view> selected_allocators) {
+                  const std::span<const std::string_view> selected_allocators,
+                  const std::span<const std::pair<std::string_view, std::filesystem::path>> replacement_libraries) {
     using Record = benchmark::BenchmarkWorkerRecord;
     const auto memory_before = memguard::cli::process_memory_snapshot();
     const auto host = memguard::cli::host_metadata();
@@ -291,10 +292,21 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
             const std::size_t backend = (run + offset) % allocators.size();
             request.allocator = allocators[backend];
             std::string preload_environment;
-            std::array<benchmark::EnvironmentOverride, 1> environment_overrides{};
+            std::string replacement_library_path;
+            std::array<benchmark::EnvironmentOverride, 2> environment_overrides{};
+            std::size_t environment_override_count = 0;
             std::span<const benchmark::EnvironmentOverride> environment;
 #if defined(__linux__)
-            if (request.allocator == "jemalloc") {
+            const bool replacement = request.allocator == "scudo" || request.allocator == "hardened_malloc";
+            const auto mapped_library = std::find_if(replacement_libraries.begin(), replacement_libraries.end(),
+                [&](const auto& mapping) { return mapping.first == request.allocator; });
+            if (replacement) {
+                if (mapped_library == replacement_libraries.end()) {
+                    std::cerr << "benchmark: replacement allocator requires a matching --allocator-library mapping\n";
+                    return 1;
+                }
+                replacement_library_path = mapped_library->second.string();
+            } else if (request.allocator == "jemalloc") {
                 const char* const library_path = benchmark::allocator_worker_library_path(request.allocator);
                 if (library_path == nullptr) {
                     std::cerr << "benchmark: jemalloc worker library path is unavailable\n";
@@ -306,9 +318,20 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
                     preload_environment.push_back(':');
                     preload_environment.append(existing_preload);
                 }
-                environment_overrides[0] = {"LD_PRELOAD", preload_environment};
-                environment = environment_overrides;
+                environment_overrides[environment_override_count++] = {"LD_PRELOAD", preload_environment};
             }
+            if (replacement) {
+                preload_environment = replacement_library_path;
+                if (const char* const existing_preload = std::getenv("LD_PRELOAD");
+                    existing_preload != nullptr && existing_preload[0] != '\0') {
+                    preload_environment.push_back(':');
+                    preload_environment.append(existing_preload);
+                }
+                environment_overrides[environment_override_count++] = {"LD_PRELOAD", preload_environment};
+                environment_overrides[environment_override_count++] = {
+                    "MEMGUARD_BENCH_REPLACEMENT_LIBRARY", replacement_library_path};
+            }
+            environment = std::span(environment_overrides).first(environment_override_count);
 #endif
             const auto launched = benchmark::launch_benchmark_worker(
                 executable, request, std::chrono::seconds(120), environment, &results[backend][run]);
@@ -372,14 +395,27 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
 }
 
 int list_benchmark_allocators() {
-    constexpr std::array<std::string_view, 4> names{"system_malloc", "memguard", "mimalloc", "jemalloc"};
+    constexpr std::array<std::string_view, 6> names{
+        "system_malloc", "memguard", "mimalloc", "jemalloc", "scudo", "hardened_malloc"};
     for (const auto name : names) {
+        if (name == "scudo" || name == "hardened_malloc") {
+            std::cout << name << "\t";
+#if defined(__linux__)
+            std::cout << "requires an explicit local --allocator-library mapping";
+#else
+            std::cout << "unavailable (Linux only)";
+#endif
+            std::cout << '\n';
+            continue;
+        }
         const auto* const adapter = benchmark::find_allocator_adapter(name);
         std::cout << name << "\t";
         if (adapter == nullptr) {
             std::cout << "unavailable";
             if (name == "mimalloc" || name == "jemalloc") {
                 std::cout << " (configure with MEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=ON and install locally)";
+            } else if (name == "scudo" || name == "hardened_malloc") {
+                std::cout << " (Linux only; requires an explicit local library path)";
             }
         } else {
             std::cout << "available\tversion=";
@@ -404,6 +440,7 @@ int benchmark_command(const int argc, char** const argv) {
     bool churn = false;
     bool request_cache = false;
     std::vector<std::string_view> allocators;
+    std::vector<std::pair<std::string_view, std::filesystem::path>> replacement_libraries;
     for (int index = 2; index < argc;) {
         const std::string_view option(argv[index++]);
         if (option == "--list-allocators") {
@@ -415,6 +452,42 @@ int benchmark_command(const int argc, char** const argv) {
             return 2;
         }
         const std::string_view value(argv[index++]);
+        if (option == "--allocator-library") {
+#if defined(__linux__)
+            const auto separator = value.find('=');
+            if (separator == value.npos || separator == 0 || separator + 1 >= value.size()) {
+                std::cerr << "benchmark: --allocator-library requires NAME=PATH\n";
+                return 2;
+            }
+            const auto name = value.substr(0, separator);
+            const bool replacement = name == "scudo" || name == "hardened_malloc";
+            if (!replacement) {
+                std::cerr << "benchmark: --allocator-library supports only scudo and hardened_malloc\n";
+                return 2;
+            }
+            if (std::find_if(replacement_libraries.begin(), replacement_libraries.end(),
+                    [&](const auto& mapping) { return mapping.first == name; }) != replacement_libraries.end()) {
+                std::cerr << "benchmark: duplicate --allocator-library mapping\n";
+                return 2;
+            }
+            std::error_code filesystem_error;
+            const std::filesystem::path supplied_path(value.substr(separator + 1));
+            if (!std::filesystem::is_regular_file(supplied_path, filesystem_error) || filesystem_error) {
+                std::cerr << "benchmark: replacement library path must name a local regular file\n";
+                return 2;
+            }
+            const auto canonical_path = std::filesystem::canonical(supplied_path, filesystem_error);
+            if (filesystem_error || canonical_path.empty()) {
+                std::cerr << "benchmark: replacement library path must name a local regular file\n";
+                return 2;
+            }
+            replacement_libraries.emplace_back(name, canonical_path);
+            continue;
+#else
+            std::cerr << "benchmark: replacement allocators are Linux-only\n";
+            return 2;
+#endif
+        }
         if (option == "--allocator") {
             if (std::find(allocators.begin(), allocators.end(), value) != allocators.end()) {
                 std::cerr << "benchmark: allocator was selected more than once: " << value << '\n';
@@ -424,7 +497,14 @@ int benchmark_command(const int argc, char** const argv) {
                 std::cerr << "benchmark: unknown allocator '" << value << "'\n";
                 return 2;
             }
-            if (benchmark::find_allocator_adapter(value) == nullptr) {
+            const bool replacement = value == "scudo" || value == "hardened_malloc";
+#if !defined(__linux__)
+            if (replacement) {
+                std::cerr << "benchmark: replacement allocators are Linux-only\n";
+                return 2;
+            }
+#endif
+            if (!replacement && benchmark::find_allocator_adapter(value) == nullptr) {
                 std::cerr << "benchmark: allocator '" << value
                           << "' is unavailable; configure with MEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=ON "
                              "and install its local development package\n";
@@ -463,7 +543,22 @@ int benchmark_command(const int argc, char** const argv) {
             return 2;
         }
     }
-    return run_benchmark(iterations, repeats, thread_count, churn, request_cache, allocators);
+    for (const auto& [name, path] : replacement_libraries) {
+        static_cast<void>(path);
+        if (std::find(allocators.begin(), allocators.end(), name) == allocators.end()) {
+            std::cerr << "benchmark: --allocator-library mapping has no matching selected allocator\n";
+            return 2;
+        }
+    }
+    for (const auto name : allocators) {
+        if ((name == "scudo" || name == "hardened_malloc") &&
+            std::find_if(replacement_libraries.begin(), replacement_libraries.end(),
+                [&](const auto& mapping) { return mapping.first == name; }) == replacement_libraries.end()) {
+            std::cerr << "benchmark: selected replacement allocator requires a matching --allocator-library mapping\n";
+            return 2;
+        }
+    }
+    return run_benchmark(iterations, repeats, thread_count, churn, request_cache, allocators, replacement_libraries);
 }
 
 const char* platform_name() noexcept {

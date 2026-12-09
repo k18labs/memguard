@@ -8,8 +8,13 @@
 #include <charconv>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <thread>
 #include <vector>
+
+#if defined(__linux__)
+#include <dlfcn.h>
+#endif
 
 #ifdef _WIN32
 #include <fcntl.h>
@@ -258,6 +263,15 @@ int benchmark_worker_command(const int argc, char** const argv) noexcept {
     }
     const auto* const adapter = find_allocator_adapter(request.allocator);
     if (adapter == nullptr) return 2;
+#if defined(__linux__)
+    if (request.allocator == "scudo" || request.allocator == "hardened_malloc") {
+        const char* const requested_library = std::getenv("MEMGUARD_BENCH_REPLACEMENT_LIBRARY");
+        if (requested_library == nullptr || requested_library[0] == '\0') return 2;
+        void* const loaded = dlopen(requested_library, RTLD_NOW | RTLD_NOLOAD);
+        if (loaded == nullptr) return 2;
+        dlclose(loaded);
+    }
+#endif
 
     BenchmarkWorkerRecord record{};
     const auto before = cli::process_memory_snapshot();

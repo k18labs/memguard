@@ -98,12 +98,23 @@ constexpr AllocatorAdapter kAdapters[]{
     {"system_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown},
     {"memguard", memguard_version, memguard_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown},
 };
+#if defined(__linux__)
+// These worker-only adapter records call malloc/free after the selected replacement is preloaded.
+constexpr AllocatorAdapter kScudoAdapter{
+    "scudo", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown};
+constexpr AllocatorAdapter kHardenedMallocAdapter{
+    "hardened_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown};
+#endif
 
 } // namespace
 
 std::span<const AllocatorAdapter> allocator_adapters() noexcept { return kAdapters; }
 
 const AllocatorAdapter* find_allocator_adapter(const std::string_view id) noexcept {
+#if defined(__linux__)
+    if (id == "scudo") return &kScudoAdapter;
+    if (id == "hardened_malloc") return &kHardenedMallocAdapter;
+#endif
     const auto match = std::find_if(std::begin(kAdapters), std::end(kAdapters),
         [id](const AllocatorAdapter& adapter) { return adapter.id == id; });
     if (match != std::end(kAdapters)) return match;
@@ -114,7 +125,8 @@ const AllocatorAdapter* find_allocator_adapter(const std::string_view id) noexce
 }
 
 bool is_known_allocator_name(const std::string_view id) noexcept {
-    return id == "system_malloc" || id == "memguard" || id == "mimalloc" || id == "jemalloc";
+    return id == "system_malloc" || id == "memguard" || id == "mimalloc" || id == "jemalloc" ||
+        id == "scudo" || id == "hardened_malloc";
 }
 
 } // namespace memguard::benchmark

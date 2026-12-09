@@ -31,6 +31,24 @@ foreach(expected IN ITEMS
         message(FATAL_ERROR "benchmark JSON is missing ${expected}: ${output}")
     endif()
 endforeach()
+
+execute_process(
+    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 64 --repeats 25 --threads 1 --workload request-cache
+    RESULT_VARIABLE maximum_runs_result
+    OUTPUT_VARIABLE maximum_runs_output
+    ERROR_VARIABLE maximum_runs_error
+)
+if(NOT maximum_runs_result EQUAL 0)
+    message(FATAL_ERROR "maximum-repeat benchmark failed: ${maximum_runs_error}")
+endif()
+string(LENGTH "${maximum_runs_output}" maximum_runs_size)
+if(maximum_runs_size GREATER 1048576)
+    message(FATAL_ERROR "maximum-repeat benchmark exceeded the 1 MiB JSON limit (${maximum_runs_size} bytes)")
+endif()
+string(JSON maximum_runs_schema GET "${maximum_runs_output}" schema_version)
+if(NOT maximum_runs_schema EQUAL 1)
+    message(FATAL_ERROR "maximum-repeat benchmark changed schema version: ${maximum_runs_output}")
+endif()
 string(JSON system_memory_type TYPE "${output}" results 0 allocator_memory)
 string(JSON memguard_memory_type TYPE "${output}" results 1 allocator_memory)
 if(NOT system_memory_type STREQUAL "NULL" OR NOT memguard_memory_type STREQUAL "OBJECT")
