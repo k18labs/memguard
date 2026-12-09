@@ -124,7 +124,7 @@ Files: `include/memguard/memguard.h`, `src/abi/`, `include/memguard/memguard.hpp
 
 - [x] Define opaque config/stats lifetimes and accessors, null/zero semantics, error codes, and thread-safety contracts.
 - [x] Implement exception-contained ABI calls; C++ RAII and allocator adapters; Rust ownership wrappers.
-- [ ] Complete ABI review before the v1.0 stability commitment; enum layout and shutdown-retry behavior now have C/Rust/C++ tests, shared-library exports are restricted to the annotated C API with a Linux ELF export-table test, and report/shutdown operations are serialized. Cross-platform ABI review remains open.
+- [ ] Complete ABI review before the v1.0 stability commitment; enum layout now uses fixed-width 32-bit integer types and all exports explicitly use cdecl on Windows. A `/Gz` Windows caller fixture is added; CI must validate it before this item is closed. Shared-library exports are restricted to the annotated C API with a Linux ELF export-table test, and report/shutdown operations are serialized.
 - [x] Compile and run independent C, C++, and Rust clients; verify matching ownership paths.
 - [x] Commit and push.
 
