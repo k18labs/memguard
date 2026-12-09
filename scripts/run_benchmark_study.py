@@ -23,7 +23,7 @@ LINUX_ALLOCATORS = ("system_malloc", "memguard", "mimalloc", "jemalloc")
 WINDOWS_ALLOCATORS = ("system_malloc", "memguard")
 PACKAGE_NAMES = (
     "cmake", "ninja-build", "pkg-config", "libdw-dev",
-    "libmimalloc-dev", "libjemalloc-dev", "libclang-rt-18-dev",
+    "libmimalloc-dev", "libjemalloc-dev", "libclang-rt-18-dev", "libsqlite3-dev",
 )
 THREAD_COUNTS = (1, 4)
 REPEATS = 7
@@ -40,6 +40,7 @@ RATE_KEYS = {
     "churn": "live_set_rotations_per_second",
     "request-cache": "requests_per_second",
     "route-index": "requests_per_second",
+    "sqlite": "requests_per_second",
     "fragmentation": "fragmentation_probes_per_second",
 }
 
@@ -73,6 +74,7 @@ def validate_result(result: dict[str, Any], workload: str, allocators: list[str]
         "churn": "live-set-churn",
         "request-cache": "request-cache-insert-lookup-update-evict",
         "route-index": "route-config-index-build-lookup-update",
+        "sqlite": "sqlite-memory-insert-select-update-delete",
         "fragmentation": "alternating-medium-span-holes",
     }[workload]
     if (operation.get("operation") != expected_operation_name or
@@ -81,6 +83,9 @@ def validate_result(result: dict[str, Any], workload: str, allocators: list[str]
             operation.get("repeats") != repeats or
             operation.get("total_operations_per_run") != expected_operations):
         raise ValueError(f"{workload}: top-level workload counts do not match the requested run")
+    if workload == "sqlite" and (operation.get("database_engine") != "SQLite" or
+                                  operation.get("database_mode") != "in-memory"):
+        raise ValueError("sqlite: database workload metadata is missing or invalid")
 
     results = result.get("results")
     if not isinstance(results, list) or [item.get("allocator") for item in results] != allocators:
@@ -94,7 +99,7 @@ def validate_result(result: dict[str, Any], workload: str, allocators: list[str]
         for run in runs:
             if run.get("elapsed_ns", 0) <= 0 or run.get(RATE_KEYS[workload], 0) <= 0:
                 raise ValueError(f"{workload}: missing positive elapsed time or throughput")
-            if workload in ("request-cache", "route-index", "fragmentation"):
+            if workload in ("request-cache", "route-index", "sqlite", "fragmentation"):
                 signature = (
                     run.get("request_count", -1), run.get("allocation_count", -1),
                     run.get("eviction_count", -1), run.get("update_count", -1), run.get("checksum", -1),
@@ -102,7 +107,7 @@ def validate_result(result: dict[str, Any], workload: str, allocators: list[str]
                 if signature[0] != expected_operations or signature[1] <= 0:
                     raise ValueError(f"{workload}: invalid logical counts for {allocator_result['allocator']}")
                 logical_signatures.add(signature)
-    if workload in ("request-cache", "route-index", "fragmentation") and len(logical_signatures) != 1:
+    if workload in ("request-cache", "route-index", "sqlite", "fragmentation") and len(logical_signatures) != 1:
         raise ValueError(f"{workload} logical results differ across allocators or repeats")
     if workload == "fragmentation":
         for allocator_result in results:
@@ -344,6 +349,8 @@ def main() -> int:
     parser.add_argument("--scudo-library", type=Path)
     parser.add_argument("--allocators", nargs="+",
                         help="allocator IDs to compare (defaults to the Linux study set or Windows baseline set)")
+    parser.add_argument("--include-sqlite", action="store_true",
+                        help="run the optional SQLite workload (requires a Linux CLI built with MEMGUARD_BENCH_ENABLE_SQLITE)")
     parser.add_argument("--build-configuration")
     args = parser.parse_args()
     cli = args.cli.resolve(strict=True)
@@ -379,10 +386,15 @@ def main() -> int:
             allocators.append("scudo")
 
     scenarios: list[dict[str, Any]] = []
-    total_commands = sum(1 if workload == "fragmentation" else len(THREAD_COUNTS)
-                         for workload in WORKLOADS)
-    for workload, iterations in WORKLOADS.items():
-        for threads in ((1,) if workload == "fragmentation" else THREAD_COUNTS):
+    workloads = dict(WORKLOADS)
+    if args.include_sqlite:
+        if platform.system() != "Linux":
+            raise RuntimeError("the SQLite workload is supported only by the Linux benchmark build")
+        workloads["sqlite"] = 10_000
+    total_commands = sum(1 if workload in ("fragmentation", "sqlite") else len(THREAD_COUNTS)
+                         for workload in workloads)
+    for workload, iterations in workloads.items():
+        for threads in ((1,) if workload in ("fragmentation", "sqlite") else THREAD_COUNTS):
             command = [str(cli), "benchmark", "--iterations", str(iterations),
                        "--repeats", str(REPEATS), "--threads", str(threads),
                        "--workload", workload]

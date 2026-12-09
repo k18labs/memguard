@@ -35,6 +35,27 @@ bool check_adapter(const memguard::benchmark::AllocatorAdapter& adapter) {
                         "adapter deallocation succeeds through the same adapter");
         }
     }
+    ok &= check(adapter.reallocate != nullptr, "adapter exposes a native reallocation callback");
+    if (adapter.reallocate != nullptr) {
+        for (const auto alignment : alignments) {
+            auto* allocation = static_cast<unsigned char*>(adapter.allocate(64, alignment));
+            ok &= check(allocation != nullptr, "reallocation fixture allocation succeeds");
+            if (allocation == nullptr) continue;
+            for (std::size_t index = 0; index < 64; ++index) allocation[index] = static_cast<unsigned char>(index);
+            auto* resized = static_cast<unsigned char*>(adapter.reallocate(allocation, 64, 257, alignment));
+            ok &= check(resized != nullptr && reinterpret_cast<std::uintptr_t>(resized) % alignment == 0,
+                        "native realloc preserves alignment");
+            if (resized == nullptr) {
+                ok &= check(adapter.deallocate(allocation, 64, alignment), "original survives realloc failure");
+                continue;
+            }
+            for (std::size_t index = 0; index < 64; ++index) {
+                ok &= check(resized[index] == static_cast<unsigned char>(index),
+                            "native realloc preserves existing contents");
+            }
+            ok &= check(adapter.deallocate(resized, 257, alignment), "resized allocation frees through adapter");
+        }
+    }
     AllocatorMemoryStats statistics{};
     ok &= check(adapter.shutdown(&statistics), "adapter shuts down");
     return ok;

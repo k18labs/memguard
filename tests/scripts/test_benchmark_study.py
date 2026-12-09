@@ -15,7 +15,7 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
         self.assertEqual(
             benchmark_study.PACKAGE_NAMES,
             ("cmake", "ninja-build", "pkg-config", "libdw-dev",
-             "libmimalloc-dev", "libjemalloc-dev", "libclang-rt-18-dev"),
+             "libmimalloc-dev", "libjemalloc-dev", "libclang-rt-18-dev", "libsqlite3-dev"),
         )
 
     def test_metadata_separates_installed_and_absent_package_names(self):
@@ -99,6 +99,44 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(ValueError, "logical results differ"):
             benchmark_study.validate_result(result, "route-index", ["system_malloc", "memguard"],
+                                            iterations=10, threads=1, repeats=1)
+
+    def test_accepts_sqlite_database_results_with_matching_logic(self):
+        result = {
+            "workload": {"operation": "sqlite-memory-insert-select-update-delete",
+                         "database_engine": "SQLite", "database_mode": "in-memory",
+                         "iterations": 10, "threads": 1, "total_operations_per_run": 10,
+                         "repeats": 1},
+            "results": [
+                {"allocator": name, "runs": [{
+                    "elapsed_ns": 100, "requests_per_second": 100_000,
+                    "request_count": 10, "allocation_count": 1615,
+                    "eviction_count": 0, "update_count": 2, "checksum": 456}]}
+                for name in ("system_malloc", "memguard")
+            ],
+        }
+        benchmark_study.validate_result(result, "sqlite", ["system_malloc", "memguard"],
+                                        iterations=10, threads=1, repeats=1)
+
+    def test_rejects_sqlite_database_results_with_mismatched_checksum(self):
+        result = {
+            "workload": {"operation": "sqlite-memory-insert-select-update-delete",
+                         "database_engine": "SQLite", "database_mode": "in-memory",
+                         "iterations": 10, "threads": 1, "total_operations_per_run": 10,
+                         "repeats": 1},
+            "results": [
+                {"allocator": "system_malloc", "runs": [{
+                    "elapsed_ns": 100, "requests_per_second": 100_000,
+                    "request_count": 10, "allocation_count": 1615,
+                    "eviction_count": 0, "update_count": 2, "checksum": 456}]},
+                {"allocator": "memguard", "runs": [{
+                    "elapsed_ns": 100, "requests_per_second": 100_000,
+                    "request_count": 10, "allocation_count": 1615,
+                    "eviction_count": 0, "update_count": 2, "checksum": 457}]},
+            ],
+        }
+        with self.assertRaisesRegex(ValueError, "logical results differ"):
+            benchmark_study.validate_result(result, "sqlite", ["system_malloc", "memguard"],
                                             iterations=10, threads=1, repeats=1)
 
     def test_accepts_fragmentation_workload_with_only_memguard_internal_counters(self):

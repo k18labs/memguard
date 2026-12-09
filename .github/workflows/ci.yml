@@ -188,14 +188,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             cmake ninja-build pkg-config libdw-dev \
-            libmimalloc-dev libjemalloc-dev libclang-rt-18-dev
+            libmimalloc-dev libjemalloc-dev libclang-rt-18-dev libsqlite3-dev
       - name: Configure Release benchmark CLI
         run: >-
           cmake -S . -B out/build/benchmark-study -G Ninja
           -DCMAKE_BUILD_TYPE=Release
           -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=ON
+          -DMEMGUARD_BENCH_ENABLE_SQLITE=ON
       - name: Build benchmark CLI
-        run: cmake --build out/build/benchmark-study --target memguard_cli --parallel 2
+        run: >-
+          cmake --build out/build/benchmark-study
+          --target memguard_cli memguard_benchmark_sqlite_test --parallel 2
+      - name: Verify SQLite allocator adapter
+        run: ctest --test-dir out/build/benchmark-study -R '^memguard\.benchmark\.sqlite$' --output-on-failure
       - name: Locate Scudo shared runtime
         id: scudo
         shell: bash
@@ -218,6 +223,7 @@ jobs:
           args=(
             --cli out/build/benchmark-study/memguard
             --output-dir out/benchmark-study
+            --include-sqlite
           )
           if [[ "${SCUDO_AVAILABLE:-false}" == "true" ]]; then
             args+=(--scudo-library "$SCUDO_RUNTIME")

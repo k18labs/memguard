@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstring>
 #include <cstdlib>
 #include <iterator>
 
@@ -53,6 +54,26 @@ bool system_deallocate(void* const pointer, std::size_t, const std::size_t align
     return true;
 }
 
+void* system_reallocate(void* const pointer, const std::size_t old_size, const std::size_t new_size,
+                        const std::size_t alignment) noexcept {
+    if (pointer == nullptr) return system_allocate(new_size, alignment);
+    if (new_size == 0) {
+        system_deallocate(pointer, 0, alignment);
+        return nullptr;
+    }
+    if (!std::has_single_bit(alignment)) return nullptr;
+    if (alignment <= kNativeMallocAlignment) return std::realloc(pointer, new_size);
+#ifdef _WIN32
+    return _aligned_realloc(pointer, new_size, alignment);
+#else
+    void* const replacement = system_allocate(new_size, alignment);
+    if (replacement == nullptr) return nullptr;
+    std::memcpy(replacement, pointer, std::min(old_size, new_size));
+    std::free(pointer);
+    return replacement;
+#endif
+}
+
 bool system_shutdown(AllocatorMemoryStats* const statistics) noexcept {
     if (statistics != nullptr) *statistics = {};
     return true;
@@ -97,6 +118,11 @@ bool memguard_deallocate(void* const pointer, std::size_t, std::size_t) noexcept
     return alloc::deallocate(pointer);
 }
 
+void* memguard_reallocate(void* const pointer, std::size_t, const std::size_t new_size,
+                          std::size_t) noexcept {
+    return alloc::reallocate(pointer, new_size);
+}
+
 bool memguard_shutdown(AllocatorMemoryStats* const statistics) noexcept {
     AllocatorMemoryStats snapshot{};
     const bool measured = statistics == nullptr || memguard_snapshot(&snapshot);
@@ -105,15 +131,17 @@ bool memguard_shutdown(AllocatorMemoryStats* const statistics) noexcept {
 }
 
 constexpr AllocatorAdapter kAdapters[]{
-    {"system_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown, nullptr},
-    {"memguard", memguard_version, memguard_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot},
+    {"system_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown, nullptr, system_reallocate},
+    {"memguard", memguard_version, memguard_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate},
 };
 #if defined(__linux__)
 // These worker-only adapter records call malloc/free after the selected replacement is preloaded.
 constexpr AllocatorAdapter kScudoAdapter{
-    "scudo", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown};
+    "scudo", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown,
+    nullptr, system_reallocate};
 constexpr AllocatorAdapter kHardenedMallocAdapter{
-    "hardened_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown};
+    "hardened_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown,
+    nullptr, system_reallocate};
 #endif
 
 } // namespace

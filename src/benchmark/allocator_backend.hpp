@@ -28,6 +28,10 @@ struct AllocatorAdapter {
     bool (*deallocate)(void* pointer, std::size_t size, std::size_t alignment) noexcept;
     bool (*shutdown)(AllocatorMemoryStats*) noexcept;
     bool (*snapshot)(AllocatorMemoryStats*) noexcept{};
+    // Optional native reallocation. When absent, library adapters may use an
+    // allocate-copy-free fallback; the benchmark reports that wrapper cost.
+    void* (*reallocate)(void* pointer, std::size_t old_size, std::size_t new_size,
+                        std::size_t alignment) noexcept{};
 };
 
 [[nodiscard]] std::span<const AllocatorAdapter> allocator_adapters() noexcept;

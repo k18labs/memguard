@@ -62,6 +62,7 @@ static_assert(std::is_trivially_copyable_v<BenchmarkWorkerRecord>);
 static_assert(sizeof(BenchmarkWorkerRecord) == 8480);
 
 [[nodiscard]] bool valid_worker_request(const BenchmarkWorkerRequest& request) noexcept;
+[[nodiscard]] bool sqlite_workload_available() noexcept;
 [[nodiscard]] bool valid_worker_record(const BenchmarkWorkerRequest& request,
                                        const BenchmarkWorkerRecord& record) noexcept;
 [[nodiscard]] std::array<std::string, 7> worker_arguments(const BenchmarkWorkerRequest& request);

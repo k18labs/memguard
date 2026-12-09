@@ -53,10 +53,12 @@ void close_library(void* const library) noexcept {
 
 #if defined(MEMGUARD_BENCH_HAS_MIMALLOC)
 using MiMallocAligned = void* (*)(std::size_t, std::size_t);
+using MiReallocAligned = void* (*)(void*, std::size_t, std::size_t);
 using MiFree = void (*)(void*);
 struct MimallocApi {
     void* library{};
     MiMallocAligned malloc_aligned{};
+    MiReallocAligned realloc_aligned{};
     MiFree free{};
 };
 MimallocApi g_mimalloc;
@@ -76,8 +78,10 @@ bool mimalloc_initialize() noexcept {
     g_mimalloc.library = open_library(MEMGUARD_BENCH_MIMALLOC_LIBRARY_PATH);
     if (g_mimalloc.library == nullptr) return false;
     g_mimalloc.malloc_aligned = reinterpret_cast<MiMallocAligned>(find_symbol(g_mimalloc.library, "mi_malloc_aligned"));
+    g_mimalloc.realloc_aligned = reinterpret_cast<MiReallocAligned>(find_symbol(g_mimalloc.library, "mi_realloc_aligned"));
     g_mimalloc.free = reinterpret_cast<MiFree>(find_symbol(g_mimalloc.library, "mi_free"));
-    if (g_mimalloc.malloc_aligned != nullptr && g_mimalloc.free != nullptr) return true;
+    if (g_mimalloc.malloc_aligned != nullptr && g_mimalloc.realloc_aligned != nullptr &&
+        g_mimalloc.free != nullptr) return true;
     close_library(g_mimalloc.library);
     g_mimalloc = {};
     return false;
@@ -94,6 +98,17 @@ bool mimalloc_deallocate(void* const pointer, std::size_t, std::size_t) noexcept
     return true;
 }
 
+void* mimalloc_reallocate(void* const pointer, std::size_t, const std::size_t new_size,
+                          const std::size_t alignment) noexcept {
+    if (g_mimalloc.realloc_aligned == nullptr) return nullptr;
+    if (pointer == nullptr) return g_mimalloc.malloc_aligned(new_size, alignment);
+    if (new_size == 0) {
+        g_mimalloc.free(pointer);
+        return nullptr;
+    }
+    return g_mimalloc.realloc_aligned(pointer, new_size, alignment);
+}
+
 bool mimalloc_shutdown(AllocatorMemoryStats* const statistics) noexcept {
     close_library(g_mimalloc.library);
     g_mimalloc = {};
@@ -105,10 +120,12 @@ bool mimalloc_shutdown(AllocatorMemoryStats* const statistics) noexcept {
 #if defined(MEMGUARD_BENCH_HAS_JEMALLOC)
 using JemallocMallocx = void* (*)(std::size_t, int);
 using JemallocDallocx = void (*)(void*, int);
+using JemallocRallocx = void* (*)(void*, std::size_t, int);
 struct JemallocApi {
     void* library{};
     JemallocMallocx mallocx{};
     JemallocDallocx dallocx{};
+    JemallocRallocx rallocx{};
     bool initialized{};
 };
 JemallocApi g_jemalloc;
@@ -134,10 +151,14 @@ bool jemalloc_initialize() noexcept {
     if (g_jemalloc.dallocx == nullptr) {
         g_jemalloc.dallocx = reinterpret_cast<JemallocDallocx>(find_symbol(g_jemalloc.library, "je_dallocx"));
     }
-    if (g_jemalloc.mallocx != nullptr && g_jemalloc.dallocx != nullptr) {
+    g_jemalloc.rallocx = reinterpret_cast<JemallocRallocx>(find_symbol(nullptr, "rallocx"));
+    if (g_jemalloc.rallocx == nullptr) {
+        g_jemalloc.rallocx = reinterpret_cast<JemallocRallocx>(find_symbol(g_jemalloc.library, "je_rallocx"));
+    }
+    if (g_jemalloc.mallocx != nullptr && g_jemalloc.dallocx != nullptr && g_jemalloc.rallocx != nullptr) {
         constexpr std::size_t alignments[]{16, 64, 256};
         for (const auto alignment : alignments) {
-            void* const allocation = g_jemalloc.mallocx(127, static_cast<int>(std::countr_zero(alignment)));
+            void* const allocation = g_jemalloc.mallocx(127, MALLOCX_ALIGN(alignment));
             const bool aligned = allocation != nullptr &&
                 reinterpret_cast<std::uintptr_t>(allocation) % alignment == 0;
             if (allocation != nullptr) g_jemalloc.dallocx(allocation, 0);
@@ -157,13 +178,25 @@ bool jemalloc_initialize() noexcept {
 
 void* jemalloc_allocate(const std::size_t size, const std::size_t alignment) noexcept {
     if (!std::has_single_bit(alignment) || g_jemalloc.mallocx == nullptr) return nullptr;
-    return g_jemalloc.mallocx(size, static_cast<int>(std::countr_zero(alignment)));
+    return g_jemalloc.mallocx(size, MALLOCX_ALIGN(alignment));
 }
 
 bool jemalloc_deallocate(void* const pointer, std::size_t, std::size_t) noexcept {
     if (g_jemalloc.dallocx == nullptr) return false;
     g_jemalloc.dallocx(pointer, 0);
     return true;
+}
+
+void* jemalloc_reallocate(void* const pointer, std::size_t, const std::size_t new_size,
+                          const std::size_t alignment) noexcept {
+    if (!std::has_single_bit(alignment) || g_jemalloc.rallocx == nullptr) return nullptr;
+    const int flags = MALLOCX_ALIGN(alignment);
+    if (pointer == nullptr) return g_jemalloc.mallocx(new_size, flags);
+    if (new_size == 0) {
+        g_jemalloc.dallocx(pointer, 0);
+        return nullptr;
+    }
+    return g_jemalloc.rallocx(pointer, new_size, flags);
 }
 
 bool jemalloc_shutdown(AllocatorMemoryStats* const statistics) noexcept {
@@ -176,16 +209,20 @@ bool jemalloc_shutdown(AllocatorMemoryStats* const statistics) noexcept {
 
 #if defined(MEMGUARD_BENCH_HAS_MIMALLOC) && defined(MEMGUARD_BENCH_HAS_JEMALLOC)
 constexpr AllocatorAdapter kOptionalAdapters[]{
-    {"mimalloc", mimalloc_version, mimalloc_initialize, mimalloc_allocate, mimalloc_deallocate, mimalloc_shutdown},
-    {"jemalloc", jemalloc_version, jemalloc_initialize, jemalloc_allocate, jemalloc_deallocate, jemalloc_shutdown},
+    {"mimalloc", mimalloc_version, mimalloc_initialize, mimalloc_allocate, mimalloc_deallocate, mimalloc_shutdown,
+     nullptr, mimalloc_reallocate},
+    {"jemalloc", jemalloc_version, jemalloc_initialize, jemalloc_allocate, jemalloc_deallocate, jemalloc_shutdown,
+     nullptr, jemalloc_reallocate},
 };
 #elif defined(MEMGUARD_BENCH_HAS_MIMALLOC)
 constexpr AllocatorAdapter kOptionalAdapters[]{
-    {"mimalloc", mimalloc_version, mimalloc_initialize, mimalloc_allocate, mimalloc_deallocate, mimalloc_shutdown},
+    {"mimalloc", mimalloc_version, mimalloc_initialize, mimalloc_allocate, mimalloc_deallocate, mimalloc_shutdown,
+     nullptr, mimalloc_reallocate},
 };
 #elif defined(MEMGUARD_BENCH_HAS_JEMALLOC)
 constexpr AllocatorAdapter kOptionalAdapters[]{
-    {"jemalloc", jemalloc_version, jemalloc_initialize, jemalloc_allocate, jemalloc_deallocate, jemalloc_shutdown},
+    {"jemalloc", jemalloc_version, jemalloc_initialize, jemalloc_allocate, jemalloc_deallocate, jemalloc_shutdown,
+     nullptr, jemalloc_reallocate},
 };
 #endif
 

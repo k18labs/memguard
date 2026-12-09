@@ -61,7 +61,7 @@ void print_usage(std::ostream& output) {
               "  memguard symbolize REPORT [--module-base 0xBASE=IMAGE ...] [--output FILE]\n"
               "  memguard report --format json|sarif [--config FILE]\n"
               "  memguard run [--profile PROFILE|--config FILE] -- PROGRAM [ARGS...]\n"
-              "  memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn|request-cache|route-index|fragmentation] [--allocator NAME ...]\n"
+              "  memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn|request-cache|route-index|fragmentation|sqlite] [--allocator NAME ...]\n"
               "  memguard benchmark --list-allocators\n";
 }
 
@@ -216,10 +216,10 @@ void print_fragmentation_stage(std::ostream& output, const benchmark::AllocatorM
 
 void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdapter& allocator,
                             const bool churn, const bool request_cache, const bool route_index,
-                            const bool fragmentation,
+                            const bool fragmentation, const bool sqlite,
                             const std::size_t threads,
                             const std::vector<benchmark::BenchmarkWorkerRecord>& runs) {
-    const bool application_workload = request_cache || route_index;
+    const bool application_workload = request_cache || route_index || sqlite;
     const bool logical_workload = application_workload || fragmentation;
     const char* const rate_key = fragmentation ? "fragmentation_probes_per_second" : (application_workload ? "requests_per_second" : (churn
         ? "live_set_rotations_per_second" : "allocation_free_pairs_per_second"));
@@ -295,7 +295,7 @@ void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdap
 
 int run_benchmark(const std::size_t iterations, const std::size_t repeats,
                   const std::size_t thread_count, const bool churn, const bool request_cache,
-                  const bool route_index, const bool fragmentation,
+                  const bool route_index, const bool fragmentation, const bool sqlite,
                   const std::span<const std::string_view> selected_allocators,
                   const std::span<const std::pair<std::string_view, std::filesystem::path>> replacement_libraries) {
     using Record = benchmark::BenchmarkWorkerRecord;
@@ -310,7 +310,7 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
     for (auto& runs : results) runs.resize(repeats);
 
     benchmark::BenchmarkWorkerRequest request{
-        .workload = fragmentation ? "fragmentation" : (request_cache ? "request_cache" : (route_index ? "route_index" : (churn ? "churn" : "pair"))),
+        .workload = sqlite ? "sqlite" : (fragmentation ? "fragmentation" : (request_cache ? "request_cache" : (route_index ? "route_index" : (churn ? "churn" : "pair")))),
         .iterations = iterations,
         .threads = thread_count,
     };
@@ -377,7 +377,7 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
     std::ostringstream output;
     output.imbue(std::locale::classic());
     output << std::fixed << std::setprecision(2)
-           << "{\"schema_version\":1,\"measurement\":\"" << (route_index ? "application-workload" : (fragmentation ? "fragmentation-study" : "microbenchmark"))
+           << "{\"schema_version\":1,\"measurement\":\"" << ((route_index || sqlite) ? "application-workload" : (fragmentation ? "fragmentation-study" : "microbenchmark"))
            << "\",\"profile\":\"performance\","
            << "\"platform\":\"" << platform_name() << "\","
            << "\"architecture\":\"" << architecture_name() << "\",\"compiler\":";
@@ -391,23 +391,25 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
     print_process_memory(output, memory_flags, memory_before.resident_bytes, memory_after.resident_bytes,
                          memory_after.peak_resident_bytes);
     output << ",\"workload\":{\"operation\":\""
-           << (request_cache ? "request-cache-insert-lookup-update-evict" :
+           << (sqlite ? "sqlite-memory-insert-select-update-delete" : (request_cache ? "request-cache-insert-lookup-update-evict" :
                (route_index ? "route-config-index-build-lookup-update" :
                (fragmentation ? "alternating-medium-span-holes" :
                (churn ? "live-set-churn" : "allocate-write-free")))
-               )
+               ))
            << "\",\"live_set_allocations_per_thread\":"
            << (churn ? std::min(iterations, benchmark::kChurnLiveSetSize) : 0)
            << ",\"iterations\":" << iterations
            << ",\"iterations_per_thread\":" << iterations << ",\"threads\":" << thread_count
            << ",\"total_operations_per_run\":" << iterations * thread_count << ",\"repeats\":" << repeats
-           << (request_cache
+           << (sqlite
+                ? ",\"database_engine\":\"SQLite\",\"database_mode\":\"in-memory\",\"request_operations\":[\"insert\",\"select\",\"update\",\"delete\"]},"
+                : (request_cache
                 ? ",\"key_size_bytes_range\":[3,42],\"value_size_bytes_range\":[24,128],\"cache_capacity\":32},"
                 : (route_index
                     ? ",\"index_entries\":512,\"config_value_bytes_range\":[72,256],\"update_fraction\":0.2},"
                     : (fragmentation
                         ? ",\"population\":512,\"population_size_bytes_range\":[4096,16384],\"released_fraction\":0.5},"
-                        : ",\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536]} ,")))
+                        : ",\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536]} ,"))))
            << "\"results\":[";
     for (std::size_t backend = 0; backend < allocators.size(); ++backend) {
         if (backend != 0) output << ',';
@@ -416,7 +418,7 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
             std::cerr << "benchmark: allocator became unavailable during the run\n";
             return 1;
         }
-        print_benchmark_result(output, *adapter, churn, request_cache, route_index, fragmentation, thread_count, results[backend]);
+        print_benchmark_result(output, *adapter, churn, request_cache, route_index, fragmentation, sqlite, thread_count, results[backend]);
     }
     output << "]}\n";
 
@@ -476,6 +478,7 @@ int benchmark_command(const int argc, char** const argv) {
     bool request_cache = false;
     bool route_index = false;
     bool fragmentation = false;
+    bool sqlite = false;
     std::vector<std::string_view> allocators;
     std::vector<std::pair<std::string_view, std::filesystem::path>> replacement_libraries;
     for (int index = 2; index < argc;) {
@@ -551,14 +554,19 @@ int benchmark_command(const int argc, char** const argv) {
             continue;
         }
         if (option == "--workload") {
-            if (have_workload || (value != "pair" && value != "churn" && value != "request-cache" && value != "route-index" && value != "fragmentation")) {
-                std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn|request-cache|route-index|fragmentation]\n";
+            if (have_workload || (value != "pair" && value != "churn" && value != "request-cache" && value != "route-index" && value != "fragmentation" && value != "sqlite")) {
+                std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn|request-cache|route-index|fragmentation|sqlite]\n";
+                return 2;
+            }
+            if (value == "sqlite" && !benchmark::sqlite_workload_available()) {
+                std::cerr << "benchmark: sqlite workload is unavailable; configure with MEMGUARD_BENCH_ENABLE_SQLITE=ON and install SQLite3 development files\n";
                 return 2;
             }
             churn = value == "churn";
             request_cache = value == "request-cache";
             route_index = value == "route-index";
             fragmentation = value == "fragmentation";
+            sqlite = value == "sqlite";
             have_workload = true;
             continue;
         }
@@ -601,7 +609,11 @@ int benchmark_command(const int argc, char** const argv) {
         std::cerr << "benchmark: fragmentation workload currently requires --threads 1\n";
         return 2;
     }
-    return run_benchmark(iterations, repeats, thread_count, churn, request_cache, route_index, fragmentation,
+    if (sqlite && thread_count != 1) {
+        std::cerr << "benchmark: sqlite workload currently requires --threads 1\n";
+        return 2;
+    }
+    return run_benchmark(iterations, repeats, thread_count, churn, request_cache, route_index, fragmentation, sqlite,
                          allocators, replacement_libraries);
 }
 

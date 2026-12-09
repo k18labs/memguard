@@ -3,6 +3,9 @@
 #include "../cli/process_memory.hpp"
 #include "request_cache.hpp"
 #include "route_index.hpp"
+#if defined(MEMGUARD_BENCH_HAS_SQLITE)
+#include "sqlite_workload.hpp"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -157,13 +160,14 @@ bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adap
     const bool churn = request.workload == "churn";
     const bool request_cache = request.workload == "request_cache";
     const bool route_index = request.workload == "route_index";
+    const bool sqlite = request.workload == "sqlite";
     if (request.workload == "fragmentation") return measure_fragmentation(request, adapter, record);
     const std::size_t live_set_size = churn ? std::min(iterations, kChurnLiveSetSize) : 0;
     const std::size_t samples_per_thread = kMaximumLatencySamples / thread_count;
     const std::size_t stride = (iterations + samples_per_thread - 1) / samples_per_thread;
     std::vector<std::vector<std::uint64_t>> samples_by_thread(thread_count);
     for (auto& samples : samples_by_thread) samples.reserve(std::min(iterations, samples_per_thread));
-    if (request_cache || route_index) {
+    if (request_cache || route_index || sqlite) {
         for (auto& samples : samples_by_thread) samples.resize(samples_per_thread);
     }
     std::vector<RequestCacheResult> cache_results(thread_count);
@@ -190,15 +194,29 @@ bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adap
                 ready_workers.fetch_add(1, std::memory_order_release);
                 while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
                 if (succeeded.load(std::memory_order_relaxed)) {
-                    if (request_cache || route_index) {
+                    if (request_cache || route_index || sqlite) {
                         const auto thread_seed = static_cast<std::uint64_t>(seed) ^
                             (0x9e3779b97f4a7c15ULL * (thread_index + 1));
                         auto& samples = samples_by_thread[thread_index];
-                        const bool workload_succeeded = route_index
-                            ? run_route_index(adapter, request.iterations, thread_seed, samples,
-                                              &cache_results[thread_index])
-                            : run_request_cache(adapter, request.iterations, thread_seed, samples,
-                                                &cache_results[thread_index]);
+                        bool workload_succeeded = false;
+                        if (sqlite) {
+#if defined(MEMGUARD_BENCH_HAS_SQLITE)
+                            SqliteWorkloadResult sqlite_result{};
+                            workload_succeeded = run_sqlite_workload(adapter, request.iterations,
+                                thread_seed, samples, &sqlite_result);
+                            cache_results[thread_index].request_count = sqlite_result.request_count;
+                            cache_results[thread_index].allocation_count = sqlite_result.allocation_count;
+                            cache_results[thread_index].update_count = sqlite_result.update_count;
+                            cache_results[thread_index].checksum = sqlite_result.checksum;
+                            cache_results[thread_index].sample_count = sqlite_result.sample_count;
+#endif
+                        } else if (route_index) {
+                            workload_succeeded = run_route_index(adapter, request.iterations, thread_seed,
+                                samples, &cache_results[thread_index]);
+                        } else {
+                            workload_succeeded = run_request_cache(adapter, request.iterations, thread_seed,
+                                samples, &cache_results[thread_index]);
+                        }
                         if (!workload_succeeded) {
                             succeeded.store(false, std::memory_order_relaxed);
                         }
@@ -265,7 +283,7 @@ bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adap
 
     record->elapsed_ns = std::max<std::uint64_t>(1, duration_ns(start, finish));
     record->operations = request.iterations * request.threads;
-    if (request_cache || route_index) {
+    if (request_cache || route_index || sqlite) {
         record->request_count = 0;
         record->allocation_count = 0;
         record->eviction_count = 0;
@@ -313,7 +331,16 @@ bool valid_worker_request(const BenchmarkWorkerRequest& request) noexcept {
         valid_identifier(request.workload) && valid_identifier(request.allocator) &&
         request.iterations != 0 && request.iterations <= kMaximumBenchmarkIterations &&
         request.threads != 0 && request.threads <= kMaximumBenchmarkThreads &&
-        (request.workload != "fragmentation" || request.threads == 1);
+        (request.workload != "fragmentation" || request.threads == 1) &&
+        (request.workload != "sqlite" || (request.threads == 1 && sqlite_workload_available()));
+}
+
+bool sqlite_workload_available() noexcept {
+#if defined(MEMGUARD_BENCH_HAS_SQLITE)
+    return true;
+#else
+    return false;
+#endif
 }
 
 bool valid_worker_record(const BenchmarkWorkerRequest& request,
@@ -329,7 +356,7 @@ bool valid_worker_record(const BenchmarkWorkerRequest& request,
     }
     const auto* const samples = record.latency_samples.data();
     const bool logical_counts_valid = request.workload == "request_cache" || request.workload == "route_index" ||
-            request.workload == "fragmentation"
+            request.workload == "sqlite" || request.workload == "fragmentation"
         ? record.request_count == record.operations && record.allocation_count != 0
         : record.request_count == 0 && record.allocation_count == 0 &&
               record.eviction_count == 0 && record.update_count == 0 && record.checksum == 0;
@@ -370,7 +397,7 @@ int benchmark_worker_command(const int argc, char** const argv) noexcept {
         !valid_worker_request(request) ||
         (request.workload != "pair" && request.workload != "churn" &&
          request.workload != "request_cache" && request.workload != "route_index" &&
-         request.workload != "fragmentation")) {
+         request.workload != "fragmentation" && request.workload != "sqlite")) {
         return 2;
     }
     const auto* const adapter = find_allocator_adapter(request.allocator);
@@ -392,10 +419,18 @@ int benchmark_worker_command(const int argc, char** const argv) noexcept {
     try {
         measured = measure(request, *adapter, &record);
     } catch (...) {
+#if defined(MEMGUARD_BENCH_HAS_SQLITE)
+        if (request.workload == "sqlite") static_cast<void>(shutdown_sqlite_workload());
+#endif
         static_cast<void>(adapter->shutdown(nullptr));
         return 1;
     }
-    if (!adapter->shutdown(&record.allocator_memory) || !measured) return 1;
+#if defined(MEMGUARD_BENCH_HAS_SQLITE)
+    const bool sqlite_shutdown_ok = request.workload != "sqlite" || shutdown_sqlite_workload();
+#else
+    const bool sqlite_shutdown_ok = true;
+#endif
+    if (!adapter->shutdown(&record.allocator_memory) || !measured || !sqlite_shutdown_ok) return 1;
 
     const auto after = cli::process_memory_snapshot();
     if (before.available) {

@@ -185,6 +185,26 @@ int main(const int argc, char** const argv) {
                     record.operations == 16 && record.allocator_memory.available == 1 &&
                     record.allocator_memory.live_allocations == 0,
                 "measure memguard churn and free live set");
+    if (sqlite_workload_available()) {
+        request.workload = "sqlite";
+        request.allocator = "system_malloc";
+        request.iterations = 128;
+        request.threads = 1;
+        BenchmarkWorkerRecord system_sqlite{};
+        ok &= check(launch_benchmark_worker(cli, request, 15s, {}, &system_sqlite) == Result::success &&
+                        system_sqlite.request_count == 128 && system_sqlite.update_count == 26 &&
+                        system_sqlite.allocation_count > 0,
+                    "measure SQLite through system allocator in its child worker");
+        request.allocator = "memguard";
+        ok &= check(launch_benchmark_worker(cli, request, 15s, {}, &record) == Result::success &&
+                        record.request_count == 128 && record.update_count == 26 &&
+                        record.allocation_count == system_sqlite.allocation_count &&
+                        record.checksum == system_sqlite.checksum &&
+                        record.allocator_memory.live_allocations == 0,
+                    "measure matching SQLite work through memguard and release all allocations");
+        request.threads = 2;
+        ok &= check(!valid_worker_request(request), "reject multi-thread SQLite worker requests");
+    }
     request.workload = "unsupported";
     ok &= check(launch_benchmark_worker(cli, request, 15s, {}, &record) == Result::child_failed,
                 "reject unsupported worker request");

@@ -13,7 +13,15 @@ option(MEMGUARD_BUILD_EXAMPLES "Build the C and C++ integration examples" ON)
 option(MEMGUARD_ENABLE_FAULT_NOTIFICATIONS "Install process-wide OS access-fault notifications" ON)
 option(MEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS
     "Enable local mimalloc and jemalloc adapters in the benchmark CLI" OFF)
+option(MEMGUARD_BENCH_ENABLE_SQLITE "Enable the optional SQLite database workload in the benchmark CLI" OFF)
 option(MEMGUARD_BUILD_FUZZERS "Build Clang libFuzzer targets for parser and allocation inputs" OFF)
+
+if(MEMGUARD_BENCH_ENABLE_SQLITE)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "MEMGUARD_BENCH_ENABLE_SQLITE is currently supported on Linux only")
+    endif()
+    find_package(SQLite3 REQUIRED)
+endif()
 
 if(MEMGUARD_BUILD_FUZZERS)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -128,6 +136,11 @@ endif()
 add_library(memguard_benchmark OBJECT src/benchmark/allocator_backend.cpp src/benchmark/optional_backends.cpp
     src/benchmark/request_cache.cpp src/benchmark/route_index.cpp src/benchmark/worker.cpp
     src/cli/process_memory.cpp ${MEMGUARD_BENCH_PROCESS_RUNNER})
+if(MEMGUARD_BENCH_ENABLE_SQLITE)
+    target_sources(memguard_benchmark PRIVATE src/benchmark/sqlite_workload.cpp)
+    target_compile_definitions(memguard_benchmark PUBLIC MEMGUARD_BENCH_HAS_SQLITE=1)
+    target_link_libraries(memguard_benchmark PUBLIC SQLite::SQLite3)
+endif()
 target_compile_features(memguard_benchmark PUBLIC cxx_std_20)
 target_include_directories(memguard_benchmark PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/benchmark)
 target_compile_definitions(memguard_benchmark PRIVATE MEMGUARD_VERSION="${PROJECT_VERSION}")
@@ -509,6 +522,12 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     target_link_libraries(memguard_benchmark_request_cache_test PRIVATE memguard_benchmark
         ${MEMGUARD_BENCH_OPTIONAL_RUNTIME_LIBRARIES})
     add_test(NAME memguard.benchmark.request_cache COMMAND memguard_benchmark_request_cache_test)
+    if(MEMGUARD_BENCH_ENABLE_SQLITE)
+        add_executable(memguard_benchmark_sqlite_test tests/benchmark/sqlite_workload_test.cpp)
+        target_link_libraries(memguard_benchmark_sqlite_test PRIVATE memguard_benchmark)
+        add_test(NAME memguard.benchmark.sqlite COMMAND memguard_benchmark_sqlite_test)
+        set_tests_properties(memguard.benchmark.sqlite PROPERTIES TIMEOUT 30)
+    endif()
     add_test(NAME memguard.cli.benchmark_schema
         COMMAND ${CMAKE_COMMAND} -DMEMGUARD_CLI=$<TARGET_FILE:memguard_cli>
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/benchmark_schema.cmake)
