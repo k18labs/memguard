@@ -1,5 +1,8 @@
 # Native Linux allocator study
 
+The hosted payload-capacity slack results, raw samples, and host metadata are published in [run 48318732671](2026-12-09-ci-48318732671/README.md).
+
+
 `.github/workflows/benchmark-study.yml` defines a separate `workflow_dispatch`-only study on the native GitHub Actions `ubuntu-24.04` x86-64 runner. It does not change normal CI or release workflows.
 
 The workflow installs the local mimalloc and jemalloc development packages and Clang 18 compiler-rt. If the Scudo standalone shared runtime is present, the study includes it through the benchmark CLI's explicit child-only library mapping. Each Scudo worker confirms the runtime is already loaded with `dlopen(..., RTLD_NOLOAD)` before measuring. The study compares `system_malloc`, `memguard`, `memguard_thread_cache`, `memguard_balanced`, `mimalloc`, `jemalloc`, and Scudo when available, across pair, churn, request-cache, and route-index workloads at one and four workers, plus SQLite and fragmentation at one worker, with seven repeats per allocator and scenario. `memguard` and `memguard_thread_cache` use the Performance profile; the cache variant changes only `allocator.thread_cache`. `memguard_balanced` uses the Balanced profile, and raw JSON records `protection_profile`. Platform and optional allocator baselines do not provide equivalent protection. The summary reports system-malloc ratios and cache-on/cache-off throughput ratios; profile-specific results are also published in [the hosted Balanced comparison](../2026-12-09-ci-48315388086/README.md). The fragmentation workload uses one worker because its staged allocator snapshot is intentionally taken without concurrent mutations. SQLite uses one worker because its allocator configuration is process-wide.
