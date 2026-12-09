@@ -8,7 +8,7 @@ The binary ABI applies to the exported C API in `memguard/memguard.h` for `memgu
 
 Within a major version, additive C functions and constants are allowed when they preserve existing behavior and ownership rules. Removing or changing an exported function, changing an existing numeric enum value, or changing a documented behavior incompatibly requires a new major version. A deprecated C function remains available through the major version in which it is deprecated and can be removed only in the next major release. Deprecated functions are documented in the public header and release notes.
 
-Shared-library ABI compatibility is checked against the previous stable major release on every release candidate. The exported-symbol allowlist and calling-convention fixture remain required CI checks. At the first stable release, establish the `1.x` ABI baseline from the release package and retain the comparison artifact with release records. A package version compatibility check or an unchanged SONAME alone does not prove ABI compatibility.
+Shared-library ABI compatibility is checked against the previous stable major release on every release candidate. Linux ELF and Windows DLL builds verify the exact exported C symbol allowlist in CI, and the Windows calling-convention fixture checks callers built with a non-default convention. These checks protect the current export boundary; they do not by themselves prove type or behavioral compatibility. At the first stable release, establish the `1.x` ABI baseline from the release package and retain the comparison artifact with release records. A package version compatibility check or an unchanged SONAME alone does not prove ABI compatibility.
 
 ## C++ and static library boundary
 
