@@ -9,7 +9,7 @@ This is a same-host comparison of the vNET CLI's production configuration valida
 | System allocator | 22.21 ms | 23.63 ms | 5.44 MiB | 5.55 MiB |
 | Memguard balanced | 26.35 ms | 28.07 ms | 5.20 MiB | 6.30 MiB |
 
-For this command, Memguard had 18.7% higher median process time and 18.8% higher P95 process time. The sampled median peak working set was 4.3% lower and P95 was 13.4% higher; the short run and sampling variability make these memory figures inconclusive. These figures describe this host and this small command only. They do not satisfy the design's application-overhead or initial-RSS goals.
+For this command, Memguard had 18.7% higher median process time and 18.8% higher P95 process time. The sampled median peak working set was 4.3% lower and P95 was 13.4% higher; the short run and sampling variability make these memory figures inconclusive. The latency result is below the provisional balanced-profile limit for this one command, but it does not show that the project-wide application-overhead or initial-RSS goals are met.
 
 ## Method
 
