@@ -341,7 +341,9 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_test(NAME memguard.allocation_request_fuzz_smoke COMMAND memguard_allocation_request_smoke_test)
 
     add_executable(memguard_allocator_test tests/correctness/allocator_test.cpp)
-    target_include_directories(memguard_allocator_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/platform)
+    target_include_directories(memguard_allocator_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/alloc
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/platform)
     target_link_libraries(memguard_allocator_test PRIVATE memguard::core)
     if(MEMGUARD_ENABLE_FAULT_NOTIFICATIONS)
         target_compile_definitions(memguard_allocator_test PRIVATE MEMGUARD_TEST_FAULT_NOTIFICATIONS)

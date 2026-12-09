@@ -1,4 +1,5 @@
 #include "memguard/alloc/allocator.hpp"
+#include "allocator_test_hooks.hpp"
 #include "virtual_memory_test_hooks.hpp"
 
 #include <algorithm>
@@ -209,11 +210,104 @@ void test_quarantine_and_redzone_detection() {
         expect(!memguard::alloc::deallocate(bytes, &error),
                "redzone overwrite is detected at free");
         expect(error == Error::redzone_corruption, "redzone corruption is classified");
+        bool found_memory_fault = false;
+        memguard::trace::Event event{};
+        while (memguard::alloc::try_read_event(&event)) {
+            found_memory_fault = found_memory_fault ||
+                event.type == memguard::trace::EventType::MEMORY_FAULT;
+        }
+        expect(found_memory_fault, "redzone corruption emits a memory fault event");
         bytes[8] = 0xFA;
         expect(memguard::alloc::deallocate(bytes, &error),
                "restoring the checked redzone permits cleanup");
     }
+
+    auto* resize_bytes = static_cast<unsigned char*>(
+        memguard::alloc::allocate(8, alignof(std::max_align_t), false, &error));
+    expect(resize_bytes != nullptr, "realloc redzone fixture allocates");
+    if (resize_bytes != nullptr) {
+        resize_bytes[8] = 0;
+        expect(memguard::alloc::reallocate(resize_bytes, 16, &error) == nullptr,
+               "redzone overwrite is detected before realloc");
+        expect(error == Error::redzone_corruption,
+               "realloc classifies redzone corruption");
+        bool found_memory_fault = false;
+        memguard::trace::Event event{};
+        while (memguard::alloc::try_read_event(&event)) {
+            found_memory_fault = found_memory_fault ||
+                event.type == memguard::trace::EventType::MEMORY_FAULT;
+        }
+        expect(found_memory_fault, "realloc redzone corruption emits a memory fault event");
+        resize_bytes[8] = 0xFA;
+        expect(memguard::alloc::deallocate(resize_bytes, &error),
+               "restoring the realloc fixture redzone permits cleanup");
+    }
     expect(memguard::alloc::shutdown(&error), "runtime shuts down after redzone cleanup");
+}
+
+void test_slot_mapping_mismatch_is_metadata_corruption_on_free_and_realloc() {
+    using namespace memguard;
+    alloc::Error error{};
+    expect(alloc::initialize(policy::RuntimeConfig{}, &error),
+           "runtime initializes for owner-slot identity checks");
+
+    void* free_pointer = alloc::allocate(32, 16, false, &error);
+    expect(free_pointer != nullptr, "free identity fixture allocates");
+    if (free_pointer != nullptr) {
+        expect(alloc::testing::toggle_slot_mapping_size(free_pointer),
+               "free fixture slot mapping can be corrupted");
+        expect(!alloc::deallocate(free_pointer, &error),
+               "free rejects a slot mapping mismatch");
+        expect(error == alloc::Error::metadata_corruption,
+               "free classifies a slot mapping mismatch as metadata corruption");
+        expect(alloc::testing::toggle_slot_mapping_size(free_pointer),
+               "free fixture slot mapping can be restored");
+        bool found_metadata_corruption = false;
+        bool found_memory_fault = false;
+        trace::Event event{};
+        while (alloc::try_read_event(&event)) {
+            found_metadata_corruption = found_metadata_corruption ||
+                event.type == trace::EventType::METADATA_CORRUPTION;
+            found_memory_fault = found_memory_fault ||
+                event.type == trace::EventType::MEMORY_FAULT;
+        }
+        expect(found_metadata_corruption,
+               "free slot mismatch emits metadata corruption");
+        expect(!found_memory_fault,
+               "free slot mismatch does not emit a memory fault");
+        expect(alloc::deallocate(free_pointer, &error),
+               "restored free fixture remains releasable");
+    }
+
+    void* realloc_pointer = alloc::allocate(32, 16, false, &error);
+    expect(realloc_pointer != nullptr, "realloc identity fixture allocates");
+    if (realloc_pointer != nullptr) {
+        expect(alloc::testing::toggle_slot_mapping_size(realloc_pointer),
+               "realloc fixture slot mapping can be corrupted");
+        expect(alloc::reallocate(realloc_pointer, 64, &error) == nullptr,
+               "realloc rejects a slot mapping mismatch");
+        expect(error == alloc::Error::metadata_corruption,
+               "realloc classifies a slot mapping mismatch as metadata corruption");
+        expect(alloc::testing::toggle_slot_mapping_size(realloc_pointer),
+               "realloc fixture slot mapping can be restored");
+        bool found_metadata_corruption = false;
+        bool found_memory_fault = false;
+        trace::Event event{};
+        while (alloc::try_read_event(&event)) {
+            found_metadata_corruption = found_metadata_corruption ||
+                event.type == trace::EventType::METADATA_CORRUPTION;
+            found_memory_fault = found_memory_fault ||
+                event.type == trace::EventType::MEMORY_FAULT;
+        }
+        expect(found_metadata_corruption,
+               "realloc slot mismatch emits metadata corruption");
+        expect(!found_memory_fault,
+               "realloc slot mismatch does not emit a memory fault");
+        expect(alloc::deallocate(realloc_pointer, &error),
+               "restored realloc fixture remains releasable");
+    }
+
+    expect(alloc::shutdown(&error), "identity-check runtime shuts down cleanly");
 }
 
 void test_byte_limit_and_failed_realloc_preservation() {
@@ -596,6 +690,7 @@ int main() {
     test_all_guard_mode_uses_dedicated_mappings();
     test_allocator_routes_medium_requests_to_spans();
     test_quarantine_and_redzone_detection();
+    test_slot_mapping_mismatch_is_metadata_corruption_on_free_and_realloc();
     test_byte_limit_and_failed_realloc_preservation();
     test_failed_realloc_and_quarantined_double_free();
     test_shutdown_refuses_live_allocations_without_stopping_runtime();

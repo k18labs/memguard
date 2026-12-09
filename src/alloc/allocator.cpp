@@ -2,6 +2,9 @@
 #include "report_events.hpp"
 #include "slab_pool.hpp"
 #include "span_pool.hpp"
+#ifdef MEMGUARD_ENABLE_TEST_HOOKS
+#include "allocator_test_hooks.hpp"
+#endif
 
 #include "memguard/core/checked_math.hpp"
 #include "memguard/meta/metadata_store.hpp"
@@ -551,7 +554,14 @@ bool deallocate_locked(AllocatorState& runtime,
     auto& slot = runtime.slots[record.owner_index];
     if (!slot.leased || slot.user_pointer != pointer ||
         slot.mapping_base != record.mapping_base ||
-        slot.mapping_size != record.mapping_size || !check_redzones(slot)) {
+        slot.mapping_size != record.mapping_size) {
+        emit(runtime, trace::EventType::METADATA_CORRUPTION,
+             trace::EventSeverity::critical, trace::EventConfidence::confirmed,
+             trace::EventAction::terminate, record.generation);
+        set_error(error, Error::metadata_corruption);
+        return false;
+    }
+    if (!check_redzones(slot)) {
         emit(runtime, trace::EventType::MEMORY_FAULT,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
              trace::EventAction::terminate, record.generation, record.requested_size);
@@ -709,6 +719,23 @@ bool validate_record(const meta::AllocationRecord& record, void* const context_p
 }
 
 } // namespace
+
+#ifdef MEMGUARD_ENABLE_TEST_HOOKS
+bool testing::toggle_slot_mapping_size(void* const pointer) noexcept {
+    auto& runtime = state();
+    std::lock_guard<std::mutex> lock(runtime.mutex);
+    if (!runtime.initialized || pointer == nullptr) return false;
+    meta::AllocationRecord record{};
+    if (!meta::global_metadata_store().find(pointer, &record) ||
+        record.owner_index >= runtime.slots.size()) {
+        return false;
+    }
+    auto& slot = runtime.slots[record.owner_index];
+    if (!slot.leased || slot.user_pointer != pointer) return false;
+    slot.mapping_size ^= std::size_t{1};
+    return true;
+}
+#endif
 
 bool initialize(const policy::RuntimeConfig& config, Error* const error) noexcept {
     // Linux backtrace() can load its unwind support on first use. Warm it before
@@ -870,6 +897,15 @@ void* reallocate(void* const pointer,
         return nullptr;
     }
     const auto& old_slot = runtime.slots[record.owner_index];
+    if (!old_slot.leased || old_slot.user_pointer != pointer ||
+        old_slot.mapping_base != record.mapping_base ||
+        old_slot.mapping_size != record.mapping_size) {
+        emit(runtime, trace::EventType::METADATA_CORRUPTION,
+             trace::EventSeverity::critical, trace::EventConfidence::confirmed,
+             trace::EventAction::terminate, record.generation);
+        set_error(error, Error::metadata_corruption);
+        return nullptr;
+    }
     if (!check_redzones(old_slot)) {
         emit(runtime, trace::EventType::MEMORY_FAULT,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
