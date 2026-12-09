@@ -50,6 +50,24 @@ int main(int argc, char **argv) {
         return 36;
     }
     if (mg_initialize(NULL) != MG_STATUS_OK) return 20;
+    if (argc > 1 && strcmp(argv[1], "--expect-fatal-invalid-free") == 0) {
+        mg_free((void *)(uintptr_t)1);
+        return 42;
+    }
+    if (argc > 1 && strcmp(argv[1], "--expect-fatal-double-free") == 0) {
+        void *const allocation = mg_malloc(32);
+        if (allocation == NULL) return 43;
+        mg_free(allocation);
+        mg_free(allocation);
+        return 44;
+    }
+    if (argc > 1 && strcmp(argv[1], "--expect-fatal-double-free-realloc") == 0) {
+        void *const allocation = mg_malloc(32);
+        if (allocation == NULL) return 45;
+        mg_free(allocation);
+        (void)mg_realloc(allocation, 64);
+        return 46;
+    }
     if (argc > 1 && strcmp(argv[1], "--expect-guard-page-fault") == 0) {
         void *allocation = mg_malloc(128);
         const size_t page_size = system_page_size();

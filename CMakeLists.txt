@@ -412,6 +412,7 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
                 COMMAND ${CMAKE_COMMAND}
                     "-DMEMGUARD_CLI=$<TARGET_FILE:memguard_cli>"
                     "-DMEMGUARD_FIXTURE=$<TARGET_FILE:memguard_run_fixture>"
+                    "-DMEMGUARD_ALLOCATOR_TEST=$<TARGET_FILE:memguard_allocator_test>"
                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/run_critical_corruption.cmake)
             set_tests_properties(memguard.cli.run_critical_corruption PROPERTIES TIMEOUT 15)
             if(MEMGUARD_ENABLE_FAULT_NOTIFICATIONS)

@@ -1,6 +1,7 @@
 #include "memguard/alloc/allocator.hpp"
 #include "allocator_test_hooks.hpp"
 #include "virtual_memory_test_hooks.hpp"
+#include "memguard/memguard.h"
 
 #include <algorithm>
 #include <array>
@@ -862,7 +863,15 @@ void test_initialization_failure_and_protection_degradation() {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::strcmp(argv[1], "--expect-fatal-metadata") == 0) {
+        if (mg_initialize(nullptr) != MG_STATUS_OK) return 101;
+        void* const pointer = mg_malloc(32);
+        if (pointer == nullptr) return 102;
+        if (!memguard::alloc::testing::toggle_slot_mapping_size(pointer)) return 103;
+        mg_free(pointer);
+        return 104;
+    }
     test_allocate_resize_free_and_statistics();
     test_errors_and_event_reporting();
     test_allocator_routes_small_requests_to_shared_slabs();
