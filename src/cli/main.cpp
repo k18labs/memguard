@@ -832,9 +832,11 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
         system_elapsed.push_back(system_ns);
         memguard_elapsed.push_back(memguard_ns);
     }
-    const auto print_result = [iterations, thread_count](const char* name,
+    const auto print_result = [iterations, thread_count, churn](const char* name,
             const std::vector<std::uint64_t>& elapsed,
             const std::vector<std::uint64_t>& latency) {
+        const char* const rate_key = churn
+            ? "live_set_rotations_per_second" : "allocation_free_pairs_per_second";
         std::vector<double> rates;
         rates.reserve(elapsed.size());
         for (const auto duration : elapsed) {
@@ -847,7 +849,7 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
         const double median_rate = rates[rates.size() / 2];
         std::cout << "{\"allocator\":\"" << name << "\",\"threads\":" << thread_count
                   << ",\"elapsed_ns\":"
-                  << sorted_elapsed[sorted_elapsed.size() / 2] << ",\"allocation_free_pairs_per_second\":"
+                  << sorted_elapsed[sorted_elapsed.size() / 2] << ",\"" << rate_key << "\":"
                   << median_rate << ",\"sample_count\":" << latency.size()
                   << ",\"latency_ns\":{\"p50_ns\":" << percentile(latency, 50)
                   << ",\"p95_ns\":" << percentile(latency, 95)
@@ -855,7 +857,7 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
         for (std::size_t index = 0; index < elapsed.size(); ++index) {
             if (index != 0) std::cout << ',';
             std::cout << "{\"elapsed_ns\":" << elapsed[index]
-                      << ",\"allocation_free_pairs_per_second\":"
+                      << ",\"" << rate_key << "\":"
                       << static_cast<double>(iterations * thread_count) * 1'000'000'000.0 /
                           static_cast<double>(std::max<std::uint64_t>(elapsed[index], 1))
                       << '}';

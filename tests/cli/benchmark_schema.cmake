@@ -102,12 +102,16 @@ foreach(expected IN ITEMS
         "\"live_set_allocations_per_thread\":16"
         "\"threads\":2"
         "\"sample_count\":64"
-        "\"allocation_free_pairs_per_second\":")
+        "\"live_set_rotations_per_second\":")
     string(FIND "${churn_output}" "${expected}" position)
     if(position EQUAL -1)
         message(FATAL_ERROR "live-set churn JSON is missing ${expected}: ${churn_output}")
     endif()
 endforeach()
+string(FIND "${churn_output}" "\"allocation_free_pairs_per_second\"" mislabeled_pair_rate_position)
+if(NOT mislabeled_pair_rate_position EQUAL -1)
+    message(FATAL_ERROR "live-set churn must not label rotation rates as allocation/free pairs")
+endif()
 
 execute_process(
     COMMAND "${MEMGUARD_CLI}" benchmark --iterations 16 --repeats 1
