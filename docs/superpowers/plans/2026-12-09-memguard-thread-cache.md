@@ -89,7 +89,7 @@ Run `git diff --check` and review the docs against the spec. Expected: all three
 
 Run the configured full CTest suite on Windows x64 and Linux x86-64. Expected: all tests pass, including concurrency, realloc, configuration, C/C++/Rust integration, and cache lifecycle coverage.
 
-- [ ] **Step 4: Review, commit, push, and check hosted CI**
+- [x] **Step 4: Review, commit, push, and check hosted CI**
 
 Run `git diff --check`, review the complete diff, commit the cache implementation, push `feat/offline-symbolization`, and verify Linux/Windows x64 and ARM64 CI plus CodeQL and the labeled benchmark-study jobs.
 
