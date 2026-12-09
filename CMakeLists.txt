@@ -280,6 +280,9 @@ if(MEMGUARD_BUILD_EXAMPLES)
 
     if(MEMGUARD_BUILD_SHARED)
         add_executable(memguard_run_fixture examples/run_fixture.c)
+        # The C fixture may link an instrumented C++ shared library. Use the
+        # C++ driver at link time so Clang includes the C++ UBSan runtime.
+        set_property(TARGET memguard_run_fixture PROPERTY LINKER_LANGUAGE CXX)
         target_link_libraries(memguard_run_fixture PRIVATE memguard::shared)
     endif()
 endif()
