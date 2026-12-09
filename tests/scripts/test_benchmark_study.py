@@ -73,6 +73,56 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
         self.assertEqual(summary["max_over_min"], 3.0)
         self.assertIn("coefficient_of_variation", summary)
 
+    def test_cmake_cache_metadata_reads_visual_studio_toolchain_fields(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            build = Path(temporary_directory)
+            (build / "Release").mkdir()
+            compiler_directory = build / "CMakeFiles" / "4.4.4"
+            compiler_directory.mkdir(parents=True)
+            (compiler_directory / "CMakeCXXCompiler.cmake").write_text(
+                'set(CMAKE_CXX_COMPILER "C:/VS/VC/bin/cl.exe")\n'
+                'set(CMAKE_CXX_COMPILER_ID "MSVC")\n'
+                'set(CMAKE_CXX_COMPILER_VERSION "19.44.35230.0")\n',
+                encoding="utf-8",
+            )
+            (build / "CMakeCache.txt").write_text(
+                "CMAKE_BUILD_TYPE:STRING=\n",
+                encoding="utf-8",
+            )
+            values = benchmark_study._cmake_cache_values(build / "Release" / "memguard.exe")
+        self.assertEqual(values["CMAKE_CXX_COMPILER_ID"], "MSVC")
+        self.assertEqual(values["CMAKE_CXX_COMPILER_VERSION"], "19.44.35230.0")
+        self.assertEqual(values["CMAKE_CXX_COMPILER"], "C:/VS/VC/bin/cl.exe")
+
+    def test_windows_default_allocator_set_needs_no_optional_packages(self):
+        self.assertEqual(benchmark_study.WINDOWS_ALLOCATORS, ("system_malloc", "memguard"))
+        self.assertEqual(
+            benchmark_study.LINUX_ALLOCATORS,
+            ("system_malloc", "memguard", "mimalloc", "jemalloc"),
+        )
+
+    def test_summary_identifies_native_platform_without_timing_claims(self):
+        import tempfile
+
+        scenario = {
+            "workload": "pair",
+            "threads": 1,
+            "result": {"results": [{
+                "allocator": "system_malloc",
+                "runs": [{"allocation_free_pairs_per_second": 10.0,
+                          "elapsed_ns": 100,
+                          "allocator_version": "unknown"}],
+            }]},
+        }
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output = Path(temporary_directory)
+            benchmark_study._write_summary(output, [scenario], "Windows")
+            summary = (output / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("# Native Windows allocator benchmark study", summary)
+        self.assertIn("do not establish DESIGN.md performance targets", summary)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a bounded, native-Linux allocator comparison and retain raw JSON."""
+"""Run a bounded native allocator comparison and retain raw JSON."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import json
 import math
 import os
 import platform
+import re
 import shutil
 import signal
 import statistics
@@ -18,7 +19,8 @@ from pathlib import Path
 from typing import Any
 
 
-ALLOCATORS = ("system_malloc", "memguard", "mimalloc", "jemalloc")
+LINUX_ALLOCATORS = ("system_malloc", "memguard", "mimalloc", "jemalloc")
+WINDOWS_ALLOCATORS = ("system_malloc", "memguard")
 PACKAGE_NAMES = (
     "cmake", "ninja-build", "pkg-config", "libdw-dev",
     "libmimalloc-dev", "libjemalloc-dev", "libclang-rt-18-dev",
@@ -131,20 +133,62 @@ def package_inventory(versions: dict[str, str | None]) -> tuple[dict[str, str], 
     return installed, absent
 
 
-def collect_metadata(cli: Path, allocators: list[str], scudo_loaded: bool) -> dict[str, Any]:
+def _cmake_cache_values(cli: Path) -> dict[str, str]:
+    desired = {
+        "CMAKE_BUILD_TYPE",
+        "CMAKE_CXX_COMPILER",
+        "CMAKE_CXX_COMPILER_ID",
+        "CMAKE_CXX_COMPILER_VERSION",
+    }
+    candidates = (cli.parent / "CMakeCache.txt", cli.parent.parent / "CMakeCache.txt")
+    cache = next((path for path in candidates if path.is_file()), None)
+    if cache is None:
+        return {}
+    values: dict[str, str] = {}
+    for line in cache.read_text(errors="replace").splitlines():
+        if line.startswith("//") or not line or "=" not in line or ":" not in line.partition("=")[0]:
+            continue
+        key, _, value = line.partition("=")
+        name, _, _kind = key.partition(":")
+        if name in desired:
+            values[name] = value
+    compiler_files = sorted((cache.parent / "CMakeFiles").glob("*/CMakeCXXCompiler.cmake"))
+    if compiler_files:
+        compiler_text = compiler_files[-1].read_text(errors="replace")
+        for name in ("CMAKE_CXX_COMPILER_ID", "CMAKE_CXX_COMPILER_VERSION", "CMAKE_CXX_COMPILER"):
+            if name in values:
+                continue
+            match = re.search(rf'^set\({name}\s+"([^"]*)"\)', compiler_text, re.MULTILINE)
+            if match:
+                values[name] = match.group(1)
+    return values
+
+
+def collect_metadata(cli: Path, allocators: list[str], scudo_loaded: bool,
+                     build_configuration: str | None = None) -> dict[str, Any]:
     cpu_model = None
-    try:
-        for line in Path("/proc/cpuinfo").read_text(errors="replace").splitlines():
-            if line.lower().startswith("model name"):
-                cpu_model = line.split(":", 1)[-1].strip()
-                break
-    except OSError:
-        pass
-    try:
-        distro = Path("/etc/os-release").read_text(errors="replace")
-    except OSError:
-        distro = ""
-    packages, packages_not_installed = package_inventory({name: _version(name) for name in PACKAGE_NAMES})
+    if platform.system() == "Linux":
+        try:
+            for line in Path("/proc/cpuinfo").read_text(errors="replace").splitlines():
+                if line.lower().startswith("model name"):
+                    cpu_model = line.split(":", 1)[-1].strip()
+                    break
+        except OSError:
+            pass
+    cpu_model = cpu_model or platform.processor() or None
+    distro = ""
+    if platform.system() == "Linux":
+        try:
+            distro = Path("/etc/os-release").read_text(errors="replace")
+        except OSError:
+            pass
+    cmake_cache = _cmake_cache_values(cli)
+    packages, packages_not_installed = package_inventory(
+        {name: _version(name) for name in PACKAGE_NAMES}
+        if platform.system() == "Linux" else {})
+    compiler_id = cmake_cache.get("CMAKE_CXX_COMPILER_ID")
+    compiler_version = cmake_cache.get("CMAKE_CXX_COMPILER_VERSION")
+    compiler_path = cmake_cache.get("CMAKE_CXX_COMPILER")
     return {
         "study_schema_version": 1,
         "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -153,24 +197,30 @@ def collect_metadata(cli: Path, allocators: list[str], scudo_loaded: bool) -> di
         "distribution": next((line.partition("=")[2].strip('"') for line in distro.splitlines()
                                if line.startswith("PRETTY_NAME=")), None),
         "cpu_model": cpu_model,
+        "machine": platform.machine(),
         "logical_processors": os.cpu_count(),
         "git_revision": os.environ.get("GITHUB_SHA", "local"),
         "github_runner_image": os.environ.get("ImageOS"),
+        "github_runner_image_version": os.environ.get("ImageVersion"),
+        "build_configuration": build_configuration or cmake_cache.get("CMAKE_BUILD_TYPE"),
         "toolchain": {
-            "compiler": _capture(["c++", "--version"]),
+            "compiler_id": compiler_id,
+            "compiler_version": compiler_version,
+            "compiler_path": compiler_path,
+            "compiler": _capture(["c++", "--version"]) if platform.system() == "Linux" else None,
             "cmake": _capture(["cmake", "--version"]),
-            "glibc": _capture(["ldd", "--version"]),
+            "glibc": _capture(["ldd", "--version"]) if platform.system() == "Linux" else None,
         },
         "packages": packages,
         "packages_not_installed": packages_not_installed,
         "available_allocators": allocators,
         "scudo_runtime_loaded": scudo_loaded,
         "benchmark_cli": str(cli.name),
-        "timing_note": "Informational hosted-runner measurements; no timing threshold is applied.",
+        "timing_note": "Informational measurements from the recorded host; no timing threshold is applied.",
     }
 
 
-def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]]) -> None:
+def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: str) -> None:
     summary_rows = []
     for scenario in scenarios:
         for allocator in scenario["result"]["results"]:
@@ -189,7 +239,7 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]]) -> None:
     }
     (output_dir / "summary.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     lines = [
-        "# Native Linux allocator benchmark study", "",
+        f"# Native {system} allocator benchmark study", "",
         "Repeated timings are informational. Dispersion is shown for each backend and is not a pass/fail threshold.",
         "All scenarios used the same iteration count and deterministic workload for every allocator.", "",
         "| Workload | Workers | Allocator | Version | Median / s | Min / s | Max / s | Max/min | CV |",
@@ -212,6 +262,9 @@ def main() -> int:
     parser.add_argument("--cli", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--scudo-library", type=Path)
+    parser.add_argument("--allocators", nargs="+",
+                        help="allocator IDs to compare (defaults to the Linux study set or Windows baseline set)")
+    parser.add_argument("--build-configuration")
     args = parser.parse_args()
     cli = args.cli.resolve(strict=True)
     output_dir = args.output_dir.resolve()
@@ -227,17 +280,23 @@ def main() -> int:
         line.split("\t", 1)[0] for line in availability.stdout.splitlines()
         if "\tavailable\t" in line
     }
-    missing = [name for name in ALLOCATORS if name not in available_direct]
+    default_allocators = LINUX_ALLOCATORS if platform.system() == "Linux" else WINDOWS_ALLOCATORS
+    allocators = args.allocators or list(default_allocators)
+    if len(set(allocators)) != len(allocators):
+        raise RuntimeError("allocator IDs must not be repeated")
+    missing = [name for name in allocators if name not in available_direct]
     if missing:
-        raise RuntimeError(f"required optional allocator adapters are unavailable: {', '.join(missing)}")
+        raise RuntimeError(f"requested allocator adapters are unavailable: {', '.join(missing)}")
 
-    allocators = list(ALLOCATORS)
     scudo_loaded = False
     if args.scudo_library is not None:
+        if platform.system() != "Linux":
+            raise RuntimeError("Scudo runtime mapping is supported only by the Linux benchmark")
         library = args.scudo_library.resolve(strict=True)
         if not library.is_file():
             raise RuntimeError("Scudo path must name a regular shared runtime")
-        allocators.append("scudo")
+        if "scudo" not in allocators:
+            allocators.append("scudo")
 
     scenarios: list[dict[str, Any]] = []
     total_commands = len(WORKLOADS) * len(THREAD_COUNTS)
@@ -266,9 +325,9 @@ def main() -> int:
             (raw_dir / filename).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
             scenarios.append({"workload": workload, "threads": threads, "result": payload})
 
-    metadata = collect_metadata(cli, allocators, scudo_loaded)
+    metadata = collect_metadata(cli, allocators, scudo_loaded, args.build_configuration)
     (output_dir / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
-    _write_summary(output_dir, scenarios)
+    _write_summary(output_dir, scenarios, platform.system())
     print(f"Study complete. Results saved to {output_dir}", flush=True)
     return 0
 

@@ -1,0 +1,48 @@
+name: Native Windows x64 allocator benchmark study
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark-study:
+    name: Windows x64 benchmark study
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Configure Release benchmark CLI
+        run: >-
+          cmake -S . -B out/build/benchmark-study-windows -A x64
+          -DMEMGUARD_BUILD_TESTS=OFF
+          -DMEMGUARD_ENABLE_FAULT_NOTIFICATIONS=OFF
+          -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
+
+      - name: Build benchmark CLI
+        run: >-
+          cmake --build out/build/benchmark-study-windows --config Release
+          --target memguard_cli --parallel 2
+
+      - name: Run bounded repeated study
+        run: >-
+          python scripts/run_benchmark_study.py
+          --cli out/build/benchmark-study-windows/Release/memguard.exe
+          --output-dir out/benchmark-study-windows
+          --allocators system_malloc memguard
+          --build-configuration Release
+
+      - name: Upload raw results and metadata
+        if: always() && hashFiles('out/benchmark-study-windows/**') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: memguard-windows-x64-benchmark-study-${{ github.run_id }}
+          path: out/benchmark-study-windows/
+          if-no-files-found: error
+          retention-days: 30
