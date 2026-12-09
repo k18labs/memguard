@@ -103,9 +103,11 @@ int main(void) {
     const uint64_t span_largest = mg_stats_span_largest_free_range_bytes(stats);
     const uint64_t span_fragmented = mg_stats_span_fragmented_free_bytes(stats);
     const uint64_t reserved_virtual = mg_stats_reserved_virtual_bytes(stats);
+    const uint64_t reserved_estimate = mg_stats_reserved_overhead_and_free_estimate_bytes(stats);
     assert(span_largest <= span_free);
     assert(span_fragmented == span_free - span_largest);
     assert(reserved_virtual >= 64 * 1024 + 1024 * 1024);
+    assert(reserved_estimate <= reserved_virtual);
     mg_free(fragmentation_probe);
     assert(mg_validate_heap() == MG_STATUS_OK);
     assert(mg_flush_reports() == MG_STATUS_IO_ERROR);
@@ -124,6 +126,7 @@ int main(void) {
     assert(strstr(report_contents, "\"allocator_statistics\"") != NULL);
     assert(strstr(report_contents, "\"span_fragmented_free_bytes\"") != NULL);
     assert(strstr(report_contents, "\"reserved_virtual_bytes\"") != NULL);
+    assert(strstr(report_contents, "\"reserved_overhead_and_free_estimate_bytes\"") != NULL);
 
     /* A failed replacement must leave the last complete report readable. */
 #ifdef _WIN32

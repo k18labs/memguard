@@ -40,8 +40,12 @@ string(JSON memguard_peak_live_bytes GET "${output}" results 1 allocator_memory 
 string(JSON memguard_live_allocations_after_run GET "${output}" results 1 allocator_memory live_allocations_after_run)
 string(JSON memguard_live_bytes_after_run GET "${output}" results 1 allocator_memory live_bytes_after_run)
 string(JSON memguard_reserved_virtual GET "${output}" results 1 allocator_memory reserved_virtual_bytes_after_run)
+string(JSON memguard_reserved_estimate GET "${output}" results 1 allocator_memory reserved_overhead_and_free_estimate_bytes_after_run)
 if(memguard_reserved_virtual LESS 1)
     message(FATAL_ERROR "memguard benchmark did not report reserved virtual memory")
+endif()
+if(memguard_reserved_estimate LESS 1 OR memguard_reserved_estimate GREATER memguard_reserved_virtual)
+    message(FATAL_ERROR "memguard benchmark reserved overhead estimate is inconsistent")
 endif()
 if(memguard_peak_live_bytes LESS 1 OR NOT memguard_live_allocations_after_run EQUAL 0 OR
    NOT memguard_live_bytes_after_run EQUAL 0)

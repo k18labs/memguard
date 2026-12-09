@@ -146,7 +146,7 @@ Progress note: `inspect` validates bounded JSON syntax, the schema-v1 root and e
 
 Diagnostics progress: the C/C++ statistics API now reports span-pool free bytes, the largest contiguous range, and free bytes outside that range. The estimate excludes slabs, quarantined spans, dedicated mappings, and process RSS. The span-pool unit test verifies separated free ranges and coalescing; C ABI tests verify the exported accessors. Linux and Windows builds now capture up to eight raw return addresses on selected events in sampled/all modes and serialize them in JSON/SARIF; symbol names and source locations remain unavailable.
 
-Memory accounting progress: the C ABI, JSON/SARIF reports, and benchmark results now include allocator-owned reserved virtual bytes. This counts retained slab and span arenas plus allocated or quarantined dedicated mappings, and is explicitly described as virtual address space rather than resident memory. Debug and Release CTest pass 51/51; Sanitizer CTest passes 50/50 on Windows x64.
+Memory accounting progress: the C ABI, JSON/SARIF reports, and benchmark results now include allocator-owned reserved virtual bytes plus an estimate of remaining reserved space and allocator overhead after live requested bytes and quarantine are subtracted. The estimate includes redzones, guards, alignment slack, and unused pool capacity; it is not pure fragmentation. Debug and Release CTest pass 51/51; Sanitizer CTest passes 50/50 on Windows x64.
 
 Reports now include the allocator statistics snapshot in JSON diagnostics and SARIF run properties while retaining schema version 1 and accepting older reports. The fields remain bounded by the configured report byte limit.
 

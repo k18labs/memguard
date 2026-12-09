@@ -205,7 +205,7 @@ Validate schema versions, types, bounds and incompatible combinations before ini
 
 ## 13. Diagnostics and observability
 
-Use bounded event buffers and counters. Separate event collection from expensive processing and symbolization. Report event loss rather than silently presenting incomplete traces as complete. Collect allocation counts, live bytes, peak bytes, quarantine consumption, fragmentation estimates, allocation failures, guard utilization, and allocator-owned reserved virtual bytes. Reserved virtual bytes describe address-space reservations rather than physical residency. Optional stack collection must have explicit cost and privacy controls.
+Use bounded event buffers and counters. Separate event collection from expensive processing and symbolization. Report event loss rather than silently presenting incomplete traces as complete. Collect allocation counts, live bytes, peak bytes, quarantine consumption, fragmentation estimates, allocation failures, guard utilization, allocator-owned reserved virtual bytes, and a documented estimate of free space plus allocator overhead. Reserved virtual bytes describe address-space reservations rather than physical residency. Optional stack collection must have explicit cost and privacy controls.
 
 Events: ALLOC, FREE, REALLOC, INVALID_FREE, DOUBLE_FREE, MEMORY_FAULT, METADATA_CORRUPTION, OUTSTANDING_ALLOCATION, LIMIT_EXCEEDED, PROTECTION_DEGRADED, EVENT_LOSS.
 

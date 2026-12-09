@@ -880,7 +880,9 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
                       << ",\"span_fragmented_free_bytes_after_run\":"
                       << statistics.span_fragmented_free_bytes
                       << ",\"reserved_virtual_bytes_after_run\":"
-                      << statistics.reserved_virtual_bytes << '}';
+                      << statistics.reserved_virtual_bytes
+                      << ",\"reserved_overhead_and_free_estimate_bytes_after_run\":"
+                      << statistics.reserved_overhead_and_free_estimate_bytes << '}';
         };
         const double median_rate = static_cast<double>(iterations * thread_count) * 1'000'000'000.0 /
             static_cast<double>(std::max<std::uint64_t>(median_elapsed, 1));

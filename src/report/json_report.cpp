@@ -284,6 +284,8 @@ bool append_allocator_statistics(std::string* const output,
            append_number(output, static_cast<std::uint64_t>(statistics.span_fragmented_free_bytes), max_bytes) &&
            append_limited(output, ",\"reserved_virtual_bytes\":", max_bytes) &&
            append_number(output, static_cast<std::uint64_t>(statistics.reserved_virtual_bytes), max_bytes) &&
+           append_limited(output, ",\"reserved_overhead_and_free_estimate_bytes\":", max_bytes) &&
+           append_number(output, static_cast<std::uint64_t>(statistics.reserved_overhead_and_free_estimate_bytes), max_bytes) &&
            append_limited(output, "}", max_bytes);
 }
 

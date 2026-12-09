@@ -956,6 +956,13 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
             return false;
         }
     }
+    std::size_t accounted_payload_and_quarantine = 0;
+    if (!core::checked_add(metadata.active_requested_bytes, runtime.quarantine_bytes,
+                           &accounted_payload_and_quarantine) ||
+        accounted_payload_and_quarantine > reserved_virtual_bytes) {
+        set_error(error, Error::metadata_corruption);
+        return false;
+    }
     *result = Statistics{metadata.active_allocation_count,
                          metadata.active_requested_bytes,
                          runtime.peak_live_bytes,
@@ -968,7 +975,8 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
                          span_statistics.free_bytes,
                          span_statistics.largest_free_range_bytes,
                          span_statistics.free_bytes - span_statistics.largest_free_range_bytes,
-                         reserved_virtual_bytes};
+                         reserved_virtual_bytes,
+                         reserved_virtual_bytes - accounted_payload_and_quarantine};
     return true;
 }
 

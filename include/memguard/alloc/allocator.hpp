@@ -40,6 +40,9 @@ struct Statistics {
     std::size_t span_fragmented_free_bytes{0};
     // Total allocator-owned virtual address space, including pool arenas and dedicated mappings.
     std::size_t reserved_virtual_bytes{0};
+    // Reserved bytes excluding live requested payload and quarantined backing; includes slack,
+    // redzones, guards, and other allocator overhead, so it is not pure fragmentation.
+    std::size_t reserved_overhead_and_free_estimate_bytes{0};
 };
 
 [[nodiscard]] bool initialize(const policy::RuntimeConfig& config,

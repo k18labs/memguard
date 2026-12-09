@@ -63,6 +63,7 @@ MG_API uint64_t  MG_CALL mg_stats_span_free_bytes(const mg_stats_t *stats);
 MG_API uint64_t  MG_CALL mg_stats_span_largest_free_range_bytes(const mg_stats_t *stats);
 MG_API uint64_t  MG_CALL mg_stats_span_fragmented_free_bytes(const mg_stats_t *stats);
 MG_API uint64_t  MG_CALL mg_stats_reserved_virtual_bytes(const mg_stats_t *stats);
+MG_API uint64_t MG_CALL mg_stats_reserved_overhead_and_free_estimate_bytes(const mg_stats_t *stats);
 
 /* With NULL, loads MEMGUARD_CONFIG or MEMGUARD_PROFILE when set; the variables are exclusive. */
 MG_API mg_status_t  MG_CALL mg_initialize(const mg_config_t *config);

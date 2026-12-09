@@ -318,6 +318,8 @@ MG_STAT_ACCESSOR(mg_stats_span_free_bytes, span_free_bytes)
 MG_STAT_ACCESSOR(mg_stats_span_largest_free_range_bytes, span_largest_free_range_bytes)
 MG_STAT_ACCESSOR(mg_stats_span_fragmented_free_bytes, span_fragmented_free_bytes)
 MG_STAT_ACCESSOR(mg_stats_reserved_virtual_bytes, reserved_virtual_bytes)
+MG_STAT_ACCESSOR(mg_stats_reserved_overhead_and_free_estimate_bytes,
+                 reserved_overhead_and_free_estimate_bytes)
 #undef MG_STAT_ACCESSOR
 mg_status_t mg_initialize(const mg_config_t *c) {
     try {
