@@ -18,12 +18,51 @@ foreach(expected IN ITEMS
         "\"p99_ns\":"
         "\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536]"
         "\"hardware\":{\"logical_processors\":"
+        "\"process_memory\":{\"rss_before_bytes\":"
+        "\"rss_after_bytes\":"
+        "\"peak_rss_bytes\":"
         "\"runs\":[")
     string(FIND "${output}" "${expected}" position)
     if(position EQUAL -1)
         message(FATAL_ERROR "benchmark JSON is missing ${expected}: ${output}")
     endif()
 endforeach()
+string(JSON iterations GET "${output}" workload iterations)
+string(JSON threads GET "${output}" workload threads)
+math(EXPR operations_per_run "${iterations} * ${threads}")
+math(EXPR scaled_numerator "${operations_per_run} * 100000000000")
+foreach(allocator_index RANGE 0 1)
+    string(JSON run_count LENGTH "${output}" results ${allocator_index} runs)
+    math(EXPR last_run "${run_count} - 1")
+    foreach(run_index RANGE 0 ${last_run})
+        string(JSON elapsed_ns GET "${output}" results ${allocator_index} runs ${run_index} elapsed_ns)
+        string(JSON reported_rate GET "${output}" results ${allocator_index} runs ${run_index} allocation_free_pairs_per_second)
+        string(REGEX MATCH "^([0-9]+)(\\.([0-9]+))?" _ "${reported_rate}")
+        if(NOT CMAKE_MATCH_1)
+            message(FATAL_ERROR "benchmark run rate is not numeric: ${reported_rate}")
+        endif()
+        set(rate_whole "${CMAKE_MATCH_1}")
+        set(rate_fraction "${CMAKE_MATCH_3}")
+        string(LENGTH "${rate_fraction}" fraction_length)
+        if(fraction_length EQUAL 0)
+            set(rate_fraction "00")
+        elseif(fraction_length EQUAL 1)
+            string(APPEND rate_fraction "0")
+        else()
+            string(SUBSTRING "${rate_fraction}" 0 2 rate_fraction)
+        endif()
+        math(EXPR reported_rate_cents "${rate_whole} * 100 + ${rate_fraction}")
+        math(EXPR expected_rate_cents "(${scaled_numerator} + ${elapsed_ns} / 2) / ${elapsed_ns}")
+        math(EXPR rate_difference "${reported_rate_cents} - ${expected_rate_cents}")
+        if(rate_difference GREATER 1 OR rate_difference LESS -1)
+            message(FATAL_ERROR "run rate does not match its elapsed time (${reported_rate}, ${elapsed_ns} ns)")
+        endif()
+    endforeach()
+endforeach()
+string(FIND "${output}" "\"process_memory\":{\"rss_before_bytes\":null" unavailable_rss_position)
+if(NOT unavailable_rss_position EQUAL -1)
+    message(FATAL_ERROR "benchmark RSS measurements must be available on supported Windows/Linux runners: ${output}")
+endif()
 
 execute_process(
     COMMAND "${MEMGUARD_CLI}" benchmark --iterations 4 --repeats 1 --threads 1 --workload churn

@@ -39,6 +39,8 @@ When `stack_traces` is `sampled` or `all`, selected events include up to eight r
 
 `mg_flush_reports` writes `memguard-report.json` or `memguard-report.sarif` under the configured output directory. Report writes are bounded by `max_report_bytes`. Events drained by a failed report write are counted as lost and included in the next successful report's loss fields.
 
+The CLI `memguard report --format json|sarif [--config FILE]` reads the matching persisted artifact from the configuration's `diagnostics.output` directory: `memguard-report.json` for JSON or `memguard-report.sarif` for SARIF. It prints that artifact to standard output. `--config FILE` uses the same schema-v1 parser as `config validate`; without it, balanced defaults select `./memguard-reports`. Input reads stop at the smaller of the configured `max_report_bytes` and the CLI's hard 1 MiB cap. A missing format-matched artifact and an artifact over either limit produce clear errors. This command does not initialize a runtime or create a new report.
+
 Schema v1 currently rejects privacy options that request memory contents, environment values, or absolute paths. Reports always omit those data until a reviewed source and serialization path are implemented.
 
 The runtime is currently process global and only one configuration can be active at a time. See the README and DESIGN.md for the protection coverage that is still in development.

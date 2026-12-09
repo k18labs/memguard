@@ -3,6 +3,7 @@
 #include "memguard/alloc/allocator.hpp"
 #include "memguard/report/json_report.hpp"
 #include "launcher.hpp"
+#include "process_memory.hpp"
 
 #include <algorithm>
 #include <array>
@@ -14,6 +15,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -54,7 +56,7 @@ void print_usage(std::ostream& output) {
               "  memguard doctor\n"
               "  memguard config validate FILE\n"
               "  memguard inspect REPORT.json\n"
-              "  memguard report --format json|sarif\n"
+              "  memguard report --format json|sarif [--config FILE]\n"
               "  memguard run [--profile PROFILE|--config FILE] -- PROGRAM [ARGS...]\n"
               "  memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn]\n";
 }
@@ -776,6 +778,7 @@ std::uint64_t percentile(std::vector<std::uint64_t> samples, const std::size_t n
 
 int run_benchmark(const std::size_t iterations, const std::size_t repeats,
                   const std::size_t thread_count, const bool churn) {
+    const auto memory_before = memguard::cli::process_memory_snapshot();
     std::vector<std::uint64_t> system_latencies;
     std::vector<std::uint64_t> memguard_latencies;
     std::vector<std::uint64_t> system_elapsed;
@@ -828,9 +831,17 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
         for (std::size_t index = 0; index < elapsed.size(); ++index) {
             if (index != 0) std::cout << ',';
             std::cout << "{\"elapsed_ns\":" << elapsed[index]
-                      << ",\"allocation_free_pairs_per_second\":" << rates[index] << '}';
+                      << ",\"allocation_free_pairs_per_second\":"
+                      << static_cast<double>(iterations * thread_count) * 1'000'000'000.0 /
+                          static_cast<double>(std::max<std::uint64_t>(elapsed[index], 1))
+                      << '}';
         }
         std::cout << "]}";
+    };
+    const auto memory_after = memguard::cli::process_memory_snapshot();
+    const auto print_memory_value = [](const bool available, const std::uint64_t value) {
+        if (available) std::cout << value;
+        else std::cout << "null";
     };
     std::cout << std::fixed << std::setprecision(2)
               << "{\"schema_version\":1,\"measurement\":\"microbenchmark\",\"profile\":\"performance\","
@@ -840,6 +851,13 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
               << "\"build_type\":\"" << build_type() << "\","
               << "\"hardware\":{\"logical_processors\":"
               << std::thread::hardware_concurrency() << "},"
+              << "\"process_memory\":{\"rss_before_bytes\":";
+    print_memory_value(memory_before.available, memory_before.resident_bytes);
+    std::cout << ",\"rss_after_bytes\":";
+    print_memory_value(memory_after.available, memory_after.resident_bytes);
+    std::cout << ",\"peak_rss_bytes\":";
+    print_memory_value(memory_after.available, memory_after.peak_resident_bytes);
+    std::cout << "},"
               << "\"workload\":{\"operation\":\""
               << (churn ? "live-set-churn" : "allocate-write-free")
               << "\",\"live_set_allocations_per_thread\":"
@@ -1042,58 +1060,84 @@ int validate_config(const char* path) {
 }
 
 int report_command(const int argc, char** const argv) {
-    if (argc != 4 || std::string_view(argv[2]) != "--format") {
-        std::cerr << "report: expected --format json|sarif\n";
-        return 2;
+    std::string_view format;
+    const char* config_path = nullptr;
+    for (int index = 2; index < argc; ++index) {
+        const std::string_view option(argv[index]);
+        if (option == "--format" && index + 1 < argc && format.empty()) {
+            format = argv[++index];
+        } else if (option == "--config" && index + 1 < argc && config_path == nullptr) {
+            config_path = argv[++index];
+        } else {
+            std::cerr << "report: expected --format json|sarif [--config FILE]\n";
+            return 2;
+        }
     }
-    const std::string_view format(argv[3]);
     if (format != "json" && format != "sarif") {
         std::cerr << "report: format must be json or sarif\n";
         return 2;
     }
 
     memguard::policy::RuntimeConfig config{};
-    memguard::alloc::Error error{};
-    if (!memguard::alloc::initialize(config, &error)) {
-        std::cerr << "report: could not initialize allocator\n";
+    if (config_path != nullptr) {
+        std::array<char, kMaximumConfigBytes + 1> config_buffer{};
+        std::size_t config_length = 0;
+        std::ifstream config_file(config_path, std::ios::binary);
+        if (!config_file) {
+            std::cerr << "report: cannot open config file\n";
+            return 1;
+        }
+        config_file.read(config_buffer.data(), static_cast<std::streamsize>(config_buffer.size()));
+        const auto config_bytes = config_file.gcount();
+        if (config_bytes < 0 || static_cast<std::size_t>(config_bytes) > kMaximumConfigBytes) {
+            std::cerr << "report: config file exceeds the 64 KiB limit\n";
+            return 1;
+        }
+        if (config_file.bad() || (config_file.fail() && !config_file.eof())) {
+            std::cerr << "report: could not read config file\n";
+            return 1;
+        }
+        config_length = static_cast<std::size_t>(config_bytes);
+        memguard::policy::ConfigError config_error{};
+        if (!memguard::policy::parse_config(
+                std::string_view(config_buffer.data(), config_length), &config, &config_error)) {
+            std::cerr << "report: invalid config";
+            if (config_error.line != 0) std::cerr << " at line " << config_error.line;
+            if (config_error.message[0] != '\0') std::cerr << ": " << config_error.message.data();
+            std::cerr << '\n';
+            return 1;
+        }
+    }
+
+    const std::uint64_t bounded_limit = std::min<std::uint64_t>(
+        config.max_report_bytes, static_cast<std::uint64_t>(kMaximumReportBytes));
+    const std::filesystem::path report_path = std::filesystem::path(config.report_output) /
+        (format == "json" ? "memguard-report.json" : "memguard-report.sarif");
+    std::ifstream report_file(report_path, std::ios::binary);
+    if (!report_file) {
+        std::cerr << "report: cannot open persisted report\n";
         return 1;
     }
-    int result = 0;
-    try {
-        std::vector<memguard::trace::Event> events;
-        events.reserve(memguard::trace::EventBuffer::kCapacity);
-        memguard::trace::Event event{};
-        while (events.size() < memguard::trace::EventBuffer::kCapacity &&
-               memguard::alloc::try_read_event(&event)) events.push_back(event);
-
-        memguard::alloc::Statistics statistics{};
-        std::string output;
-        if (!memguard::alloc::get_statistics(&statistics, &error)) {
-            std::cerr << "report: could not read allocator statistics\n";
-            result = 1;
-        } else {
-            const bool built = format == "json"
-                ? memguard::report::build_json_report(events, "balanced", statistics.dropped_events,
-                    static_cast<std::size_t>(config.max_report_bytes), &output, &statistics)
-                : memguard::report::build_sarif_report(events, "balanced", statistics.dropped_events,
-                    static_cast<std::size_t>(config.max_report_bytes), &output, &statistics);
-            if (!built) {
-                std::cerr << "report: report exceeds configured byte limit\n";
-                result = 1;
-            } else {
-                std::cout << output << '\n';
-                if (!std::cout) result = 1;
-            }
-        }
-    } catch (...) {
-        std::cerr << "report: could not build report\n";
-        result = 1;
+    std::string output(static_cast<std::size_t>(bounded_limit) + 1, '\0');
+    report_file.read(output.data(), static_cast<std::streamsize>(output.size()));
+    const auto bytes_read = report_file.gcount();
+    if (bytes_read < 0 || static_cast<std::uint64_t>(bytes_read) > bounded_limit) {
+        std::cerr << (config.max_report_bytes < kMaximumReportBytes
+            ? "report: persisted report exceeds configured byte limit\n"
+            : "report: persisted report exceeds the 1 MiB read limit\n");
+        return 1;
     }
-    if (!memguard::alloc::shutdown(&error)) {
-        std::cerr << "report: allocator shutdown failed\n";
-        result = 1;
+    if (report_file.bad() || (report_file.fail() && !report_file.eof())) {
+        std::cerr << "report: could not read persisted report\n";
+        return 1;
     }
-    return result;
+    output.resize(static_cast<std::size_t>(bytes_read));
+    std::cout.write(output.data(), static_cast<std::streamsize>(output.size()));
+    if (!std::cout) {
+        std::cerr << "report: could not write report to standard output\n";
+        return 1;
+    }
+    return 0;
 }
 
 } // namespace

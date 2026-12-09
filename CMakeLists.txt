@@ -93,10 +93,13 @@ if(MEMGUARD_ENABLE_FAULT_NOTIFICATIONS)
     endif()
 endif()
 
-add_executable(memguard_cli src/cli/main.cpp src/cli/launcher.cpp)
+add_executable(memguard_cli src/cli/main.cpp src/cli/launcher.cpp src/cli/process_memory.cpp)
 set_target_properties(memguard_cli PROPERTIES OUTPUT_NAME memguard)
 target_compile_features(memguard_cli PRIVATE cxx_std_20)
 target_link_libraries(memguard_cli PRIVATE memguard::core)
+if(WIN32)
+    target_link_libraries(memguard_cli PRIVATE Psapi)
+endif()
 target_compile_definitions(memguard_cli PRIVATE MEMGUARD_VERSION="${PROJECT_VERSION}")
 install(TARGETS memguard_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
@@ -271,10 +274,14 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/reports/${report_case}.json)
         set_tests_properties(memguard.cli.inspect_${report_case} PROPERTIES WILL_FAIL TRUE)
     endforeach()
-    add_test(NAME memguard.cli.report_json COMMAND memguard_cli report --format json)
-    add_test(NAME memguard.cli.report_sarif COMMAND memguard_cli report --format sarif)
     add_test(NAME memguard.cli.report_invalid COMMAND memguard_cli report --format xml)
     set_tests_properties(memguard.cli.report_invalid PROPERTIES WILL_FAIL TRUE)
+    add_test(NAME memguard.cli.persisted_report
+        COMMAND ${CMAKE_COMMAND}
+            -DMEMGUARD_CLI=$<TARGET_FILE:memguard_cli>
+            "-DMEMGUARD_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+            "-DMEMGUARD_TEST_DIR=${PROJECT_BINARY_DIR}"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/persisted_report.cmake)
 
     add_test(NAME memguard.package_consumer
         COMMAND ${CMAKE_COMMAND}
