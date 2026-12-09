@@ -28,6 +28,12 @@ int main() {
         values.push_back(23);
         if (values[0] != 17 || values[1] != 23) return 4;
 
+        memguard::Allocator<int> integer_allocator;
+        int* const zero_count = integer_allocator.allocate(0);
+        if (zero_count == nullptr ||
+            reinterpret_cast<std::uintptr_t>(zero_count) % alignof(int) != 0) return 10;
+        integer_allocator.deallocate(zero_count, 0);
+
         std::vector<OverAlignedValue, memguard::Allocator<OverAlignedValue>> aligned_values;
         aligned_values.push_back({31});
         if (aligned_values[0].value != 31 ||

@@ -128,7 +128,10 @@ public:
 
     [[nodiscard]] T* allocate(std::size_t count) {
         if (count > max_size()) throw std::bad_array_new_length();
-        const std::size_t bytes = count * sizeof(T);
+        // A standard allocator may be asked for zero elements. Give it a
+        // suitably aligned, freeable one-element block rather than forwarding
+        // a zero-byte request to the C API, which rejects it.
+        const std::size_t bytes = (count == 0 ? 1 : count) * sizeof(T);
         void* pointer = nullptr;
         if (alignof(T) <= alignof(std::max_align_t)) {
             pointer = mg_malloc(bytes);
