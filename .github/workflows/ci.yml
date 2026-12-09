@@ -84,6 +84,34 @@ jobs:
           cargo test --manifest-path bindings/rust/Cargo.toml
           cargo test --manifest-path bindings/rust/Cargo.toml --features global-allocator
 
+  linux-x64-compat:
+    name: Linux x64 compatibility (Ubuntu 22.04)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          rust-src-dir: bindings/rust
+      - name: Install Linux symbolization dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdw-dev
+      - name: Record baseline
+        run: ldd --version | head -n 1
+      - name: Configure
+        run: cmake --preset debug -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
+      - name: Build
+        run: cmake --build --preset debug --parallel
+      - name: Test
+        run: ctest --preset debug
+      - name: Rust integration
+        env:
+          RUSTFLAGS: -L native=${{ github.workspace }}/out/build/debug
+          LD_LIBRARY_PATH: ${{ github.workspace }}/out/build/debug
+        run: |
+          cargo test --manifest-path bindings/rust/Cargo.toml
+          cargo test --manifest-path bindings/rust/Cargo.toml --features global-allocator
+
   linux-arm64:
     name: Linux ARM64
     runs-on: ubuntu-24.04-arm
