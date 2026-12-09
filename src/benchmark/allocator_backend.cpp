@@ -1,0 +1,102 @@
+#include "allocator_backend.hpp"
+
+#include "memguard/alloc/allocator.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cstdlib>
+#include <iterator>
+
+#ifdef _WIN32
+#include <malloc.h>
+#endif
+
+namespace memguard::benchmark {
+namespace {
+
+const char* system_version() noexcept { return nullptr; }
+const char* memguard_version() noexcept { return MEMGUARD_VERSION; }
+
+bool system_initialize() noexcept { return true; }
+
+void* system_allocate(const std::size_t size, const std::size_t alignment) noexcept {
+    if (!std::has_single_bit(alignment)) return nullptr;
+    if (alignment <= alignof(std::max_align_t)) return std::malloc(size);
+#ifdef _WIN32
+    return _aligned_malloc(size, alignment);
+#else
+    void* result = nullptr;
+    return posix_memalign(&result, alignment, size) == 0 ? result : nullptr;
+#endif
+}
+
+bool system_deallocate(void* const pointer, std::size_t, const std::size_t alignment) noexcept {
+#ifdef _WIN32
+    if (alignment > alignof(std::max_align_t)) {
+        _aligned_free(pointer);
+        return true;
+    }
+#else
+    static_cast<void>(alignment);
+#endif
+    std::free(pointer);
+    return true;
+}
+
+bool system_shutdown(AllocatorMemoryStats* const statistics) noexcept {
+    if (statistics != nullptr) *statistics = {};
+    return true;
+}
+
+bool memguard_initialize() noexcept {
+    constexpr std::string_view benchmark_config =
+        "schema_version = 1\n[runtime]\nprofile = \"performance\"\n"
+        "[diagnostics]\nenabled = false\nallocation_tracking = false\n";
+    policy::RuntimeConfig config{};
+    return policy::parse_config(benchmark_config, &config, nullptr) && alloc::initialize(config);
+}
+
+void* memguard_allocate(const std::size_t size, const std::size_t alignment) noexcept {
+    return alloc::allocate(size, alignment);
+}
+
+bool memguard_deallocate(void* const pointer, std::size_t, std::size_t) noexcept {
+    return alloc::deallocate(pointer);
+}
+
+bool memguard_shutdown(AllocatorMemoryStats* const statistics) noexcept {
+    alloc::Statistics stats{};
+    const bool measured = statistics == nullptr || alloc::get_statistics(&stats);
+    if (statistics != nullptr) {
+        *statistics = {
+            .available = measured,
+            .peak_live_bytes = stats.peak_live_bytes,
+            .live_allocations = stats.live_allocations,
+            .live_bytes = stats.live_bytes,
+            .quarantined_bytes = stats.quarantined_bytes,
+            .span_free_bytes = stats.span_free_bytes,
+            .span_largest_free_range_bytes = stats.span_largest_free_range_bytes,
+            .span_fragmented_free_bytes = stats.span_fragmented_free_bytes,
+            .reserved_virtual_bytes = stats.reserved_virtual_bytes,
+            .reserved_overhead_and_free_estimate_bytes = stats.reserved_overhead_and_free_estimate_bytes,
+        };
+    }
+    return alloc::shutdown() && measured;
+}
+
+constexpr AllocatorAdapter kAdapters[]{
+    {"system_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown},
+    {"memguard", memguard_version, memguard_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown},
+};
+
+} // namespace
+
+std::span<const AllocatorAdapter> allocator_adapters() noexcept { return kAdapters; }
+
+const AllocatorAdapter* find_allocator_adapter(const std::string_view id) noexcept {
+    const auto match = std::find_if(std::begin(kAdapters), std::end(kAdapters),
+        [id](const AllocatorAdapter& adapter) { return adapter.id == id; });
+    return match == std::end(kAdapters) ? nullptr : match;
+}
+
+} // namespace memguard::benchmark

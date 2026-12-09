@@ -1,0 +1,35 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string_view>
+
+namespace memguard::benchmark {
+
+struct AllocatorMemoryStats {
+    std::uint64_t available{0};
+    std::uint64_t peak_live_bytes{0};
+    std::uint64_t live_allocations{0};
+    std::uint64_t live_bytes{0};
+    std::uint64_t quarantined_bytes{0};
+    std::uint64_t span_free_bytes{0};
+    std::uint64_t span_largest_free_range_bytes{0};
+    std::uint64_t span_fragmented_free_bytes{0};
+    std::uint64_t reserved_virtual_bytes{0};
+    std::uint64_t reserved_overhead_and_free_estimate_bytes{0};
+};
+
+struct AllocatorAdapter {
+    std::string_view id;
+    const char* (*version)() noexcept;
+    bool (*initialize)() noexcept;
+    void* (*allocate)(std::size_t size, std::size_t alignment) noexcept;
+    bool (*deallocate)(void* pointer, std::size_t size, std::size_t alignment) noexcept;
+    bool (*shutdown)(AllocatorMemoryStats*) noexcept;
+};
+
+[[nodiscard]] std::span<const AllocatorAdapter> allocator_adapters() noexcept;
+[[nodiscard]] const AllocatorAdapter* find_allocator_adapter(std::string_view id) noexcept;
+
+} // namespace memguard::benchmark
