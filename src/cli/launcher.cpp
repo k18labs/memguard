@@ -45,6 +45,8 @@ constexpr std::size_t kMaximumConfigBytes = 64 * 1024;
 
 class BinaryReader final {
 public:
+    static constexpr std::uint64_t kMaximumStringBytes = 4096;
+
     explicit BinaryReader(const std::filesystem::path& path) : file_(path, std::ios::binary) {
         if (!file_) return;
         file_.seekg(0, std::ios::end);
@@ -76,7 +78,8 @@ public:
         output->clear();
         file_.clear();
         file_.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
-        for (std::uint64_t index = 0; index < limit; ++index) {
+        const auto bounded_limit = std::min(limit, kMaximumStringBytes);
+        for (std::uint64_t index = 0; index < bounded_limit; ++index) {
             char character = 0;
             if (!file_.get(character)) return false;
             if (character == '\0') return true;

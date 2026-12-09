@@ -1,6 +1,12 @@
 # Changelog
 
-Changes are tracked here as the project develops. No stable release has been published.
+Changes are tracked here as the project develops. The first 0.1.0 release candidate is available; no stable release has been published.
+
+## 0.1.0-rc.1 — 2026-12-09
+
+- Published prerelease packages for Linux x86-64, Linux ARM64, Windows x86-64, and Windows ARM64 with CycloneDX SBOMs and GitHub provenance/SBOM attestations.
+- Added native DWARF/PDB offline symbolization, bounded fuzz targets for report readers, and strict-mode failure handling for unavailable stack capture.
+- See the [release page](https://github.com/k18labs/memguard/releases/tag/v0.1.0-rc.1) and [design coverage](docs/design-coverage.md) for supported-platform scope and remaining limitations.
 
 ## Unreleased
 
