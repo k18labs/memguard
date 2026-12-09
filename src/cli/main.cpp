@@ -837,19 +837,14 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
             const std::vector<std::uint64_t>& latency) {
         const char* const rate_key = churn
             ? "live_set_rotations_per_second" : "allocation_free_pairs_per_second";
-        std::vector<double> rates;
-        rates.reserve(elapsed.size());
-        for (const auto duration : elapsed) {
-            rates.push_back(static_cast<double>(iterations * thread_count) * 1'000'000'000.0 /
-                static_cast<double>(std::max<std::uint64_t>(duration, 1)));
-        }
-        std::sort(rates.begin(), rates.end());
         std::vector<std::uint64_t> sorted_elapsed = elapsed;
         std::sort(sorted_elapsed.begin(), sorted_elapsed.end());
-        const double median_rate = rates[rates.size() / 2];
+        const auto median_elapsed = sorted_elapsed[sorted_elapsed.size() / 2];
+        const double median_rate = static_cast<double>(iterations * thread_count) * 1'000'000'000.0 /
+            static_cast<double>(std::max<std::uint64_t>(median_elapsed, 1));
         std::cout << "{\"allocator\":\"" << name << "\",\"threads\":" << thread_count
                   << ",\"elapsed_ns\":"
-                  << sorted_elapsed[sorted_elapsed.size() / 2] << ",\"" << rate_key << "\":"
+                  << median_elapsed << ",\"" << rate_key << "\":"
                   << median_rate << ",\"sample_count\":" << latency.size()
                   << ",\"latency_ns\":{\"p50_ns\":" << percentile(latency, 50)
                   << ",\"p95_ns\":" << percentile(latency, 95)

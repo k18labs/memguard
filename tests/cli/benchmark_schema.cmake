@@ -1,5 +1,5 @@
 execute_process(
-    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 128 --repeats 3 --threads 2 --workload pair
+    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 128 --repeats 4 --threads 2 --workload pair
     RESULT_VARIABLE result
     OUTPUT_VARIABLE output
     ERROR_VARIABLE error
@@ -8,9 +8,9 @@ if(NOT result EQUAL 0)
     message(FATAL_ERROR "benchmark failed (${result}): ${error}")
 endif()
 foreach(expected IN ITEMS
-        "\"repeats\":3"
+        "\"repeats\":4"
         "\"threads\":2"
-        "\"sample_count\":768"
+        "\"sample_count\":1024"
         "\"iterations\":128"
         "\"total_operations_per_run\":256"
         "\"p50_ns\":"
@@ -39,6 +39,28 @@ math(EXPR operations_per_run "${iterations} * ${threads}")
 math(EXPR scaled_numerator "${operations_per_run} * 100000000000")
 foreach(allocator_index RANGE 0 1)
     string(JSON run_count LENGTH "${output}" results ${allocator_index} runs)
+    string(JSON median_elapsed GET "${output}" results ${allocator_index} elapsed_ns)
+    string(JSON median_rate GET "${output}" results ${allocator_index} allocation_free_pairs_per_second)
+    string(REGEX MATCH "^([0-9]+)(\\.([0-9]+))?" _ "${median_rate}")
+    if(NOT CMAKE_MATCH_1)
+        message(FATAL_ERROR "benchmark median rate is not numeric: ${median_rate}")
+    endif()
+    set(median_rate_whole "${CMAKE_MATCH_1}")
+    set(median_rate_fraction "${CMAKE_MATCH_3}")
+    string(LENGTH "${median_rate_fraction}" median_fraction_length)
+    if(median_fraction_length EQUAL 0)
+        set(median_rate_fraction "00")
+    elseif(median_fraction_length EQUAL 1)
+        string(APPEND median_rate_fraction "0")
+    else()
+        string(SUBSTRING "${median_rate_fraction}" 0 2 median_rate_fraction)
+    endif()
+    math(EXPR reported_median_cents "${median_rate_whole} * 100 + ${median_rate_fraction}")
+    math(EXPR expected_median_cents "(${scaled_numerator} + ${median_elapsed} / 2) / ${median_elapsed}")
+    math(EXPR median_rate_difference "${reported_median_cents} - ${expected_median_cents}")
+    if(median_rate_difference GREATER 1 OR median_rate_difference LESS -1)
+        message(FATAL_ERROR "benchmark median rate does not match its median elapsed time (${median_rate}, ${median_elapsed} ns)")
+    endif()
     math(EXPR last_run "${run_count} - 1")
     foreach(run_index RANGE 0 ${last_run})
         string(JSON elapsed_ns GET "${output}" results ${allocator_index} runs ${run_index} elapsed_ns)
