@@ -4,13 +4,26 @@ use std::sync::Mutex;
 static RUNTIME_LOCK: Mutex<()> = Mutex::new(());
 
 #[test]
-fn c_enum_layout_matches_rust_repr_c_types() {
+fn fixed_width_abi_types_match_c_integer_layout() {
+    assert_eq!(std::mem::size_of::<Status>(), std::mem::size_of::<i32>());
+    assert_eq!(std::mem::align_of::<Status>(), std::mem::align_of::<i32>());
     assert_eq!(std::mem::size_of::<Status>(), std::mem::size_of::<std::ffi::c_int>());
+    assert_eq!(std::mem::align_of::<Status>(), std::mem::align_of::<std::ffi::c_int>());
+    assert_eq!(std::mem::size_of::<Profile>(), std::mem::size_of::<i32>());
+    assert_eq!(std::mem::align_of::<Profile>(), std::mem::align_of::<i32>());
     assert_eq!(std::mem::size_of::<Profile>(), std::mem::size_of::<std::ffi::c_int>());
-    assert_eq!(Status::Ok as std::ffi::c_int, 0);
-    assert_eq!(Status::ParseError as std::ffi::c_int, 13);
+    assert_eq!(std::mem::align_of::<Profile>(), std::mem::align_of::<std::ffi::c_int>());
+    assert_eq!(Status::Ok.as_raw(), 0);
+    assert_eq!(Status::ParseError.as_raw(), 13);
     assert_eq!(Profile::Performance as std::ffi::c_int, 0);
     assert_eq!(Profile::Diagnostic as std::ffi::c_int, 3);
+}
+
+#[test]
+fn unknown_native_status_values_remain_valid_rust_values() {
+    let status = Status::from_raw(0x7654_3210);
+    assert_eq!(status.as_raw(), 0x7654_3210);
+    assert_ne!(status, Status::Ok);
 }
 
 #[test]

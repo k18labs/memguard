@@ -6,26 +6,38 @@ mod global_allocator;
 #[cfg(feature = "global-allocator")]
 pub use global_allocator::MemguardGlobal;
 
-#[repr(C)]
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Status {
-    Ok = 0,
-    InvalidArgument,
-    NotInitialized,
-    AlreadyInitialized,
-    OutOfMemory,
-    LimitExceeded,
-    InvalidPointer,
-    DoubleFree,
-    RedzoneCorruption,
-    MetadataCorruption,
-    ResourceFailure,
-    Busy,
-    IoError,
-    ParseError,
+pub struct Status(i32);
+
+#[allow(non_upper_case_globals)]
+impl Status {
+    pub const Ok: Self = Self(0);
+    pub const InvalidArgument: Self = Self(1);
+    pub const NotInitialized: Self = Self(2);
+    pub const AlreadyInitialized: Self = Self(3);
+    pub const OutOfMemory: Self = Self(4);
+    pub const LimitExceeded: Self = Self(5);
+    pub const InvalidPointer: Self = Self(6);
+    pub const DoubleFree: Self = Self(7);
+    pub const RedzoneCorruption: Self = Self(8);
+    pub const MetadataCorruption: Self = Self(9);
+    pub const ResourceFailure: Self = Self(10);
+    pub const Busy: Self = Self(11);
+    pub const IoError: Self = Self(12);
+    pub const ParseError: Self = Self(13);
+
+    /// Preserve status values added by a newer or different native library.
+    pub const fn from_raw(value: i32) -> Self {
+        Self(value)
+    }
+
+    pub const fn as_raw(self) -> i32 {
+        self.0
+    }
 }
 
-#[repr(C)]
+#[repr(i32)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Profile {
     Performance = 0,

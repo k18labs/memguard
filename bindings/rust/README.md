@@ -10,6 +10,8 @@ cargo test --manifest-path bindings/rust/Cargo.toml
 
 Rust allocations borrow the `Runtime`, so Rust prevents runtime shutdown while an allocation wrapper is still alive. The native library and Rust target must use compatible C ABIs and architectures.
 
+`Status` is a transparent `i32` wrapper matching `mg_status_t`; its known values are associated constants. Use `Status::from_raw` and `as_raw` to preserve and inspect values added by a newer native library. `Profile` uses an explicit `i32` representation matching `mg_profile_t`.
+
 ## Optional global allocator
 
 The `global-allocator` feature is opt-in. It exports `MemguardGlobal` but does not install it automatically. In an application, declare it once:
