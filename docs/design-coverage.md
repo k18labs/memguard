@@ -1,5 +1,9 @@
 # DESIGN.md implementation coverage
 
+## New application evidence
+
+The vNET authenticated control-plane API workload has been measured with system allocation and Memguard Balanced for five paired repetitions on Windows and WSL2. Memguard reached 4.4% of system throughput on Windows and 43.8% on WSL2; median initial RSS was higher by 4.3 MiB and 10.2 MiB. This misses the provisional performance and RSS targets. WSL2 is not native Linux, and the API benchmark is not dataplane or whole-allocator fragmentation evidence. The [report](benchmark-results/2026-12-09-vnetd-control-plane/README.md) includes raw results and limits; the application-performance gate remains open.
+
 This checklist records the current implementation against `DESIGN.md`. “Implemented” means the described baseline is present in the current repository; it does not mean the feature has production security assurance. Native Linux and Windows x86-64 and ARM64 builds and tests are validated in hosted CI. macOS development and CI are deferred.
 
 | DESIGN.md section | Status | Current coverage and remaining work |
