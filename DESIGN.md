@@ -234,6 +234,8 @@ Provisional targets: performance profile <=10% application runtime overhead, bal
 
 The latest seven-repeat Linux and Windows x86-64 allocator studies are recorded in [the benchmark report](docs/benchmark-results/2026-12-09-ci-48342339092/README.md), with raw samples and host metadata. The application-shaped route-index and SQLite-library workloads remain harness studies, not end-to-end application results. Current measurements are below the provisional throughput and RSS goals; the goals remain unmet and allocator thresholds remain provisional pending representative application and allocator-wide fragmentation evidence.
 
+A paired same-host Windows experiment for commit `b193c24` measured 4.4–9.2% higher Memguard median throughput than its parent on pair and request-cache workloads. The [study report](docs/benchmark-results/2026-12-09-local-fast-release-transition-paired/README.md) includes raw runs and limits; it does not establish cross-platform performance or meet the design targets.
+
 ## 15. Repository layout
 
 ```text

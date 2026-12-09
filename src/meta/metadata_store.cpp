@@ -84,6 +84,11 @@ std::size_t MetadataStore::find_slot(const Shard& shard,
 }
 
 bool MetadataStore::insert(const AllocationRecord& input) noexcept {
+    return insert(input, nullptr);
+}
+
+bool MetadataStore::insert(const AllocationRecord& input,
+                          AllocationRecord* const inserted_record) noexcept {
     if (input.user_pointer == nullptr || input.mapping_base == nullptr ||
         input.mapping_size == 0 || !is_power_of_two(input.alignment) ||
         reinterpret_cast<std::uintptr_t>(input.user_pointer) % input.alignment != 0) {
@@ -119,6 +124,7 @@ bool MetadataStore::insert(const AllocationRecord& input) noexcept {
             }
             shard.records[target] = next;
             ++shard.active_allocation_count;
+            if (inserted_record != nullptr) *inserted_record = next;
             return true;
         }
 
@@ -140,6 +146,7 @@ bool MetadataStore::insert(const AllocationRecord& input) noexcept {
             --shard.reusable_record_count;
             record = next;
             ++shard.active_allocation_count;
+            if (inserted_record != nullptr) *inserted_record = next;
             return true;
         }
 
@@ -159,6 +166,7 @@ bool MetadataStore::insert(const AllocationRecord& input) noexcept {
     --shard.reusable_record_count;
     shard.records[reusable_slot] = next;
     ++shard.active_allocation_count;
+    if (inserted_record != nullptr) *inserted_record = next;
     return true;
 }
 
@@ -229,6 +237,30 @@ bool MetadataStore::mark_reusable(void* const user_pointer) noexcept {
         shard.reusable_record_count == kRecordsPerMetadataShard) return false;
     record.lifecycle = LifecycleState::reusable;
     ++shard.reusable_record_count;
+    return true;
+}
+
+bool MetadataStore::mark_reusable_after_fast_release(
+    void* const user_pointer,
+    const std::uint64_t expected_generation,
+    const std::size_t expected_owner_index) noexcept {
+    if (user_pointer == nullptr) return false;
+    auto& shard = shards_[shard_index(user_pointer)];
+    std::lock_guard<std::mutex> lock(shard.mutex);
+    const std::size_t index = find_slot(shard, user_pointer);
+    if (index == kRecordsPerMetadataShard) return false;
+    auto& record = shard.records[index];
+    if (record.lifecycle != LifecycleState::allocated ||
+        record.generation != expected_generation ||
+        record.owner_index != expected_owner_index ||
+        shard.active_allocation_count == 0 ||
+        shard.reusable_record_count == kRecordsPerMetadataShard ||
+        !release_active_bytes(active_requested_bytes_, record.requested_size)) {
+        return false;
+    }
+    --shard.active_allocation_count;
+    ++shard.reusable_record_count;
+    record.lifecycle = LifecycleState::reusable;
     return true;
 }
 

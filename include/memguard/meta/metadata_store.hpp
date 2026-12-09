@@ -49,6 +49,8 @@ public:
     MetadataStore& operator=(const MetadataStore&) = delete;
 
     [[nodiscard]] bool insert(const AllocationRecord& record) noexcept;
+    [[nodiscard]] bool insert(const AllocationRecord& record,
+                              AllocationRecord* inserted_record) noexcept;
     [[nodiscard]] bool find(void* user_pointer, AllocationRecord* record) const noexcept;
     [[nodiscard]] bool mark_released(void* user_pointer) noexcept;
     [[nodiscard]] bool mark_released(void* user_pointer,
@@ -58,6 +60,11 @@ public:
     // Call only after the allocation's OS mapping has been released or its backing slot is safe
     // to reuse. This transition permits the fixed table entry to be overwritten.
     [[nodiscard]] bool mark_reusable(void* user_pointer) noexcept;
+    // Fast allocator path: transitions an active allocation directly to reusable
+    // after returning its backing block, with identity checks under the shard lock.
+    [[nodiscard]] bool mark_reusable_after_fast_release(void* user_pointer,
+                                                        std::uint64_t expected_generation,
+                                                        std::size_t expected_owner_index) noexcept;
     [[nodiscard]] bool statistics(MetadataStatistics* result) const noexcept;
     // Invokes a non-allocating visitor while holding the table lock. The visitor must not
     // call back into this store. Returning false stops traversal and returns false.

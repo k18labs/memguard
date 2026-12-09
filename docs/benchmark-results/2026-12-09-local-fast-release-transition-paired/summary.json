@@ -1,0 +1,90 @@
+[
+  {
+    "workload": "pair",
+    "threads": 1,
+    "revision": "baseline",
+    "system_median": 13271576.0,
+    "memguard_median": 7440255.0,
+    "ratio": 0.5606,
+    "memguard_samples": "7538010;7254157;7725110;6134593;7793989;6523030;7440255",
+    "memguard_cv": 0.0813,
+    "checksums": ""
+  },
+  {
+    "workload": "pair",
+    "threads": 1,
+    "revision": "candidate",
+    "system_median": 16877922.0,
+    "memguard_median": 7770853.0,
+    "ratio": 0.4604,
+    "memguard_samples": "5910061;6371537;8135770;7625729;7770853;8037551;7937453",
+    "memguard_cv": 0.1108,
+    "checksums": ""
+  },
+  {
+    "workload": "pair",
+    "threads": 4,
+    "revision": "baseline",
+    "system_median": 16053812.0,
+    "memguard_median": 5618948.0,
+    "ratio": 0.35,
+    "memguard_samples": "5542431;5419628;5618948;5828143;5773264;5567712;6082374",
+    "memguard_cv": 0.0361,
+    "checksums": ""
+  },
+  {
+    "workload": "pair",
+    "threads": 4,
+    "revision": "candidate",
+    "system_median": 17323892.0,
+    "memguard_median": 6026729.0,
+    "ratio": 0.3479,
+    "memguard_samples": "5931365;6361455;5819240;6026729;5896965;6206073;6161344",
+    "memguard_cv": 0.0296,
+    "checksums": ""
+  },
+  {
+    "workload": "request-cache",
+    "threads": 1,
+    "revision": "baseline",
+    "system_median": 3669415.0,
+    "memguard_median": 2494108.0,
+    "ratio": 0.6797,
+    "memguard_samples": "2306225;2410394;2411626;2520695;2494108;2626078;2630797",
+    "memguard_cv": 0.0444,
+    "checksums": "11872596826205650037"
+  },
+  {
+    "workload": "request-cache",
+    "threads": 1,
+    "revision": "candidate",
+    "system_median": 3603019.0,
+    "memguard_median": 2614051.0,
+    "ratio": 0.7255,
+    "memguard_samples": "2567968;2499625;2583125;2628798;2614051;2690581;2615562",
+    "memguard_cv": 0.021,
+    "checksums": "11872596826205650037"
+  },
+  {
+    "workload": "request-cache",
+    "threads": 4,
+    "revision": "baseline",
+    "system_median": 13643961.0,
+    "memguard_median": 4596470.0,
+    "ratio": 0.3369,
+    "memguard_samples": "4645410;4661706;4561617;4679851;4596470;4577303;4423663",
+    "memguard_cv": 0.0174,
+    "checksums": "11781130305627335679"
+  },
+  {
+    "workload": "request-cache",
+    "threads": 4,
+    "revision": "candidate",
+    "system_median": 13638797.0,
+    "memguard_median": 5020799.0,
+    "ratio": 0.3681,
+    "memguard_samples": "4733358;4916312;5020799;4952389;5035221;5103362;5052017",
+    "memguard_cv": 0.0229,
+    "checksums": "11781130305627335679"
+  }
+]
