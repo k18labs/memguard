@@ -12,7 +12,7 @@
 namespace memguard::benchmark {
 
 inline constexpr std::string_view kBenchmarkWorkerCommand = "--benchmark-worker";
-inline constexpr std::uint32_t kBenchmarkProtocolVersion = 2;
+inline constexpr std::uint32_t kBenchmarkProtocolVersion = 3;
 inline constexpr std::uint64_t kMaximumBenchmarkIterations = 1'000'000;
 inline constexpr std::uint64_t kMaximumBenchmarkThreads = 64;
 inline constexpr std::size_t kMaximumLatencySamples = 1024;
@@ -34,6 +34,13 @@ struct BenchmarkWorkerRecord {
     static constexpr std::uint32_t rss_after_available = 2;
     static constexpr std::uint32_t peak_rss_available = 4;
 
+    struct PayloadCapacitySample {
+        std::uint32_t available{0};
+        std::uint64_t allocation_count{0};
+        std::uint64_t requested_bytes{0};
+        std::uint64_t usable_payload_bytes{0};
+    };
+
     std::uint32_t protocol_version{kBenchmarkProtocolVersion};
     std::uint32_t record_size{sizeof(BenchmarkWorkerRecord)};
     std::uint32_t status{0};
@@ -54,12 +61,13 @@ struct BenchmarkWorkerRecord {
     std::uint64_t update_count{0};
     std::uint64_t checksum{0};
     AllocatorMemoryStats allocator_fragmentation_stage;
+    PayloadCapacitySample payload_capacity_sample;
     // Retain the pooled latency summary across independent runs.
     std::array<std::uint64_t, kMaximumLatencySamples> latency_samples{};
 };
 
 static_assert(std::is_trivially_copyable_v<BenchmarkWorkerRecord>);
-static_assert(sizeof(BenchmarkWorkerRecord) == 8480);
+static_assert(sizeof(BenchmarkWorkerRecord) == 8512);
 
 [[nodiscard]] bool valid_worker_request(const BenchmarkWorkerRequest& request) noexcept;
 [[nodiscard]] bool sqlite_workload_available() noexcept;

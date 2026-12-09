@@ -1,4 +1,5 @@
 #include "memguard/alloc/allocator.hpp"
+#include "../benchmark/memguard_usable_size.hpp"
 #include "report_events.hpp"
 #include "slab_pool.hpp"
 #include "span_pool.hpp"
@@ -1525,6 +1526,46 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
                          reserved_virtual_bytes - accounted_payload_and_quarantine};
     return true;
 }
+
+namespace benchmark_internal {
+
+bool usable_payload_capacity(void* const pointer, std::size_t* const capacity) noexcept {
+    if (pointer == nullptr || capacity == nullptr) return false;
+    auto& runtime = state();
+    std::shared_lock<std::shared_mutex> lifecycle_lock(runtime.lifecycle_mutex);
+    std::lock_guard<std::mutex> lock(runtime.mutex);
+    if (!runtime.initialized) return false;
+
+    // Match get_statistics' lock order. This is deliberately a benchmark-only query;
+    // the locking and metadata lookup stay outside timed allocation loops.
+    std::array<std::unique_lock<std::mutex>, kFastShardCount> fast_locks{};
+    for (std::size_t index = 0; index < runtime.fast_shards.size(); ++index) {
+        fast_locks[index] = std::unique_lock<std::mutex>(runtime.fast_shards[index].mutex);
+    }
+    meta::AllocationRecord record{};
+    if (!meta::global_metadata_store().find(pointer, &record) ||
+        record.lifecycle != meta::LifecycleState::allocated ||
+        record.owner_index >= runtime.slots.size()) return false;
+    const auto& slot = runtime.slots[record.owner_index];
+    if (!slot.leased || slot.user_pointer != pointer ||
+        slot.requested_size != record.requested_size ||
+        slot.accessible_offset > slot.mapping_size ||
+        slot.accessible_size > slot.mapping_size - slot.accessible_offset ||
+        slot.payload_offset < slot.accessible_offset ||
+        slot.payload_offset - slot.accessible_offset > slot.accessible_size) return false;
+    const auto accessible_end = slot.accessible_offset + slot.accessible_size;
+    const auto payload_offset = slot.payload_offset;
+    const auto remaining = accessible_end - payload_offset;
+    if (slot.requested_size > remaining ||
+        slot.redzone_size > remaining - slot.requested_size) return false;
+    // Redzones start immediately after the requested payload, so protected allocations
+    // cannot expose any additional usable bytes even if the mapping has spare space.
+    const auto usable = slot.redzone_size == 0 ? remaining : slot.requested_size;
+    *capacity = usable;
+    return true;
+}
+
+} // namespace benchmark_internal
 
 bool try_read_raw_event(trace::Event* const event) noexcept {
     return state().events.try_pop(event);

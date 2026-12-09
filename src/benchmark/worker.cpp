@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <thread>
 #include <vector>
 
@@ -149,6 +150,42 @@ bool measure_fragmentation(const BenchmarkWorkerRequest& request,
     record->p50_ns = latency_percentile(record->latency_samples.data(), sample_index, 50);
     record->p95_ns = latency_percentile(record->latency_samples.data(), sample_index, 95);
     record->p99_ns = latency_percentile(record->latency_samples.data(), sample_index, 99);
+    return true;
+}
+
+bool measure_payload_capacity_sample(const AllocatorAdapter& adapter,
+                                     BenchmarkWorkerRecord::PayloadCapacitySample* const sample) noexcept {
+    if (sample == nullptr) return false;
+    *sample = {};
+    if (adapter.usable_payload_capacity == nullptr) return true;
+
+    std::array<Allocation, kFragmentationPopulation> population{};
+    PopulationCleanup cleanup{adapter, population};
+    std::uint64_t requested_total = 0;
+    std::uint64_t usable_total = 0;
+    for (std::size_t index = 0; index < population.size(); ++index) {
+        const std::size_t size = 4096 + (index % 25) * 512;
+        void* const pointer = adapter.allocate(size, kBenchmarkAlignment);
+        if (pointer == nullptr) return false;
+        population[index] = {pointer, size};
+        std::size_t usable = 0;
+        if (!adapter.usable_payload_capacity(pointer, kBenchmarkAlignment, &usable)) {
+            if (index == 0) return true; // Optional native capacity API is unavailable.
+            return false;
+        }
+        if (usable < size || usable > std::numeric_limits<std::uint64_t>::max() - usable_total ||
+            size > std::numeric_limits<std::uint64_t>::max() - requested_total) return false;
+        requested_total += static_cast<std::uint64_t>(size);
+        usable_total += static_cast<std::uint64_t>(usable);
+    }
+    for (auto& allocation : population) {
+        if (!deallocate(adapter, allocation)) return false;
+        allocation = {};
+    }
+    sample->available = 1;
+    sample->allocation_count = population.size();
+    sample->requested_bytes = requested_total;
+    sample->usable_payload_bytes = usable_total;
     return true;
 }
 
@@ -367,7 +404,17 @@ bool valid_worker_record(const BenchmarkWorkerRequest& request,
                   record.allocator_fragmentation_stage.live_allocations == kFragmentationPopulation / 2 &&
                   record.allocator_fragmentation_stage.live_bytes != 0
             : record.allocator_fragmentation_stage.available == 0);
-    return logical_counts_valid && fragmentation_snapshot_valid && std::is_sorted(samples, samples + record.sample_count) &&
+    const auto& capacity = record.payload_capacity_sample;
+    const bool capacity_sample_valid = capacity.available <= 1 &&
+        (request.workload == "fragmentation"
+            ? (capacity.available == 0 ||
+               (capacity.allocation_count == kFragmentationPopulation &&
+                capacity.requested_bytes != 0 &&
+                capacity.usable_payload_bytes >= capacity.requested_bytes))
+            : (capacity.available == 0 && capacity.allocation_count == 0 &&
+               capacity.requested_bytes == 0 && capacity.usable_payload_bytes == 0));
+    return logical_counts_valid && fragmentation_snapshot_valid && capacity_sample_valid &&
+        std::is_sorted(samples, samples + record.sample_count) &&
         record.p50_ns == latency_percentile(samples, record.sample_count, 50) &&
         record.p95_ns == latency_percentile(samples, record.sample_count, 95) &&
         record.p99_ns == latency_percentile(samples, record.sample_count, 99);
@@ -419,6 +466,9 @@ int benchmark_worker_command(const int argc, char** const argv) noexcept {
     bool measured = false;
     try {
         measured = measure(request, *adapter, &record);
+        if (measured && request.workload == "fragmentation") {
+            measured = measure_payload_capacity_sample(*adapter, &record.payload_capacity_sample);
+        }
     } catch (...) {
 #if defined(MEMGUARD_BENCH_HAS_SQLITE)
         if (request.workload == "sqlite") static_cast<void>(shutdown_sqlite_workload());

@@ -191,13 +191,21 @@ int main(const int argc, char** const argv) {
     request.threads = 1;
     ok &= check(launch_benchmark_worker(cli, request, 15s, {}, &record) == Result::success &&
                     record.allocator_fragmentation_stage.available == 1 &&
-                    record.allocator_fragmentation_stage.live_allocations == 256,
-                "measure staged fragmentation with the thread cache enabled");
+                    record.allocator_fragmentation_stage.live_allocations == 256 &&
+                    record.payload_capacity_sample.available == 1 &&
+                    record.payload_capacity_sample.allocation_count == kFragmentationPopulation &&
+                    record.payload_capacity_sample.usable_payload_bytes >=
+                        record.payload_capacity_sample.requested_bytes,
+                "measure staged fragmentation and post-timing payload capacity with thread cache enabled");
     request.allocator = "memguard_balanced";
     ok &= check(launch_benchmark_worker(cli, request, 15s, {}, &record) == Result::success &&
                     record.allocator_fragmentation_stage.available == 1 &&
-                    record.allocator_fragmentation_stage.live_allocations == 256,
-                "measure staged fragmentation with the balanced profile");
+                    record.allocator_fragmentation_stage.live_allocations == 256 &&
+                    record.payload_capacity_sample.available == 1 &&
+                    record.payload_capacity_sample.allocation_count == kFragmentationPopulation &&
+                    record.payload_capacity_sample.usable_payload_bytes >=
+                        record.payload_capacity_sample.requested_bytes,
+                "measure staged fragmentation and post-timing payload capacity with balanced profile");
     if (sqlite_workload_available()) {
         request.workload = "sqlite";
         request.allocator = "system_malloc";

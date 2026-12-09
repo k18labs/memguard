@@ -34,6 +34,10 @@ struct AllocatorAdapter {
                         std::size_t alignment) noexcept{};
     // Named profile used for this backend, or empty for platform allocators.
     std::string_view protection_profile{};
+    // Usable payload capacity for a live allocation, when the backend exposes it.
+    // This query is sampled outside timed workload sections.
+    bool (*usable_payload_capacity)(void* pointer, std::size_t alignment,
+                                    std::size_t* capacity) noexcept{};
 };
 
 [[nodiscard]] std::span<const AllocatorAdapter> allocator_adapters() noexcept;

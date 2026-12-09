@@ -214,6 +214,19 @@ void print_fragmentation_stage(std::ostream& output, const benchmark::AllocatorM
            << ",\"reserved_virtual_bytes\":" << statistics.reserved_virtual_bytes << '}';
 }
 
+void print_payload_capacity_sample(
+    std::ostream& output, const benchmark::BenchmarkWorkerRecord::PayloadCapacitySample& sample) {
+    if (sample.available == 0) {
+        output << "null";
+        return;
+    }
+    output << "{\"allocation_count\":" << sample.allocation_count
+           << ",\"requested_bytes\":" << sample.requested_bytes
+           << ",\"usable_payload_bytes\":" << sample.usable_payload_bytes
+           << ",\"payload_capacity_slack_bytes\":"
+           << (sample.usable_payload_bytes - sample.requested_bytes) << '}';
+}
+
 void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdapter& allocator,
                             const bool churn, const bool request_cache, const bool route_index,
                             const bool fragmentation, const bool sqlite,
@@ -270,6 +283,8 @@ void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdap
     if (fragmentation) {
         output << ",\"allocator_fragmentation_at_staged_holes\":";
         print_fragmentation_stage(output, median_run->allocator_fragmentation_stage);
+        output << ",\"payload_capacity_slack_sample\":";
+        print_payload_capacity_sample(output, median_run->payload_capacity_sample);
     }
     output << ",\"runs\":[";
     for (std::size_t index = 0; index < runs.size(); ++index) {
@@ -288,6 +303,8 @@ void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdap
         if (fragmentation) {
             output << ",\"allocator_fragmentation_at_staged_holes\":";
             print_fragmentation_stage(output, run.allocator_fragmentation_stage);
+            output << ",\"payload_capacity_slack_sample\":";
+            print_payload_capacity_sample(output, run.payload_capacity_sample);
         }
         output << ",\"process_memory\":";
         print_process_memory(output, run.memory_flags, run.rss_before_bytes, run.rss_after_bytes, run.peak_rss_bytes);

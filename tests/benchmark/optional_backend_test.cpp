@@ -31,8 +31,28 @@ bool check_adapter(const memguard::benchmark::AllocatorAdapter& adapter) {
         if (allocation != nullptr) {
             ok &= check(reinterpret_cast<std::uintptr_t>(allocation) % alignment == 0,
                         "adapter allocation honors alignment");
+            ok &= check(adapter.usable_payload_capacity == nullptr ||
+                            !adapter.usable_payload_capacity(nullptr, alignment, nullptr),
+                        "usable-payload query rejects a null pointer");
+            if (adapter.usable_payload_capacity != nullptr) {
+                std::size_t usable = 0;
+                ok &= check(adapter.usable_payload_capacity(allocation, alignment, &usable) && usable >= 127,
+                            "usable-payload query reports capacity at least as large as the request");
+                if (adapter.id == "memguard_balanced") {
+                    ok &= check(usable == 127,
+                                "Balanced redzone limits usable payload capacity to the request");
+                }
+            }
             ok &= check(adapter.deallocate(allocation, 127, alignment),
                         "adapter deallocation succeeds through the same adapter");
+            if (adapter.usable_payload_capacity != nullptr && !adapter.protection_profile.empty()) {
+                std::size_t usable = 0;
+                ok &= check(!adapter.usable_payload_capacity(allocation, alignment, &usable),
+                            "Memguard usable-payload query rejects a freed pointer");
+                ok &= check(!adapter.usable_payload_capacity(reinterpret_cast<void*>(std::uintptr_t{1}),
+                                                              alignment, &usable),
+                            "Memguard usable-payload query rejects an unknown pointer");
+            }
         }
     }
     ok &= check(adapter.reallocate != nullptr, "adapter exposes a native reallocation callback");

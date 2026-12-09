@@ -55,11 +55,13 @@ void close_library(void* const library) noexcept {
 using MiMallocAligned = void* (*)(std::size_t, std::size_t);
 using MiReallocAligned = void* (*)(void*, std::size_t, std::size_t);
 using MiFree = void (*)(void*);
+using MiUsableSize = std::size_t (*)(const void*);
 struct MimallocApi {
     void* library{};
     MiMallocAligned malloc_aligned{};
     MiReallocAligned realloc_aligned{};
     MiFree free{};
+    MiUsableSize usable_size{};
 };
 MimallocApi g_mimalloc;
 
@@ -80,6 +82,7 @@ bool mimalloc_initialize() noexcept {
     g_mimalloc.malloc_aligned = reinterpret_cast<MiMallocAligned>(find_symbol(g_mimalloc.library, "mi_malloc_aligned"));
     g_mimalloc.realloc_aligned = reinterpret_cast<MiReallocAligned>(find_symbol(g_mimalloc.library, "mi_realloc_aligned"));
     g_mimalloc.free = reinterpret_cast<MiFree>(find_symbol(g_mimalloc.library, "mi_free"));
+    g_mimalloc.usable_size = reinterpret_cast<MiUsableSize>(find_symbol(g_mimalloc.library, "mi_usable_size"));
     if (g_mimalloc.malloc_aligned != nullptr && g_mimalloc.realloc_aligned != nullptr &&
         g_mimalloc.free != nullptr) return true;
     close_library(g_mimalloc.library);
@@ -115,17 +118,26 @@ bool mimalloc_shutdown(AllocatorMemoryStats* const statistics) noexcept {
     if (statistics != nullptr) *statistics = {};
     return true;
 }
+
+bool mimalloc_usable_payload_capacity(void* const pointer, std::size_t,
+                                      std::size_t* const capacity) noexcept {
+    if (pointer == nullptr || capacity == nullptr || g_mimalloc.usable_size == nullptr) return false;
+    *capacity = g_mimalloc.usable_size(pointer);
+    return *capacity != 0;
+}
 #endif
 
 #if defined(MEMGUARD_BENCH_HAS_JEMALLOC)
 using JemallocMallocx = void* (*)(std::size_t, int);
 using JemallocDallocx = void (*)(void*, int);
 using JemallocRallocx = void* (*)(void*, std::size_t, int);
+using JemallocSallocx = std::size_t (*)(const void*, int);
 struct JemallocApi {
     void* library{};
     JemallocMallocx mallocx{};
     JemallocDallocx dallocx{};
     JemallocRallocx rallocx{};
+    JemallocSallocx sallocx{};
     bool initialized{};
 };
 JemallocApi g_jemalloc;
@@ -154,6 +166,10 @@ bool jemalloc_initialize() noexcept {
     g_jemalloc.rallocx = reinterpret_cast<JemallocRallocx>(find_symbol(nullptr, "rallocx"));
     if (g_jemalloc.rallocx == nullptr) {
         g_jemalloc.rallocx = reinterpret_cast<JemallocRallocx>(find_symbol(g_jemalloc.library, "je_rallocx"));
+    }
+    g_jemalloc.sallocx = reinterpret_cast<JemallocSallocx>(find_symbol(nullptr, "sallocx"));
+    if (g_jemalloc.sallocx == nullptr) {
+        g_jemalloc.sallocx = reinterpret_cast<JemallocSallocx>(find_symbol(g_jemalloc.library, "je_sallocx"));
     }
     if (g_jemalloc.mallocx != nullptr && g_jemalloc.dallocx != nullptr && g_jemalloc.rallocx != nullptr) {
         constexpr std::size_t alignments[]{16, 64, 256};
@@ -205,24 +221,31 @@ bool jemalloc_shutdown(AllocatorMemoryStats* const statistics) noexcept {
     if (statistics != nullptr) *statistics = {};
     return true;
 }
+
+bool jemalloc_usable_payload_capacity(void* const pointer, std::size_t,
+                                      std::size_t* const capacity) noexcept {
+    if (pointer == nullptr || capacity == nullptr || g_jemalloc.sallocx == nullptr) return false;
+    *capacity = g_jemalloc.sallocx(pointer, 0);
+    return *capacity != 0;
+}
 #endif
 
 #if defined(MEMGUARD_BENCH_HAS_MIMALLOC) && defined(MEMGUARD_BENCH_HAS_JEMALLOC)
 constexpr AllocatorAdapter kOptionalAdapters[]{
     {"mimalloc", mimalloc_version, mimalloc_initialize, mimalloc_allocate, mimalloc_deallocate, mimalloc_shutdown,
-     nullptr, mimalloc_reallocate},
+     nullptr, mimalloc_reallocate, {}, mimalloc_usable_payload_capacity},
     {"jemalloc", jemalloc_version, jemalloc_initialize, jemalloc_allocate, jemalloc_deallocate, jemalloc_shutdown,
-     nullptr, jemalloc_reallocate},
+     nullptr, jemalloc_reallocate, {}, jemalloc_usable_payload_capacity},
 };
 #elif defined(MEMGUARD_BENCH_HAS_MIMALLOC)
 constexpr AllocatorAdapter kOptionalAdapters[]{
     {"mimalloc", mimalloc_version, mimalloc_initialize, mimalloc_allocate, mimalloc_deallocate, mimalloc_shutdown,
-     nullptr, mimalloc_reallocate},
+     nullptr, mimalloc_reallocate, {}, mimalloc_usable_payload_capacity},
 };
 #elif defined(MEMGUARD_BENCH_HAS_JEMALLOC)
 constexpr AllocatorAdapter kOptionalAdapters[]{
     {"jemalloc", jemalloc_version, jemalloc_initialize, jemalloc_allocate, jemalloc_deallocate, jemalloc_shutdown,
-     nullptr, jemalloc_reallocate},
+     nullptr, jemalloc_reallocate, {}, jemalloc_usable_payload_capacity},
 };
 #endif
 

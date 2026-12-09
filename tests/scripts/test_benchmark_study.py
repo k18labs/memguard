@@ -152,26 +152,40 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
                     "elapsed_ns": 100, "fragmentation_probes_per_second": 100_000,
                     "request_count": 10, "allocation_count": 522,
                     "eviction_count": 0, "update_count": 0, "checksum": 456,
-                    "allocator_fragmentation_at_staged_holes": None}]},
+                    "allocator_fragmentation_at_staged_holes": None,
+                    "payload_capacity_slack_sample": {
+                        "allocation_count": 512, "requested_bytes": 10_000,
+                        "usable_payload_bytes": 10_032, "payload_capacity_slack_bytes": 32}}]},
                 {"allocator": "memguard", "protection_profile": "performance", "runs": [{
                     "elapsed_ns": 120, "fragmentation_probes_per_second": 83_333,
                     "request_count": 10, "allocation_count": 522,
                     "eviction_count": 0, "update_count": 0, "checksum": 456,
                     "allocator_fragmentation_at_staged_holes": {
                         "live_allocations": 256, "live_bytes": 2_500_000,
-                        "span_fragmented_free_bytes": 1_000_000}}]},
+                        "span_fragmented_free_bytes": 1_000_000},
+                    "payload_capacity_slack_sample": {
+                        "allocation_count": 512, "requested_bytes": 10_000,
+                        "usable_payload_bytes": 10_512, "payload_capacity_slack_bytes": 512}}]},
                 {"allocator": "memguard_thread_cache", "protection_profile": "performance", "runs": [{
                     "elapsed_ns": 115, "fragmentation_probes_per_second": 86_956,
                     "request_count": 10, "allocation_count": 522,
                     "eviction_count": 0, "update_count": 0, "checksum": 456,
                     "allocator_fragmentation_at_staged_holes": {
                         "live_allocations": 256, "live_bytes": 2_500_000,
-                        "span_fragmented_free_bytes": 1_000_000}}]},
+                        "span_fragmented_free_bytes": 1_000_000},
+                    "payload_capacity_slack_sample": {
+                        "allocation_count": 512, "requested_bytes": 10_000,
+                        "usable_payload_bytes": 10_256, "payload_capacity_slack_bytes": 256}}]},
             ],
         }
         benchmark_study.validate_result(result, "fragmentation",
                                         ["system_malloc", "memguard", "memguard_thread_cache"],
                                         iterations=10, threads=1, repeats=1)
+        result["results"][1]["runs"][0]["payload_capacity_slack_sample"]["payload_capacity_slack_bytes"] = 0
+        with self.assertRaisesRegex(ValueError, "payload-capacity slack"):
+            benchmark_study.validate_result(result, "fragmentation",
+                                            ["system_malloc", "memguard", "memguard_thread_cache"],
+                                            iterations=10, threads=1, repeats=1)
 
     def test_rejects_fragmentation_counters_for_system_allocator(self):
         result = {
@@ -204,6 +218,27 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
         self.assertEqual(summary["maximum_per_second"], 30.0)
         self.assertEqual(summary["max_over_min"], 3.0)
         self.assertIn("coefficient_of_variation", summary)
+
+    def test_summary_includes_payload_capacity_slack(self):
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            benchmark_study._write_summary(Path(temporary_directory), [{
+                "workload": "fragmentation", "threads": 1, "result": {"results": [{
+                    "allocator": "system_malloc", "protection_profile": None, "runs": [{
+                        "fragmentation_probes_per_second": 10.0,
+                        "payload_capacity_slack_sample": {
+                            "requested_bytes": 1000, "payload_capacity_slack_bytes": 32},
+                        "process_memory": {}, "allocator_memory": {},
+                    }],
+                }]},
+            }], "Linux")
+            summary = json.loads((Path(temporary_directory) / "summary.json").read_text())
+            text = (Path(temporary_directory) / "summary.md").read_text()
+        self.assertEqual(summary["rows"][0]["payload_capacity_slack_sample_available_repeats"], 1)
+        self.assertEqual(summary["rows"][0]["payload_capacity_slack_bytes_median"], 32)
+        self.assertIn("Payload slack bytes", text)
 
     def test_summary_reports_cache_on_off_throughput_ratio(self):
         import json

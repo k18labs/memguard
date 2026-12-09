@@ -1,12 +1,20 @@
 #include "allocator_backend.hpp"
 
 #include "memguard/alloc/allocator.hpp"
+#include "memguard_usable_size.hpp"
 
 #include <algorithm>
 #include <bit>
 #include <cstring>
 #include <cstdlib>
 #include <iterator>
+#ifndef _WIN32
+#if defined(__linux__)
+#include <malloc.h>
+#endif
+#else
+#include <malloc.h>
+#endif
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -52,6 +60,29 @@ bool system_deallocate(void* const pointer, std::size_t, const std::size_t align
 #endif
     std::free(pointer);
     return true;
+}
+
+bool system_usable_payload_capacity(void* const pointer, const std::size_t alignment,
+                                    std::size_t* const capacity) noexcept {
+    if (pointer == nullptr || capacity == nullptr) return false;
+#ifdef _WIN32
+    const auto usable = alignment > kNativeMallocAlignment
+        ? _aligned_msize(pointer, alignment, 0) : _msize(pointer);
+    if (usable == static_cast<std::size_t>(-1)) return false;
+    *capacity = usable;
+    return true;
+#elif defined(__linux__)
+    *capacity = malloc_usable_size(pointer);
+    return *capacity != 0;
+#else
+    static_cast<void>(alignment);
+    return false;
+#endif
+}
+
+bool memguard_usable_payload_capacity(void* const pointer, std::size_t,
+                                      std::size_t* const capacity) noexcept {
+    return alloc::benchmark_internal::usable_payload_capacity(pointer, capacity);
 }
 
 void* system_reallocate(void* const pointer, const std::size_t old_size, const std::size_t new_size,
@@ -142,10 +173,10 @@ bool memguard_shutdown(AllocatorMemoryStats* const statistics) noexcept {
 }
 
 constexpr AllocatorAdapter kAdapters[]{
-    {"system_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown, nullptr, system_reallocate},
-    {"memguard", memguard_version, memguard_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "performance"},
-    {"memguard_thread_cache", memguard_version, memguard_thread_cache_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "performance"},
-    {"memguard_balanced", memguard_version, memguard_balanced_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "balanced"},
+    {"system_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown, nullptr, system_reallocate, {}, system_usable_payload_capacity},
+    {"memguard", memguard_version, memguard_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "performance", memguard_usable_payload_capacity},
+    {"memguard_thread_cache", memguard_version, memguard_thread_cache_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "performance", memguard_usable_payload_capacity},
+    {"memguard_balanced", memguard_version, memguard_balanced_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "balanced", memguard_usable_payload_capacity},
 };
 #if defined(__linux__)
 // These worker-only adapter records call malloc/free after the selected replacement is preloaded.
