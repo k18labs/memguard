@@ -50,7 +50,7 @@ memguard symbolize REPORT.sarif --module-base 0xBASE=IMAGE [--module-base 0xBASE
 
 Each mapping names a module base found in the report and the local executable or debug-symbol image to use for that module. The user can provide multiple mappings for applications that use shared libraries. The command does not guess module files or resolve paths from report contents. It computes each module-relative address with checked arithmetic, resolves functions and source lines when the corresponding local debug data exists, and retains an unresolved entry otherwise. Without `--output`, it writes the symbolization result to standard output; with it, it atomically writes a separate JSON result and leaves the source report untouched.
 
-The result includes a schema version, source report format, module base, relative offset, raw address, resolution status, and any available function/file/line fields. Local paths are omitted unless a future explicit output option is designed. Output and parsing remain bounded by the existing report cap and a documented result cap.
+The result includes a schema version, source report format, module base, relative offset, raw address, resolution status, and any available function/file/line fields. Local paths are omitted unless a future explicit output option is designed. Source reports and generated results are each capped at 1 MiB.
 
 ### Platform implementation
 
