@@ -46,13 +46,16 @@ jobs:
 
       - name: Run bounded repeated study
         shell: bash
+        env:
+          SCUDO_AVAILABLE: ${{ steps.scudo.outputs.available }}
+          SCUDO_RUNTIME: ${{ steps.scudo.outputs.runtime }}
         run: |
           args=(
             --cli out/build/benchmark-study/memguard
             --output-dir out/benchmark-study
           )
-          if [[ "${{ steps.scudo.outputs.available }}" == "true" ]]; then
-            args+=(--scudo-library '${{ steps.scudo.outputs.runtime }}')
+          if [[ "${SCUDO_AVAILABLE:-false}" == "true" ]]; then
+            args+=(--scudo-library "$SCUDO_RUNTIME")
           fi
           python3 scripts/run_benchmark_study.py "${args[@]}"
 
