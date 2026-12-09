@@ -193,6 +193,11 @@ int main(const int argc, char** const argv) {
                     record.allocator_fragmentation_stage.available == 1 &&
                     record.allocator_fragmentation_stage.live_allocations == 256,
                 "measure staged fragmentation with the thread cache enabled");
+    request.allocator = "memguard_balanced";
+    ok &= check(launch_benchmark_worker(cli, request, 15s, {}, &record) == Result::success &&
+                    record.allocator_fragmentation_stage.available == 1 &&
+                    record.allocator_fragmentation_stage.live_allocations == 256,
+                "measure staged fragmentation with the balanced profile");
     if (sqlite_workload_available()) {
         request.workload = "sqlite";
         request.allocator = "system_malloc";
