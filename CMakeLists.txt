@@ -97,7 +97,8 @@ if(MEMGUARD_ENABLE_FAULT_NOTIFICATIONS)
     endif()
 endif()
 
-add_executable(memguard_cli src/cli/main.cpp src/cli/launcher.cpp src/cli/process_memory.cpp)
+add_executable(memguard_cli src/cli/main.cpp src/cli/launcher.cpp src/cli/process_memory.cpp
+    src/cli/symbolization_report.cpp)
 set_target_properties(memguard_cli PROPERTIES OUTPUT_NAME memguard)
 target_compile_features(memguard_cli PRIVATE cxx_std_20)
 target_link_libraries(memguard_cli PRIVATE memguard::core)
@@ -280,6 +281,11 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_test(NAME memguard.cli.benchmark_invalid_workload
         COMMAND memguard_cli benchmark --workload unsupported)
     set_tests_properties(memguard.cli.benchmark_invalid_workload PROPERTIES WILL_FAIL TRUE)
+    add_executable(memguard_symbolization_report_test tests/cli/symbolization_report_test.cpp
+        src/cli/symbolization_report.cpp)
+    target_link_libraries(memguard_symbolization_report_test PRIVATE memguard::core)
+    add_test(NAME memguard.cli.symbolization_report COMMAND memguard_symbolization_report_test)
+
     add_test(NAME memguard.cli.inspect_report
         COMMAND memguard_cli inspect ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/reports/sample.json)
     add_test(NAME memguard.cli.inspect_report_with_stack
