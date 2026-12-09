@@ -175,6 +175,44 @@ int main(void) {
     assert(remove("memguard-c-abi-output-blocker/memguard-report.json") == 0);
     assert(remove_directory("memguard-c-abi-output-blocker") == 0);
 
+#if defined(__linux__)
+    /* Exercise cleanup when the temporary file was written but rename fails. */
+    const char *rename_output = "memguard-c-abi-rename-failure";
+    const char *rename_target = "memguard-c-abi-rename-failure/memguard-report.json";
+    const char *rename_sentinel = "memguard-c-abi-rename-failure/memguard-report.json/keep";
+    assert(mkdir(rename_output, S_IRUSR | S_IWUSR | S_IXUSR) == 0);
+    assert(mkdir(rename_target, S_IRUSR | S_IWUSR | S_IXUSR) == 0);
+    FILE *sentinel = fopen(rename_sentinel, "wb");
+    assert(sentinel != NULL);
+    assert(fwrite("old", 1, 3, sentinel) == 3);
+    assert(fclose(sentinel) == 0);
+    assert(mg_config_load_toml(config,
+        "schema_version = 1\n[runtime]\nprofile = \"balanced\"\n"
+        "[diagnostics]\noutput = \"./memguard-c-abi-rename-failure\"\n") == MG_STATUS_OK);
+    assert(mg_initialize(config) == MG_STATUS_OK);
+    assert(mg_flush_reports() == MG_STATUS_IO_ERROR);
+    assert(mg_shutdown() == MG_STATUS_OK);
+    sentinel = fopen(rename_sentinel, "rb");
+    assert(sentinel != NULL);
+    char sentinel_contents[4] = {0};
+    assert(fread(sentinel_contents, 1, sizeof(sentinel_contents), sentinel) == 3);
+    assert(fclose(sentinel) == 0);
+    assert(memcmp(sentinel_contents, "old", 3) == 0);
+    DIR *rename_directory = opendir(rename_output);
+    assert(rename_directory != NULL);
+    int rename_temporary_found = 0;
+    while ((entry = readdir(rename_directory)) != NULL) {
+        if (strstr(entry->d_name, "memguard-report.json.tmp.") == entry->d_name) {
+            rename_temporary_found = 1;
+        }
+    }
+    assert(closedir(rename_directory) == 0);
+    assert(rename_temporary_found == 0);
+    assert(remove(rename_sentinel) == 0);
+    assert(remove_directory(rename_target) == 0);
+    assert(remove_directory(rename_output) == 0);
+#endif
+
     assert(mg_config_load_toml(config,
         "schema_version = 1\n[runtime]\nprofile = \"balanced\"\n"
         "[diagnostics]\nformat = \"sarif\"\noutput = \"./memguard-c-abi-sarif\"\n") == MG_STATUS_OK);
