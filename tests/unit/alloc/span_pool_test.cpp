@@ -131,6 +131,29 @@ void test_capacity_and_clear_rules() {
            "clear resets arena resources and live counts");
 }
 
+void test_fast_shard_pool_capacity_and_metadata_size() {
+    using memguard::alloc::FastSpanPool;
+    static_assert(FastSpanPool::kMaximumLeases == 1'024);
+    static_assert(sizeof(FastSpanPool) < 128 * 1024,
+                  "fast span pool metadata must stay below 128 KiB per shard");
+
+    FastSpanPool pool;
+    std::vector<memguard::alloc::SpanToken> tokens;
+    tokens.reserve(FastSpanPool::kMaximumLeases);
+    for (std::size_t index = 0; index < FastSpanPool::kMaximumLeases; ++index) {
+        memguard::alloc::SpanToken token{};
+        expect(pool.allocate(64, &token) != nullptr,
+               "fast shard pool supports every owner slot concurrently");
+        tokens.push_back(token);
+    }
+    memguard::alloc::SpanToken extra{};
+    expect(pool.allocate(64, &extra) == nullptr,
+           "fast shard span lease capacity is bounded to its owner slots");
+    for (const auto& token : tokens) expect(pool.release(token), "fast shard lease releases");
+    expect(pool.active_count() == 0 && pool.clear(),
+           "fast shard span pool can be reused after reaching capacity");
+}
+
 } // namespace
 
 int main() {
@@ -139,6 +162,7 @@ int main() {
     test_free_space_fragmentation_statistics();
     test_tokens_reject_invalid_stale_and_duplicate_release();
     test_capacity_and_clear_rules();
+    test_fast_shard_pool_capacity_and_metadata_size();
     if (failures != 0) {
         std::cerr << failures << " span pool assertion(s) failed\n";
         return 1;

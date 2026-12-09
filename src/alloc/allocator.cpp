@@ -37,6 +37,7 @@ constexpr std::size_t kFastSlotsPerShard = kFastSlotCount / kFastShardCount;
 constexpr std::size_t kFastMaximumSpanRequestBytes = 128 * 1024;
 static_assert(platform::kFaultRegionRegistryCapacity == meta::kMaximumRecords);
 static_assert(kFastSlotCount % kFastShardCount == 0);
+static_assert(FastSpanPool::kMaximumLeases >= kFastSlotsPerShard);
 
 struct AllocationSlot {
     platform::VirtualRegion region;
@@ -62,7 +63,7 @@ struct AllocationSlot {
 struct FastShard {
     std::mutex mutex;
     SlabPool slabs;
-    SpanPool spans;
+    FastSpanPool spans;
     std::array<std::size_t, kFastSlotsPerShard> free_slots{};
     std::size_t free_slot_count{0};
 };

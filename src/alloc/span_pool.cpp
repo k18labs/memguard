@@ -22,7 +22,8 @@ bool checked_add_u32(const std::uint32_t left,
 
 } // namespace
 
-SpanPool::~SpanPool() {
+template<std::size_t MaximumLeases, std::size_t MaximumArenas>
+BasicSpanPool<MaximumLeases, MaximumArenas>::~BasicSpanPool() {
     for (auto& arena : arenas_) {
         if (arena.in_use) {
             static_cast<void>(platform::release(&arena.region));
@@ -31,7 +32,9 @@ SpanPool::~SpanPool() {
     }
 }
 
-bool SpanPool::create_arena(const std::size_t index) noexcept {
+template<std::size_t MaximumLeases, std::size_t MaximumArenas>
+bool BasicSpanPool<MaximumLeases, MaximumArenas>::create_arena(
+    const std::size_t index) noexcept {
     auto& arena = arenas_[index];
     if (!platform::reserve(kArenaBytes, &arena.region)) return false;
     if (arena.region.size() != kArenaBytes || !platform::commit(arena.region, 0, kArenaBytes)) {
@@ -49,7 +52,8 @@ bool SpanPool::create_arena(const std::size_t index) noexcept {
     return true;
 }
 
-std::size_t SpanPool::find_free_lease() noexcept {
+template<std::size_t MaximumLeases, std::size_t MaximumArenas>
+std::size_t BasicSpanPool<MaximumLeases, MaximumArenas>::find_free_lease() noexcept {
     for (std::size_t index = 0; index < leases_.size(); ++index) {
         auto& lease = leases_[index];
         if (lease.active || lease.retired) continue;
@@ -62,8 +66,10 @@ std::size_t SpanPool::find_free_lease() noexcept {
     return leases_.size();
 }
 
-void* SpanPool::allocate(const std::size_t required_bytes,
-                         SpanToken* const token) noexcept {
+template<std::size_t MaximumLeases, std::size_t MaximumArenas>
+void* BasicSpanPool<MaximumLeases, MaximumArenas>::allocate(
+    const std::size_t required_bytes,
+    SpanToken* const token) noexcept {
     if (token == nullptr) return nullptr;
     *token = SpanToken{};
     if (required_bytes == 0 || required_bytes > kArenaBytes ||
@@ -119,9 +125,11 @@ void* SpanPool::allocate(const std::size_t required_bytes,
     return nullptr;
 }
 
-bool SpanPool::insert_free_range(Arena& arena,
-                                 const std::uint32_t offset,
-                                 const std::uint32_t length) noexcept {
+template<std::size_t MaximumLeases, std::size_t MaximumArenas>
+bool BasicSpanPool<MaximumLeases, MaximumArenas>::insert_free_range(
+    Arena& arena,
+    const std::uint32_t offset,
+    const std::uint32_t length) noexcept {
     if (length == 0 || offset > kArenaBytes || length > kArenaBytes - offset) return false;
 
     std::size_t index = 0;
@@ -176,7 +184,9 @@ bool SpanPool::insert_free_range(Arena& arena,
     return true;
 }
 
-bool SpanPool::release(const SpanToken& token) noexcept {
+template<std::size_t MaximumLeases, std::size_t MaximumArenas>
+bool BasicSpanPool<MaximumLeases, MaximumArenas>::release(
+    const SpanToken& token) noexcept {
     const auto lease_index = static_cast<std::size_t>(token.lease_index);
     const auto arena_index = static_cast<std::size_t>(token.arena_index);
     if (lease_index >= leases_.size() || arena_index >= arenas_.size() ||
@@ -199,7 +209,8 @@ bool SpanPool::release(const SpanToken& token) noexcept {
     return true;
 }
 
-bool SpanPool::clear() noexcept {
+template<std::size_t MaximumLeases, std::size_t MaximumArenas>
+bool BasicSpanPool<MaximumLeases, MaximumArenas>::clear() noexcept {
     if (active_count_ != 0) return false;
     bool success = true;
     for (auto& arena : arenas_) {
@@ -217,13 +228,16 @@ bool SpanPool::clear() noexcept {
     return success;
 }
 
-std::size_t SpanPool::arena_count() const noexcept {
+template<std::size_t MaximumLeases, std::size_t MaximumArenas>
+std::size_t BasicSpanPool<MaximumLeases, MaximumArenas>::arena_count() const noexcept {
     std::size_t count = 0;
     for (const auto& arena : arenas_) count += arena.in_use ? 1 : 0;
     return count;
 }
 
-bool SpanPool::statistics(SpanPoolStatistics* const result) const noexcept {
+template<std::size_t MaximumLeases, std::size_t MaximumArenas>
+bool BasicSpanPool<MaximumLeases, MaximumArenas>::statistics(
+    SpanPoolStatistics* const result) const noexcept {
     if (result == nullptr) return false;
     SpanPoolStatistics current{};
     for (const auto& arena : arenas_) {
@@ -239,5 +253,8 @@ bool SpanPool::statistics(SpanPoolStatistics* const result) const noexcept {
     *result = current;
     return true;
 }
+
+template class BasicSpanPool<16'384, 8>;
+template class BasicSpanPool<1'024, 8>;
 
 } // namespace memguard::alloc
