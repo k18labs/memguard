@@ -39,12 +39,14 @@
 - Modify: `.github/workflows/ci.yml`
 - Modify: `CMakeLists.txt` only where ARM64 test registration requires a platform guard
 
-- [ ] Add a native test proving an AArch64 ELF fixture is accepted and an unrelated ELF machine is rejected.
-- [ ] Run the new test on x64 first and confirm architecture-specific expected behavior.
-- [ ] Accept `EM_AARCH64` in ELF validation without relaxing file type, program-header, or dynamic-link checks.
-- [ ] Add an `ubuntu-24.04-arm` job with optional benchmark allocators off; build and run the full CTest suite and native Rust tests.
-- [ ] Keep symbolization marked unavailable on ARM64 and verify its CLI tests pass in that mode.
-- [ ] Commit the Linux ARM64 task after its native hosted run passes.
+- [x] Add a native test proving an AArch64 ELF fixture is accepted and an unrelated ELF machine is rejected.
+- [x] Run the new test on x64 first and confirm architecture-specific expected behavior.
+- [x] Accept `EM_AARCH64` in ELF validation without relaxing file type, program-header, or dynamic-link checks.
+- [x] Add an `ubuntu-24.04-arm` job with optional benchmark allocators off; build and run the full CTest suite and native Rust tests.
+- [x] Keep symbolization marked unavailable on ARM64 and verify its CLI tests pass in that mode.
+- [x] Commit the Linux ARM64 task after its native hosted run passes.
+
+**Native result:** [CI run 48236417620](https://github.com/k18labs/memguard/actions/runs/48236417620) passed on `ubuntu-24.04-arm`; build, all 61 ARM64 CTest tests, benchmark schema smoke, default Rust integration, and `global-allocator` Rust integration passed. The existing Linux x64 and Windows x64 jobs passed in the same workflow.
 
 ### Task 2: Enable Windows ARM64 native CI and launcher support
 
