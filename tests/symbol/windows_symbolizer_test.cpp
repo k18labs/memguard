@@ -1,0 +1,108 @@
+#include "symbolizer.hpp"
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+#include <iostream>
+#include <limits>
+
+int memguard_symbol_data_fixture = 9;
+
+#ifdef MEMGUARD_MISMATCHED_PDB_FIXTURE
+#define MEMGUARD_FIXTURE_SOURCE "C:/private/memguard-build/windows_mismatched_pdb_fixture.cpp"
+#else
+#define MEMGUARD_FIXTURE_SOURCE "C:/private/memguard-build/windows_symbolizer_fixture.cpp"
+#endif
+#line 200 MEMGUARD_FIXTURE_SOURCE
+extern "C" __declspec(noinline) int memguard_symbol_fixture(int value) {
+    return value + 1;
+}
+#line 15 "windows_symbolizer_test.cpp"
+
+int main(int argc, char* argv[]) {
+    using memguard::symbol::SymbolizationStatus;
+    using memguard::symbol::symbolize_image;
+    if (argc != 4 || !std::filesystem::is_regular_file(argv[2]) || !std::filesystem::is_regular_file(argv[3])) {
+        std::cerr << "expected the fixture PE, its adjacent PDB, and an unrelated PDB\n";
+        return 1;
+    }
+
+    const auto runtime_base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    const auto runtime_address = reinterpret_cast<std::uintptr_t>(&memguard_symbol_fixture);
+    if (runtime_base == 0 || runtime_address <= runtime_base ||
+        memguard_symbol_fixture(memguard_symbol_data_fixture) != 10) {
+        std::cerr << "could not identify the fixture's loaded module\n";
+        return 1;
+    }
+    constexpr std::uint64_t reported_base = 0x700000000000;
+    const auto reported_address = reported_base + (runtime_address - runtime_base);
+    for (const char* image : {argv[1], argv[2]}) {
+        const auto resolved = symbolize_image(image, reported_base, reported_address);
+        if (resolved.status != SymbolizationStatus::resolved ||
+            resolved.function != "memguard_symbol_fixture" ||
+            resolved.file != "windows_symbolizer_fixture.cpp" || resolved.line < 200 || resolved.line > 201) {
+            std::cerr << image << ": expected the fixture function and source basename at line 200 or 201; "
+                      << "got status " << static_cast<int>(resolved.status) << ", function " << resolved.function
+                      << ", file " << resolved.file << ", line " << resolved.line << '\n';
+            return 1;
+        }
+    }
+    const auto wrong_pdb = symbolize_image(argv[3], reported_base, reported_address);
+    if (wrong_pdb.status != SymbolizationStatus::resolved ||
+        wrong_pdb.file != "windows_mismatched_pdb_fixture.cpp") {
+        std::cerr << "the unrelated PDB must have different line data at the same offset\n";
+        return 1;
+    }
+
+    // Keep the original PDB reachable at its embedded build path. A copy of
+    // the PE without its sidecar must never inherit the original PDB.
+    const auto isolated_directory = std::filesystem::path(argv[1]).parent_path() / L"fixture-without-pdb";
+    std::filesystem::create_directories(isolated_directory);
+    const auto isolated_image = isolated_directory / std::filesystem::path(argv[1]).filename();
+    const auto isolated_pdb = isolated_directory / std::filesystem::path(argv[2]).filename();
+    std::filesystem::remove(isolated_pdb);
+    std::filesystem::copy_file(argv[1], isolated_image, std::filesystem::copy_options::overwrite_existing);
+    const auto missing_pdb = symbolize_image(isolated_image, reported_base, reported_address);
+    std::filesystem::copy_file(argv[3], isolated_pdb);
+    const auto mismatched_pdb = symbolize_image(isolated_image, reported_base, reported_address);
+    std::filesystem::remove(isolated_pdb);
+    std::filesystem::remove(isolated_image);
+    if (missing_pdb.status != SymbolizationStatus::unresolved ||
+        !missing_pdb.function.empty() || !missing_pdb.file.empty() || missing_pdb.line != 0) {
+        std::cerr << "the PE copy without an adjacent PDB must stay unresolved\n";
+        return 1;
+    }
+    if (mismatched_pdb.status != SymbolizationStatus::unresolved ||
+        !mismatched_pdb.function.empty() || !mismatched_pdb.file.empty() || mismatched_pdb.line != 0) {
+        std::cerr << "the PE copy with an unrelated PDB under the expected filename must stay unresolved\n";
+        return 1;
+    }
+
+    if (symbolize_image(argv[1], reported_base, reported_base - 1).status != SymbolizationStatus::invalid ||
+        symbolize_image(argv[1], reported_base, reported_base + 0x40000000).status !=
+            SymbolizationStatus::invalid ||
+        symbolize_image(argv[1], reported_base, std::numeric_limits<std::uint64_t>::max()).status !=
+            SymbolizationStatus::invalid) {
+        std::cerr << "underflow and out-of-image offsets must be invalid\n";
+        return 1;
+    }
+    if (symbolize_image(argv[1], 0, reported_address).status != SymbolizationStatus::unresolved) {
+        std::cerr << "an unknown module must stay unresolved\n";
+        return 1;
+    }
+    if (symbolize_image(isolated_image, reported_base, reported_address).status != SymbolizationStatus::unresolved) {
+        std::cerr << "a missing image must stay unresolved\n";
+        return 1;
+    }
+    const auto data_offset = reinterpret_cast<std::uintptr_t>(&memguard_symbol_data_fixture) - runtime_base;
+    for (const auto offset : {std::uint64_t{0}, data_offset}) {
+        const auto no_symbols = symbolize_image(argv[2], reported_base, reported_base + offset);
+        if (no_symbols.status != SymbolizationStatus::unresolved) {
+            std::cerr << "an address without code must stay unresolved; got function " << no_symbols.function
+                      << ", file " << no_symbols.file << ", line " << no_symbols.line << '\n';
+            return 1;
+        }
+    }
+    return 0;
+}

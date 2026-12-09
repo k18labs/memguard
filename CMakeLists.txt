@@ -104,6 +104,21 @@ target_compile_features(memguard_cli PRIVATE cxx_std_20)
 target_link_libraries(memguard_cli PRIVATE memguard::core)
 if(WIN32)
     target_link_libraries(memguard_cli PRIVATE Psapi)
+    include(CheckCXXSourceCompiles)
+    check_cxx_source_compiles("
+        #if defined(_M_ARM64EC) || (!defined(_M_X64) && !defined(__x86_64__))
+        #error The Windows symbolizer requires x86-64.
+        #endif
+        int main() { return 0; }
+    " MEMGUARD_WINDOWS_X64)
+    if(MEMGUARD_WINDOWS_X64)
+        add_library(memguard_windows_symbolizer OBJECT src/symbol/windows_symbolizer.cpp)
+        target_compile_features(memguard_windows_symbolizer PUBLIC cxx_std_20)
+        target_include_directories(memguard_windows_symbolizer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/symbol)
+        target_link_libraries(memguard_windows_symbolizer PUBLIC dbghelp)
+        target_link_libraries(memguard_cli PRIVATE memguard_windows_symbolizer)
+        target_compile_definitions(memguard_cli PRIVATE MEMGUARD_HAS_WINDOWS_SYMBOLIZATION)
+    endif()
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(PkgConfig QUIET)
@@ -324,6 +339,29 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
                 COMMAND ${fixture} "$<TARGET_FILE:${fixture}>.stripped"
                     "$<TARGET_FILE:${fixture}>.debug" "$<TARGET_FILE:${fixture}>.dwarf-only")
         endforeach()
+    endif()
+    if(TARGET memguard_windows_symbolizer AND (MSVC OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang"))
+        foreach(fixture memguard_windows_symbolizer_test memguard_windows_mismatched_pdb)
+            add_executable(${fixture} tests/symbol/windows_symbolizer_test.cpp)
+            if(MSVC)
+                set_target_properties(${fixture} PROPERTIES MSVC_DEBUG_INFORMATION_FORMAT Embedded)
+                target_compile_options(${fixture} PRIVATE /Od)
+                target_link_options(${fixture} PRIVATE /DEBUG:FULL /INCREMENTAL:NO)
+                set(${fixture}_pdb "$<TARGET_PDB_FILE:${fixture}>")
+            else()
+                set(${fixture}_pdb "${CMAKE_CURRENT_BINARY_DIR}/${fixture}-$<CONFIG>.pdb")
+                target_compile_options(${fixture} PRIVATE -O0 -g -gcodeview)
+                target_link_options(${fixture} PRIVATE "LINKER:--pdb=${${fixture}_pdb}")
+            endif()
+            target_link_libraries(${fixture} PRIVATE memguard_windows_symbolizer)
+        endforeach()
+        target_compile_definitions(memguard_windows_mismatched_pdb PRIVATE MEMGUARD_MISMATCHED_PDB_FIXTURE)
+        add_dependencies(memguard_windows_symbolizer_test memguard_windows_mismatched_pdb)
+        add_test(NAME memguard.symbol.windows
+            COMMAND memguard_windows_symbolizer_test "$<TARGET_FILE:memguard_windows_symbolizer_test>"
+                "${memguard_windows_symbolizer_test_pdb}" "${memguard_windows_mismatched_pdb_pdb}")
+        set_tests_properties(memguard.symbol.windows PROPERTIES
+            ENVIRONMENT "_NT_SYMBOL_PATH=$<TARGET_FILE_DIR:memguard_windows_symbolizer_test>")
     endif()
 
     add_executable(memguard_symbolization_report_test tests/cli/symbolization_report_test.cpp
