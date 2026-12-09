@@ -274,3 +274,101 @@ jobs:
           path: out/benchmark-study-windows/
           if-no-files-found: error
           retention-days: 30
+
+  allocator-counter-comparison:
+    name: Allocator counter before/after (${{ matrix.os }})
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'benchmark-study')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Test comparison validation and summary helpers
+        run: python -m unittest tests.scripts.test_counter_comparison
+
+      - name: Add before and after worktrees (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          git worktree add --detach out/counter-before-source a7676261fd67569c5ae1f9e8f78bb85f1a406f0c
+          git worktree add --detach out/counter-after-source 4e1559e334dd1c867a7a33952b2f5a1f06f1a60e
+
+      - name: Add before and after worktrees (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          git worktree add --detach out/counter-before-source a7676261fd67569c5ae1f9e8f78bb85f1a406f0c
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git worktree add --detach out/counter-after-source 4e1559e334dd1c867a7a33952b2f5a1f06f1a60e
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Configure and build both revisions (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          for revision in before after; do
+            cmake -S "out/counter-${revision}-source" -B "out/counter-${revision}-build" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release -DMEMGUARD_BUILD_TESTS=OFF -DBUILD_TESTING=OFF \
+              -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
+            cmake --build "out/counter-${revision}-build" --target memguard_cli --parallel 2
+          done
+
+      - name: Configure and build both revisions (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($revision in @('before', 'after')) {
+            cmake -S "out/counter-$revision-source" -B "out/counter-$revision-build" -A x64 `
+              -DMEMGUARD_BUILD_TESTS=OFF -DMEMGUARD_ENABLE_FAULT_NOTIFICATIONS=OFF `
+              -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            cmake --build "out/counter-$revision-build" --config Release --target memguard_cli --parallel 2
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Run same-host repeated comparison (Linux)
+        if: runner.os == 'Linux'
+        env:
+          CXX: c++
+        shell: bash
+        run: |
+          compiler="$(c++ --version | head -n 1)"
+          python scripts/compare_allocator_revisions.py \
+            --before-cli out/counter-before-build/memguard \
+            --after-cli out/counter-after-build/memguard \
+            --before-commit a7676261fd67569c5ae1f9e8f78bb85f1a406f0c \
+            --after-commit 4e1559e334dd1c867a7a33952b2f5a1f06f1a60e \
+            --output-dir out/benchmark-counter-comparison \
+            --compiler-description "$compiler" --repeats 7 --worker-counts 1 4
+
+      - name: Run same-host repeated comparison (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python scripts/compare_allocator_revisions.py `
+            --before-cli out/counter-before-build/Release/memguard.exe `
+            --after-cli out/counter-after-build/Release/memguard.exe `
+            --before-commit a7676261fd67569c5ae1f9e8f78bb85f1a406f0c `
+            --after-commit 4e1559e334dd1c867a7a33952b2f5a1f06f1a60e `
+            --output-dir out/benchmark-counter-comparison `
+            --compiler-description "CMake default compiler for windows-2022" --repeats 7 --worker-counts 1 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload counter comparison results
+        if: always() && hashFiles('out/benchmark-counter-comparison/**') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: memguard-counter-comparison-${{ matrix.os }}-${{ github.run_id }}
+          path: out/benchmark-counter-comparison/
+          if-no-files-found: error
+          retention-days: 30
