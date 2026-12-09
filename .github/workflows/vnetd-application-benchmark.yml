@@ -1,0 +1,95 @@
+name: vNET daemon application benchmark
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vnetd-linux-x64:
+    name: Native Linux x64 vNET daemon
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout Memguard
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Checkout vNET benchmark source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: k18labs/vNET
+          ref: 200caf16b2a347992933782493a7bd72775bf198
+          path: vnet
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        with:
+          rust-src-dir: vnet
+      - name: Build Memguard shared library
+        run: |
+          cmake -S . -B out/build/vnetd-benchmark -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=OFF \
+            -DMEMGUARD_BUILD_TESTS=OFF \
+            -DMEMGUARD_BUILD_EXAMPLES=OFF \
+            -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/out/memguard-install"
+          cmake --build out/build/vnetd-benchmark --parallel 2
+          cmake --install out/build/vnetd-benchmark
+          echo "MEMGUARD_LIB_DIR=$GITHUB_WORKSPACE/out/memguard-install/lib" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$GITHUB_WORKSPACE/out/memguard-install/lib" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-L native=$GITHUB_WORKSPACE/out/memguard-install/lib" >> "$GITHUB_ENV"
+      - name: Build system-allocator daemon
+        working-directory: vnet
+        run: |
+          cargo build --locked --release -p vnet-cli --bin vnetd
+          mkdir -p ../out/vnetd-benchmark
+          cp target/release/vnetd ../out/vnetd-benchmark/vnetd-system
+      - name: Build Memguard Balanced daemon
+        working-directory: vnet
+        run: |
+          cargo build --locked --release -p vnet-cli --bin vnetd --features vnet-cli/memguard
+          cp target/release/vnetd ../out/vnetd-benchmark/vnetd-memguard
+      - name: Run five paired API measurements
+        env:
+          MEMGUARD_BENCHMARK_PROFILE: Balanced
+          MEMGUARD_NATIVE_LIBRARY: ${{ github.workspace }}/out/memguard-install/lib/libmemguard.so
+          MEMGUARD_BENCHMARK_RUNTIME: native-linux-github-hosted
+        run: |
+          python3 scripts/benchmark_vnetd_api.py \
+            --system-binary out/vnetd-benchmark/vnetd-system \
+            --memguard-binary out/vnetd-benchmark/vnetd-memguard \
+            --output out/vnetd-benchmark/results.json \
+            --pairs 5 --workers 4 --requests-per-worker 1000
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          path = Path("out/vnetd-benchmark/results.json")
+          result = json.loads(path.read_text())
+          result["source_revisions"] = {
+              "memguard": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+              "vnet": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd="vnet", text=True).strip(),
+          }
+          path.write_text(json.dumps(result, indent=2) + "\n")
+          PY
+      - name: Prepare raw evidence without runtime secrets or state
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          source = Path("out/vnetd-benchmark")
+          destination = Path("out/vnetd-benchmark-artifact")
+          destination.mkdir(parents=True, exist_ok=True)
+          for path in source.rglob("*"):
+              if path.is_file() and (path.name == "results.json" or path.name == "vnetd.log"):
+                  target = destination / path.relative_to(source)
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(path, target)
+          PY
+      - name: Upload raw results and process logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: vnetd-linux-x64-${{ github.run_id }}
+          path: out/vnetd-benchmark-artifact/
+          if-no-files-found: warn
+          retention-days: 90
