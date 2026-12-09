@@ -2,6 +2,7 @@
 
 #include <array>
 #include <iostream>
+#include <span>
 #include <string>
 
 namespace {
@@ -11,6 +12,38 @@ void expect(bool condition, const char* message) {
         std::cerr << "FAIL: " << message << '\n';
         ++failures;
     }
+}
+void test_stack_result_properties() {
+    using namespace memguard::trace;
+    Event event{EventType::INVALID_FREE, EventSeverity::critical,
+                EventConfidence::confirmed, EventAction::terminate, 123, 8, 16, 32};
+    event.stack_depth = 3;
+    event.stack_trace = {0x1234, 0x5678, 0xabcdef};
+    event.stack_module_bases = {0x1000, 0, 0xabc000, 0x7890};
+
+    std::string sarif;
+    expect(memguard::report::build_sarif_report(std::span(&event, 1), "balanced", 0, 16384,
+                                                &sarif),
+           "a SARIF result with stack frames and module bases can be built");
+    expect(sarif.find("\"stack_trace\":[\"0x1234\",\"0x5678\",\"0xabcdef\"]") !=
+               std::string::npos,
+           "SARIF retains the raw stack trace");
+    expect(sarif.find("\"stack_module_bases\":[\"0x1000\",\"0x0\",\"0xabc000\"]}}") !=
+               std::string::npos,
+           "SARIF result properties contain exactly one base per active frame");
+
+    std::string exact_limit_report;
+    expect(memguard::report::build_sarif_report(std::span(&event, 1), "balanced", 0,
+                                                sarif.size(), &exact_limit_report) &&
+               exact_limit_report == sarif,
+           "a stack-bearing SARIF report fits its exact byte limit");
+
+    event.stack_module_bases.fill(0);
+    expect(memguard::report::build_sarif_report(std::span(&event, 1), "balanced", 0, 16384,
+                                                &sarif),
+           "SARIF can report captured frames without known module bases");
+    expect(sarif.find("\"stack_module_bases\":[\"0x0\",\"0x0\",\"0x0\"]") != std::string::npos,
+           "SARIF includes zero placeholders when every frame is unresolved");
 }
 }
 
@@ -39,6 +72,12 @@ int main() {
     expect(sarif.find("absolute_path") == std::string::npos &&
                sarif.find("memory_contents") == std::string::npos,
            "SARIF excludes paths and memory contents");
+
+    expect(sarif.find("\"stack_trace\":") == std::string::npos &&
+               sarif.find("\"stack_module_bases\":") == std::string::npos,
+           "SARIF results without captured frames omit both stack fields");
+
+    test_stack_result_properties();
 
     std::string unchanged = "keep";
     expect(!memguard::report::build_sarif_report(events, "balanced", 0, 1, &unchanged),

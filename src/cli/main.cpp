@@ -2,6 +2,7 @@
 #include "memguard/policy/config.hpp"
 #include "memguard/alloc/allocator.hpp"
 #include "memguard/report/json_report.hpp"
+#include "memguard/trace/event_buffer.hpp"
 #include "launcher.hpp"
 #include "process_memory.hpp"
 
@@ -321,6 +322,25 @@ private:
         if (position_ >= input_.size() || input_[position_] < '0' || input_[position_] > '9') return false;
         return parse_number(value);
     }
+    bool parse_stack_array(std::size_t& count, const bool allow_zero) {
+        constexpr auto maximum_frames = memguard::trace::Event{}.stack_trace.size();
+        if (!consume('[')) return false;
+        if (consume(']')) return true;
+        for (;;) {
+            std::string text;
+            if (count == maximum_frames || !parse_string(&text) || text.size() <= 2 ||
+                (!text.starts_with("0x") && !text.starts_with("0X"))) return false;
+            std::uint64_t value = 0;
+            const char* const end = text.data() + text.size();
+            const auto parsed = std::from_chars(text.data() + 2, end, value, 16);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || (!allow_zero && value == 0)) {
+                return false;
+            }
+            ++count;
+            if (consume(']')) return true;
+            if (!consume(',')) return false;
+        }
+    }
     bool parse_events(std::size_t* count) {
         if (count == nullptr || !consume('[')) return false;
         std::size_t total = 0;
@@ -343,6 +363,7 @@ private:
         bool have_event = false, have_severity = false, have_confidence = false;
         bool have_action = false, have_timestamp = false, have_id = false;
         bool have_value0 = false, have_value1 = false;
+        std::size_t stack_depth = 0, module_base_count = 0;
         skip_space();
         if (consume('}')) return false;
         for (;;) {
@@ -380,6 +401,10 @@ private:
                 else if (key == "allocation_id") have_id = true;
                 else if (key == "value0") have_value0 = true;
                 else have_value1 = true;
+            } else if (key == "stack_trace") {
+                if (!parse_stack_array(stack_depth, false)) return false;
+            } else if (key == "stack_module_bases") {
+                if (!parse_stack_array(module_base_count, true)) return false;
             } else {
                 JsonKind ignored{};
                 if (!parse_value(&ignored, 1)) return false;
@@ -389,7 +414,9 @@ private:
             if (!consume(',')) return false;
         }
         return have_event && have_severity && have_confidence && have_action &&
-               have_timestamp && have_id && have_value0 && have_value1;
+               have_timestamp && have_id && have_value0 && have_value1 &&
+               (!keys.contains("stack_module_bases") ||
+                (keys.contains("stack_trace") && stack_depth == module_base_count));
     }
     bool parse_diagnostics() {
         if (!consume('{')) return false;

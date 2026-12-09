@@ -284,6 +284,10 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
         COMMAND memguard_cli inspect ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/reports/sample.json)
     add_test(NAME memguard.cli.inspect_report_with_stack
         COMMAND memguard_cli inspect ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/reports/sample_with_stack.json)
+    add_test(NAME memguard.cli.inspect_report_module_bases
+        COMMAND ${CMAKE_COMMAND}
+            -DMEMGUARD_CLI=$<TARGET_FILE:memguard_cli>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/inspect_report.cmake)
     add_test(NAME memguard.cli.inspect_invalid
         COMMAND memguard_cli inspect ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/reports/invalid.json)
     set_tests_properties(memguard.cli.inspect_invalid PROPERTIES WILL_FAIL TRUE)

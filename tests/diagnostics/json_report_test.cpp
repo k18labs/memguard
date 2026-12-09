@@ -119,6 +119,8 @@ void test_stack_frames_are_serialized_as_exact_hex_addresses() {
            "event with captured stack frames can be reported");
     expect(report.find("\"stack_trace\":[\"0x1234\",\"0xabcdef\"]") != std::string::npos,
            "stack addresses retain exact hexadecimal values");
+    expect(report.find("\"stack_module_bases\":[\"0x0\",\"0x0\"]") != std::string::npos,
+           "all captured frames without a module retain zero placeholders");
     expect(report.find("\"stack_trace_available\":true") != std::string::npos,
            "diagnostics mark included stack frames available");
 
@@ -133,6 +135,38 @@ void test_stack_frames_are_serialized_as_exact_hex_addresses() {
            "SARIF can report captured stack frames");
     expect(sarif.find("\"stack_trace\":[\"0x1234\",\"0xabcdef\"]") != std::string::npos,
            "SARIF properties preserve exact stack addresses");
+}
+
+void test_full_stack_with_module_bases_fits_report() {
+    auto event = sample_event();
+    event.type = memguard::trace::EventType::OUTSTANDING_ALLOCATION;
+    event.timestamp_ns = event.allocation_id = event.value0 = event.value1 =
+        std::numeric_limits<std::uint64_t>::max();
+    event.stack_depth = 8;
+    event.stack_trace.fill(0xfedcba9876543210ULL);
+    event.stack_module_bases.fill(0xfedcba9800000000ULL);
+    event.stack_module_bases[1] = 0;
+
+    const std::array events{event};
+    std::string report;
+    expect(memguard::report::build_json_report(events, "balanced", 0, 4096, &report),
+           "a complete eight-frame JSON event with full-width addresses and bases fits");
+    expect(report.find("\"stack_trace\":[\"0xfedcba9876543210\",\"0xfedcba9876543210\","
+                       "\"0xfedcba9876543210\",\"0xfedcba9876543210\",\"0xfedcba9876543210\","
+                       "\"0xfedcba9876543210\",\"0xfedcba9876543210\",\"0xfedcba9876543210\"]") !=
+               std::string::npos,
+           "JSON preserves all eight raw addresses");
+    expect(report.find("\"stack_module_bases\":[\"0xfedcba9800000000\",\"0x0\","
+                       "\"0xfedcba9800000000\",\"0xfedcba9800000000\",\"0xfedcba9800000000\","
+                       "\"0xfedcba9800000000\",\"0xfedcba9800000000\",\"0xfedcba9800000000\"]") !=
+               std::string::npos,
+           "JSON preserves the full-width module bases and the unresolved frame position");
+
+    std::string exact_limit_report;
+    expect(memguard::report::build_json_report(events, "balanced", 0, report.size(),
+                                               &exact_limit_report) &&
+               exact_limit_report == report,
+           "a stack-bearing JSON report fits its exact byte limit");
 }
 
 void test_event_names_and_enum_values() {
@@ -291,6 +325,7 @@ int main() {
     test_schema_fields_and_values();
     test_allocator_statistics_are_included_when_available();
     test_stack_frames_are_serialized_as_exact_hex_addresses();
+    test_full_stack_with_module_bases_fits_report();
     test_event_names_and_enum_values();
     test_profile_json_escaping();
     test_dropped_events_are_reported();

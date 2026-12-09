@@ -4,6 +4,7 @@
 #include <charconv>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <string>
 
 namespace memguard::report {
@@ -15,7 +16,9 @@ using trace::EventConfidence;
 using trace::EventSeverity;
 using trace::EventType;
 
-constexpr std::size_t kEventTextCapacity = 512;
+// Include one full-width quoted hex value and delimiter per module base.
+constexpr std::size_t kEventTextCapacity = 512 + sizeof(",\"stack_module_bases\":[]") +
+    Event{}.stack_module_bases.size() * sizeof("\"0x0123456789abcdef\"");
 
 const char* event_name(const EventType type) noexcept {
     switch (type) {
@@ -200,15 +203,23 @@ bool append_hex_address(std::string* const output, const std::uint64_t address,
                max_bytes) && append_limited(output, "\"", max_bytes);
 }
 
-bool append_stack_trace(std::string* const output, const Event& event,
-                        const std::size_t max_bytes) {
-    if (event.stack_depth == 0) return true;
-    if (!append_limited(output, ",\"stack_trace\":[", max_bytes)) return false;
-    for (std::size_t index = 0; index < event.stack_depth; ++index) {
+bool append_hex_array(std::string* const output, const std::string_view field_prefix,
+                      const std::span<const std::uint64_t> values, const std::size_t max_bytes) {
+    if (!append_limited(output, field_prefix, max_bytes)) return false;
+    for (std::size_t index = 0; index < values.size(); ++index) {
         if ((index != 0 && !append_limited(output, ",", max_bytes)) ||
-            !append_hex_address(output, event.stack_trace[index], max_bytes)) return false;
+            !append_hex_address(output, values[index], max_bytes)) return false;
     }
     return append_limited(output, "]", max_bytes);
+}
+
+bool append_stack_fields(std::string* const output, const Event& event,
+                         const std::size_t max_bytes) {
+    if (event.stack_depth == 0) return true;
+    return append_hex_array(output, ",\"stack_trace\":[",
+                            std::span(event.stack_trace).first(event.stack_depth), max_bytes) &&
+           append_hex_array(output, ",\"stack_module_bases\":[",
+                            std::span(event.stack_module_bases).first(event.stack_depth), max_bytes);
 }
 
 bool append_event_text(std::array<char, kEventTextCapacity>* const buffer,
@@ -231,7 +242,7 @@ bool append_event_text(std::array<char, kEventTextCapacity>* const buffer,
     if (!append_number(&text, event.value0, text.max_size())) return false;
     text.append(",\"value1\":");
     if (!append_number(&text, event.value1, text.max_size())) return false;
-    if (!append_stack_trace(&text, event, text.max_size())) return false;
+    if (!append_stack_fields(&text, event, text.max_size())) return false;
     text.push_back('}');
     if (text.size() > buffer->size()) {
         return false;
@@ -374,7 +385,7 @@ bool append_sarif_result(std::string* const output,
         append_number(output, event.value0, max_bytes) &&
         append_limited(output, ",\"value1\":", max_bytes) &&
         append_number(output, event.value1, max_bytes) &&
-        append_stack_trace(output, event, max_bytes) &&
+        append_stack_fields(output, event, max_bytes) &&
         append_limited(output, "}}", max_bytes);
 }
 
