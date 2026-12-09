@@ -55,12 +55,14 @@
 - Test: launcher architecture checks and `memguard run` integration fixtures
 - Modify: `.github/workflows/ci.yml`
 
-- [ ] Add a native test proving an ARM64 PE fixture is accepted and unrelated machine types are rejected.
-- [ ] Run the test on existing x64 CI and confirm both accepted-machine paths are pinned.
-- [ ] Accept `IMAGE_FILE_MACHINE_ARM64` while preserving PE type, import, and dynamic-link requirements.
-- [ ] Add a `windows-11-arm` job using Visual Studio ARM64 generator architecture; build and run the full native CTest suite and Rust tests for the native target.
-- [ ] Keep PDB symbolization unavailable on ARM64 until a native implementation and fixtures exist.
-- [ ] Commit the Windows ARM64 task after its native hosted run passes.
+- [x] Add a native test proving an ARM64 PE fixture is accepted and unrelated machine types are rejected.
+- [x] Run the test on existing x64 CI and confirm both accepted-machine paths are pinned.
+- [x] Accept `IMAGE_FILE_MACHINE_ARM64` while preserving PE type, import, and dynamic-link requirements.
+- [x] Add a `windows-11-vs2026-arm` job using the Visual Studio ARM64 generator architecture; build and run the full native CTest suite and Rust tests for the native target.
+- [x] Keep PDB symbolization unavailable on ARM64 until a native implementation and fixtures exist.
+- [x] Commit the Windows ARM64 task after its native hosted run passes.
+
+**Native result:** [CI run 48238156332](https://github.com/k18labs/memguard/actions/runs/48238156332) passed on `windows-11-vs2026-arm`; Visual Studio 2026 configured ARM64, all 61 CTest tests passed, benchmark schema smoke passed, and both Rust configurations passed for `aarch64-pc-windows-msvc`. The same workflow passed Linux ARM64, Linux x64, and Windows x64.
 
 ### Task 3: Add validated ARM64 release packages and update support documentation
 
