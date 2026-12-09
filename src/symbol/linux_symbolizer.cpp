@@ -174,12 +174,12 @@ SymbolizationResult symbolize_image(const std::filesystem::path& image,
         const char* name = dwfl_module_addrinfo(module, linked_address, &symbol_offset, &symbol,
                                                nullptr, nullptr, nullptr);
         const auto type = GELF_ST_TYPE(symbol.st_info);
-        if (type == STT_FUNC || type == STT_GNU_IFUNC) {
-            result.function = usable_function_name(name);
-        }
         const bool local_dwarf = uses_local_dwarf(elf);
-        if (local_dwarf && result.function.empty()) {
+        if (local_dwarf) {
             result.function = dwarf_function_name(module, linked_address);
+        }
+        if (result.function.empty() && (type == STT_FUNC || type == STT_GNU_IFUNC)) {
+            result.function = usable_function_name(name);
         }
         auto* source = local_dwarf ? dwfl_module_getsrc(module, linked_address) : nullptr;
         if (source != nullptr) {
