@@ -21,6 +21,7 @@ add_library(memguard_core STATIC
     src/meta/metadata_store.cpp
     src/policy/config.cpp
     src/platform/virtual_memory.cpp
+    src/platform/stack_trace.cpp
     src/platform/emergency_report.cpp
     src/report/json_report.cpp
 )
@@ -48,6 +49,7 @@ if(MEMGUARD_BUILD_SHARED)
         src/meta/metadata_store.cpp
         src/policy/config.cpp
         src/platform/virtual_memory.cpp
+        src/platform/stack_trace.cpp
         src/platform/emergency_report.cpp
         src/report/json_report.cpp
     )
@@ -140,6 +142,14 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_executable(memguard_virtual_memory_test tests/unit/platform/virtual_memory_test.cpp)
     target_link_libraries(memguard_virtual_memory_test PRIVATE memguard::core)
     add_test(NAME memguard.virtual_memory COMMAND memguard_virtual_memory_test)
+
+    add_executable(memguard_stack_trace_test tests/unit/platform/stack_trace_test.cpp)
+    target_link_libraries(memguard_stack_trace_test PRIVATE memguard::core)
+    add_test(NAME memguard.stack_trace COMMAND memguard_stack_trace_test)
+
+    add_executable(memguard_stack_trace_event_test tests/diagnostics/stack_trace_event_test.cpp)
+    target_link_libraries(memguard_stack_trace_event_test PRIVATE memguard::core)
+    add_test(NAME memguard.stack_trace_events COMMAND memguard_stack_trace_event_test)
 
     add_executable(memguard_metadata_test tests/unit/meta/metadata_store_test.cpp)
     target_link_libraries(memguard_metadata_test PRIVATE memguard::core)
@@ -250,6 +260,8 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     set_tests_properties(memguard.cli.benchmark_invalid_workload PROPERTIES WILL_FAIL TRUE)
     add_test(NAME memguard.cli.inspect_report
         COMMAND memguard_cli inspect ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/reports/sample.json)
+    add_test(NAME memguard.cli.inspect_report_with_stack
+        COMMAND memguard_cli inspect ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/reports/sample_with_stack.json)
     add_test(NAME memguard.cli.inspect_invalid
         COMMAND memguard_cli inspect ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/reports/invalid.json)
     set_tests_properties(memguard.cli.inspect_invalid PROPERTIES WILL_FAIL TRUE)

@@ -218,7 +218,7 @@ Events: ALLOC, FREE, REALLOC, INVALID_FREE, DOUBLE_FREE, MEMORY_FAULT, METADATA_
 }
 ```
 
-This is synthetic illustrative output. Fault reports distinguish suspected from confirmed errors. Generic access violations are not automatically heap overflows. Emergency reporting should use preallocated bounded resources and platform-appropriate fault-safe operations; avoid locks, ordinary allocation and expensive symbolization in sensitive fault contexts. Report processing must never be required for enforcement.
+This is synthetic illustrative output for a report with no captured frames. Configured diagnostic events may include a bounded `stack_trace` array of raw process addresses, in which case `stack_trace_available` is `true`. Function and source-line symbolization is not yet implemented. Fault reports distinguish suspected from confirmed errors. Generic access violations are not automatically heap overflows. Emergency reporting should use preallocated bounded resources and platform-appropriate fault-safe operations; avoid locks, ordinary allocation and expensive symbolization in sensitive fault contexts. Report processing must never be required for enforcement.
 
 ## 14. Performance and benchmarks
 

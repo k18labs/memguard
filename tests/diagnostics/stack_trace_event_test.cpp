@@ -1,0 +1,61 @@
+#include "memguard/alloc/allocator.hpp"
+#include "memguard/report/json_report.hpp"
+
+#include <iostream>
+#include <span>
+#include <string>
+
+int main() {
+    memguard::policy::RuntimeConfig config{};
+    config.profile = memguard::policy::Profile::diagnostic;
+    config.guard_pages = memguard::policy::GuardPageMode::increased;
+    config.stack_traces = memguard::policy::StackTraceMode::all;
+    memguard::alloc::Error error{};
+    if (!memguard::alloc::initialize(config, &error)) {
+        std::cerr << "diagnostic runtime initialization failed\n";
+        return 1;
+    }
+
+    void* const allocation = memguard::alloc::allocate(48, 16, false, &error);
+    if (allocation == nullptr) {
+        std::cerr << "diagnostic allocation failed\n";
+        static_cast<void>(memguard::alloc::shutdown(&error));
+        return 1;
+    }
+
+    bool found_allocation_trace = false;
+    memguard::trace::Event allocation_event{};
+    memguard::trace::Event event{};
+    while (memguard::alloc::try_read_event(&event)) {
+        if (event.type != memguard::trace::EventType::ALLOC) continue;
+        allocation_event = event;
+        found_allocation_trace = event.stack_depth > 0 &&
+            event.stack_depth <= event.stack_trace.size();
+        for (std::size_t index = 0; index < event.stack_depth; ++index) {
+            found_allocation_trace = found_allocation_trace && event.stack_trace[index] != 0;
+        }
+    }
+    if (!found_allocation_trace) {
+        std::cerr << "diagnostic ALLOC event did not contain bounded stack frames\n";
+        static_cast<void>(memguard::alloc::deallocate(allocation, &error));
+        static_cast<void>(memguard::alloc::shutdown(&error));
+        return 1;
+    }
+    std::string report;
+    if (!memguard::report::build_json_report(std::span(&allocation_event, 1), "diagnostic",
+            0, 4096, &report) ||
+        report.find("\"stack_trace\":[\"0x") == std::string::npos ||
+        report.find("\"stack_trace_available\":true") == std::string::npos) {
+        std::cerr << "captured stack frames were not serialized into the report\n";
+        static_cast<void>(memguard::alloc::deallocate(allocation, &error));
+        static_cast<void>(memguard::alloc::shutdown(&error));
+        return 1;
+    }
+    if (!memguard::alloc::deallocate(allocation, &error) ||
+        !memguard::alloc::shutdown(&error)) {
+        std::cerr << "diagnostic allocation cleanup failed\n";
+        return 1;
+    }
+    std::cout << "stack trace event tests passed\n";
+    return 0;
+}

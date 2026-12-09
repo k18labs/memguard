@@ -33,6 +33,8 @@ Configuration calls build a complete snapshot rather than layering fields. A new
 
 JSON and SARIF reports include an `allocator_statistics` snapshot with live allocation counts and bytes, peak live bytes, failed allocations, quarantine bytes, guarded allocation count, and the span free-range estimates. The snapshot is collected while report flushing is serialized against lifecycle changes. Report byte limits still apply to the counters and events together.
 
+When `stack_traces` is `sampled` or `all`, selected events include up to eight raw process return addresses in a `stack_trace` array. `sampled` captures allocation events at a deterministic 1-in-64 interval; critical events are also captured. Set `stack_traces = "off"` to omit addresses. The report's `diagnostics.stack_trace_available` flag is true only when included events contain frames. These addresses are not function or source-line symbols, and they expose process address-layout information.
+
 ## Reports
 
 `mg_flush_reports` writes `memguard-report.json` or `memguard-report.sarif` under the configured output directory. Report writes are bounded by `max_report_bytes`. Events drained by a failed report write are counted as lost and included in the next successful report's loss fields.

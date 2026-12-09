@@ -5,6 +5,7 @@
 #include "memguard/core/checked_math.hpp"
 #include "memguard/meta/metadata_store.hpp"
 #include "memguard/platform/virtual_memory.hpp"
+#include "memguard/platform/stack_trace.hpp"
 #include "../platform/emergency_report.hpp"
 
 #include <algorithm>
@@ -109,8 +110,19 @@ void emit(AllocatorState& runtime,
          type == trace::EventType::OUTSTANDING_ALLOCATION)) {
         return;
     }
-    const trace::Event event{type, severity, confidence, action, timestamp_ns(),
-                             allocation_id, value0, value1};
+    trace::Event event{type, severity, confidence, action, timestamp_ns(),
+                       allocation_id, value0, value1};
+    const auto stack_mode = runtime.config->stack_traces;
+    const bool sample_stack =
+        (type == trace::EventType::ALLOC || type == trace::EventType::REALLOC) &&
+        allocation_id != 0 && allocation_id % 64 == 0;
+    const bool capture_stack = stack_mode == policy::StackTraceMode::all ||
+        (stack_mode == policy::StackTraceMode::sampled &&
+         (severity == trace::EventSeverity::critical || sample_stack));
+    if (capture_stack) {
+        event.stack_depth = static_cast<std::uint8_t>(platform::capture_stack_trace(
+            event.stack_trace.data(), event.stack_trace.size()));
+    }
     static_cast<void>(runtime.events.try_push(&event));
 }
 
@@ -698,6 +710,12 @@ bool validate_record(const meta::AllocationRecord& record, void* const context_p
 } // namespace
 
 bool initialize(const policy::RuntimeConfig& config, Error* const error) noexcept {
+    // Linux backtrace() can load its unwind support on first use. Warm it before
+    // taking the allocator lock so that initialization cannot re-enter emit().
+    if (config.stack_traces != policy::StackTraceMode::off) {
+        std::array<std::uint64_t, platform::kMaximumStackTraceFrames> frames{};
+        static_cast<void>(platform::capture_stack_trace(frames.data(), frames.size()));
+    }
     auto& runtime = state();
     std::lock_guard<std::mutex> lock(runtime.mutex);
     set_error(error, Error::none);
@@ -732,7 +750,7 @@ bool initialize(const policy::RuntimeConfig& config, Error* const error) noexcep
     runtime.quarantine_start = 0;
     runtime.quarantine_count = 0;
     runtime.quarantine_bytes = 0;
-    if (config.thread_cache || config.stack_traces != policy::StackTraceMode::off) {
+    if (config.thread_cache) {
         emit(runtime, trace::EventType::PROTECTION_DEGRADED,
              trace::EventSeverity::warning, trace::EventConfidence::confirmed,
              trace::EventAction::record);

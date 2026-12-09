@@ -949,6 +949,7 @@ int show_capabilities() {
               << (capabilities.non_executable_pages ? "available" : "unavailable") << '\n'
               << "allocator: small slabs through 2 KiB; medium spans above 2 KiB through 64 KiB; "
                  "dedicated mappings for guarded and larger requests\n"
+              << "stack traces: bounded raw return addresses; offline symbolization unavailable\n"
               << "allocator thresholds: provisional; guarded and quarantine coverage depends on profile\n"
               << "runtime protection profiles: partial; see DESIGN.md for uncovered requirements\n";
     return capabilities.page_size != 0 && capabilities.allocation_granularity != 0 ? 0 : 1;

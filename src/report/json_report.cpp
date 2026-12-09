@@ -64,8 +64,13 @@ const char* action_name(const EventAction action) noexcept {
 }
 
 bool valid_event(const Event& event) noexcept {
-    return event_name(event.type) != nullptr && severity_name(event.severity) != nullptr &&
-           confidence_name(event.confidence) != nullptr && action_name(event.action) != nullptr;
+    if (event_name(event.type) == nullptr || severity_name(event.severity) == nullptr ||
+        confidence_name(event.confidence) == nullptr || action_name(event.action) == nullptr ||
+        event.stack_depth > event.stack_trace.size()) return false;
+    for (std::size_t index = 0; index < event.stack_depth; ++index) {
+        if (event.stack_trace[index] == 0) return false;
+    }
+    return true;
 }
 
 bool valid_utf8(const std::string_view value) noexcept {
@@ -185,6 +190,27 @@ bool append_number(std::string* const output,
                           max_bytes);
 }
 
+bool append_hex_address(std::string* const output, const std::uint64_t address,
+                        const std::size_t max_bytes) {
+    std::array<char, 16> buffer{};
+    const auto converted = std::to_chars(buffer.data(), buffer.data() + buffer.size(), address, 16);
+    return converted.ec == std::errc{} && append_limited(output, "\"0x", max_bytes) &&
+           append_limited(output,
+               std::string_view(buffer.data(), static_cast<std::size_t>(converted.ptr - buffer.data())),
+               max_bytes) && append_limited(output, "\"", max_bytes);
+}
+
+bool append_stack_trace(std::string* const output, const Event& event,
+                        const std::size_t max_bytes) {
+    if (event.stack_depth == 0) return true;
+    if (!append_limited(output, ",\"stack_trace\":[", max_bytes)) return false;
+    for (std::size_t index = 0; index < event.stack_depth; ++index) {
+        if ((index != 0 && !append_limited(output, ",", max_bytes)) ||
+            !append_hex_address(output, event.stack_trace[index], max_bytes)) return false;
+    }
+    return append_limited(output, "]", max_bytes);
+}
+
 bool append_event_text(std::array<char, kEventTextCapacity>* const buffer,
                        std::size_t* const length,
                        const Event& event) noexcept {
@@ -205,6 +231,7 @@ bool append_event_text(std::array<char, kEventTextCapacity>* const buffer,
     if (!append_number(&text, event.value0, text.max_size())) return false;
     text.append(",\"value1\":");
     if (!append_number(&text, event.value1, text.max_size())) return false;
+    if (!append_stack_trace(&text, event, text.max_size())) return false;
     text.push_back('}');
     if (text.size() > buffer->size()) {
         return false;
@@ -263,7 +290,8 @@ bool append_tail(std::string* const output,
                  const std::size_t omitted,
                  const bool has_events,
                  const std::size_t max_bytes,
-                 const alloc::Statistics* const statistics) {
+                 const alloc::Statistics* const statistics,
+                 const bool stack_trace_available) {
     const bool has_loss = dropped != 0 || omitted != 0;
     if (has_loss) {
         if (has_events && !append_limited(output, ",", max_bytes)) return false;
@@ -274,7 +302,11 @@ bool append_tail(std::string* const output,
         !append_number(output, static_cast<std::uint64_t>(dropped), max_bytes) ||
         !append_limited(output, ",\"omitted\":", max_bytes) ||
         !append_number(output, static_cast<std::uint64_t>(omitted), max_bytes) ||
-        !append_limited(output, "},\"diagnostics\":{\"stack_trace_available\":false", max_bytes)) {
+        !append_limited(output,
+            stack_trace_available
+                ? "},\"diagnostics\":{\"stack_trace_available\":true"
+                : "},\"diagnostics\":{\"stack_trace_available\":false",
+            max_bytes)) {
         return false;
     }
     return (statistics == nullptr || append_allocator_statistics(output, *statistics, max_bytes)) &&
@@ -338,6 +370,7 @@ bool append_sarif_result(std::string* const output,
         append_number(output, event.value0, max_bytes) &&
         append_limited(output, ",\"value1\":", max_bytes) &&
         append_number(output, event.value1, max_bytes) &&
+        append_stack_trace(output, event, max_bytes) &&
         append_limited(output, "}}", max_bytes);
 }
 
@@ -370,6 +403,7 @@ bool build_json_report(const std::span<const Event> events,
 
         std::array<char, kEventTextCapacity> event_text{};
         std::size_t included_count = 0;
+        bool included_stack_trace = false;
         for (const auto& event : events) {
             std::size_t event_length = 0;
             if (!append_event_text(&event_text, &event_length, event)) {
@@ -381,7 +415,8 @@ bool build_json_report(const std::span<const Event> events,
             std::string tail;
             tail.reserve(256);
             if (!append_tail(&tail, dropped_event_count, candidate_omitted,
-                             true, std::numeric_limits<std::size_t>::max(), statistics)) {
+                             true, std::numeric_limits<std::size_t>::max(), statistics,
+                             included_stack_trace || event.stack_depth != 0)) {
                 return false;
             }
 
@@ -400,11 +435,13 @@ bool build_json_report(const std::span<const Event> events,
                 return false;
             }
             ++included_count;
+            included_stack_trace = included_stack_trace || event.stack_depth != 0;
         }
 
         const std::size_t omitted_count = events.size() - included_count;
         if (!append_tail(&report, dropped_event_count, omitted_count,
-                         included_count != 0, max_report_bytes, statistics)) {
+                         included_count != 0, max_report_bytes, statistics,
+                         included_stack_trace)) {
             return false;
         }
 
@@ -432,13 +469,17 @@ bool build_sarif_report(const std::span<const Event> events,
     try {
         std::array<EventType, 12> rule_types{};
         std::size_t rule_count = 0;
+        bool stack_trace_available = false;
         const auto add_rule = [&](const EventType type) {
             for (std::size_t index = 0; index < rule_count; ++index) {
                 if (rule_types[index] == type) return;
             }
             rule_types[rule_count++] = type;
         };
-        for (const auto& event : events) add_rule(event.type);
+        for (const auto& event : events) {
+            add_rule(event.type);
+            stack_trace_available = stack_trace_available || event.stack_depth != 0;
+        }
         if (dropped_event_count != 0) add_rule(EventType::EVENT_LOSS);
 
         std::string report;
@@ -494,7 +535,8 @@ bool build_sarif_report(const std::span<const Event> events,
             !append_limited(&report, "\",\"dropped_events\":", max_report_bytes) ||
             !append_number(&report, static_cast<std::uint64_t>(dropped_event_count),
                            max_report_bytes) ||
-            !append_limited(&report, ",\"omitted_events\":0", max_report_bytes)) {
+            !append_limited(&report, ",\"omitted_events\":0,\"stack_trace_available\":", max_report_bytes) ||
+            !append_limited(&report, stack_trace_available ? "true" : "false", max_report_bytes)) {
             return false;
         }
         if (statistics != nullptr &&

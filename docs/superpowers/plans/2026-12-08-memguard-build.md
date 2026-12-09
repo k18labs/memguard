@@ -91,7 +91,7 @@ Files: `configs/`, `schemas/`, `src/policy/`, `src/runtime/`, `tests/unit/config
 
 - [x] Implement TOML schema version 1 parsing, profile defaults, bounded limits, and rejection of all unknown keys, including when runtime `strict=false`.
 - [x] Define configuration call precedence: each API mutation replaces the full snapshot; TOML applies profile defaults then explicit file fields. C ABI tests verify order across profile selection and TOML loading.
-- [x] Enforce mandatory virtual-memory capability checks and report unavailable optional thread-cache/stack-trace features as degraded.
+- [x] Enforce mandatory virtual-memory capability checks and report the unavailable optional thread cache as degraded; stack capture is now implemented for requested modes.
 - [x] Test the documented config, defaults for every profile, malformed/unsupported schema, duplicate/unknown keys, invalid types, limits, compatibility rules, comments, strings, privacy defaults, and direct typed-config enum/schema validation.
 - [x] Run a deterministic parser fuzz-smoke across a valid seed's single-byte mutations and truncations plus 2,048 bounded random byte inputs; accepted values are revalidated.
 - [x] Reject schema-v1 requests to include memory contents, environment values, or absolute paths until report sources support them.
@@ -109,6 +109,7 @@ Files: `src/trace/`, `src/report/`, `src/symbol/`, `tests/diagnostics/`, `schema
 - [x] Honor `allocation_tracking = false` by suppressing routine lifecycle events while retaining safety/protection events and allocator metadata.
 - [x] Add SARIF output with confidence/severity/action fields and explicit report diagnostics.
 - [x] Add emergency fault-safe reporting boundaries that avoid locks, ordinary allocation, and symbolization.
+- [x] Capture bounded Linux/Windows return addresses for configured stack-trace modes and include them in bounded JSON/SARIF event properties.
 - [x] Add Linux SIGSEGV and Windows access-violation notification with a fixed generic message, previous-handler chaining, shutdown restoration, and explicit degraded coverage on install failure.
 - [x] Test event FIFO, capacity/loss count, reuse, vocabulary, and concurrent producer/consumer behavior.
 - [x] Test report byte limits, JSON/SARIF escaping, privacy exclusions, and failure isolation.
@@ -142,7 +143,7 @@ Files: `src/cli/`, `examples/`, `benchmarks/`, `docs/api/`, `docs/platform/`.
 
 Progress note: `inspect` validates bounded JSON syntax, the schema-v1 root and event fields, duplicate keys, UTF-8, nesting depth, and the 1 MiB file limit. Bounded JSON/SARIF output and the benchmark's allocate/free pair and 16-slot live-set churn workloads are covered by CLI tests. The benchmark includes repeated throughput runs, sampled latency percentiles, a deterministic size mix from 16 bytes to 64 KiB, configurable multi-thread contention, and the detected logical processor count; RSS, benchmark fragmentation, OS version, CPU model, representative application workloads, and alternative allocators remain open. The standalone `report` command reports only events in its own fresh process; linked applications persist reports with `mg_flush_reports`.
 
-Diagnostics progress: the C/C++ statistics API now reports span-pool free bytes, the largest contiguous range, and free bytes outside that range. The estimate excludes slabs, quarantined spans, dedicated mappings, and process RSS. The span-pool unit test verifies separated free ranges and coalescing; C ABI tests verify the exported accessors.
+Diagnostics progress: the C/C++ statistics API now reports span-pool free bytes, the largest contiguous range, and free bytes outside that range. The estimate excludes slabs, quarantined spans, dedicated mappings, and process RSS. The span-pool unit test verifies separated free ranges and coalescing; C ABI tests verify the exported accessors. Linux and Windows builds now capture up to eight raw return addresses on selected events in sampled/all modes and serialize them in JSON/SARIF; symbol names and source locations remain unavailable.
 
 Reports now include the allocator statistics snapshot in JSON diagnostics and SARIF run properties while retaining schema version 1 and accepting older reports. The fields remain bounded by the configured report byte limit.
 

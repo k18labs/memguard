@@ -106,6 +106,32 @@ void test_allocator_statistics_are_included_when_available() {
            "SARIF run properties include allocator statistics");
 }
 
+void test_stack_frames_are_serialized_as_exact_hex_addresses() {
+    auto event = sample_event();
+    event.stack_depth = 2;
+    event.stack_trace[0] = 0x1234;
+    event.stack_trace[1] = 0xabcdef;
+    std::string report;
+    expect(memguard::report::build_json_report(std::span(&event, 1), "balanced", 0, 4096, &report),
+           "event with captured stack frames can be reported");
+    expect(report.find("\"stack_trace\":[\"0x1234\",\"0xabcdef\"]") != std::string::npos,
+           "stack addresses retain exact hexadecimal values");
+    expect(report.find("\"stack_trace_available\":true") != std::string::npos,
+           "diagnostics mark included stack frames available");
+
+    std::string bounded_report = "preserve me";
+    expect(!memguard::report::build_json_report(std::span(&event, 1), "balanced", 0, 32,
+                                                &bounded_report),
+           "stack-bearing report fails when a complete event cannot fit");
+    expect(bounded_report == "preserve me", "failed stack-bearing report preserves output");
+
+    std::string sarif;
+    expect(memguard::report::build_sarif_report(std::span(&event, 1), "balanced", 0, 4096, &sarif),
+           "SARIF can report captured stack frames");
+    expect(sarif.find("\"stack_trace\":[\"0x1234\",\"0xabcdef\"]") != std::string::npos,
+           "SARIF properties preserve exact stack addresses");
+}
+
 void test_event_names_and_enum_values() {
     using memguard::trace::EventType;
     constexpr std::array<std::string_view, 11> names{
@@ -261,6 +287,7 @@ void test_privacy_and_invalid_arguments() {
 int main() {
     test_schema_fields_and_values();
     test_allocator_statistics_are_included_when_available();
+    test_stack_frames_are_serialized_as_exact_hex_addresses();
     test_event_names_and_enum_values();
     test_profile_json_escaping();
     test_dropped_events_are_reported();
