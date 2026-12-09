@@ -22,7 +22,7 @@ Memory hardening, allocation management and runtime diagnostics for native appli
 
 ## 2. Vision and scope
 
-Provide a standalone, locally operated framework combining production heap hardening, runtime protection and development diagnostics. Support C, C++ and Rust callers through a stable C ABI. No cloud service, daemon, mandatory telemetry or container dependency. Prioritize correctness, compatibility, bounded resource consumption and transparent reporting of protection coverage.
+Provide a standalone, locally operated framework combining production heap hardening, runtime protection and development diagnostics. Support C, C++ and Rust callers through the C ABI and language adapters. The stable binary compatibility promise applies to the C shared-library ABI beginning at v1.0; the C++ adapter is source-compatible within a major version without a cross-compiler binary ABI promise, and Rust bindings follow the documented C ABI. No cloud service, daemon, mandatory telemetry or container dependency. Prioritize correctness, compatibility, bounded resource consumption and transparent reporting of protection coverage.
 
 Non-goals for the initial release: universal memory safety, arbitrary binary instrumentation, stack checking, uninitialized-read detection, data-race detection, kernel protection, and hostile-process containment. An allocator is not a sandbox.
 
@@ -150,7 +150,7 @@ int mg_flush_reports(void);
 
 Opaque configuration and statistics types require documented creation, destruction and accessor APIs before ABI stabilization. Define null handling, zero-size requests, alignment constraints, overflow and failed realloc semantics. A failed resize must preserve the original allocation. Allocation and release must use matching ownership domains. Define thread safety and initialization ordering. Do not unwind exceptions across ABI boundaries.
 
-C++ adapters should support RAII ownership and standard allocator interfaces, including alignment and appropriate allocation failure semantics. Rust bindings should provide explicit ownership wrappers and optional global allocator integration. Stable ABI begins at v1.0; internal layouts are never public contracts.
+C++ adapters should support RAII ownership and standard allocator interfaces, including alignment and appropriate allocation failure semantics. Rust bindings should provide explicit ownership wrappers and optional global allocator integration. The stable C shared-library ABI begins at v1.0; internal layouts are never public contracts. C++ source compatibility and Rust wrapper compatibility are separate API promises, as defined in [`docs/api/abi-policy.md`](docs/api/abi-policy.md).
 
 ## 11. CLI
 
