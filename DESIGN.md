@@ -232,6 +232,8 @@ Fault reports distinguish suspected from confirmed errors. Generic access violat
 
 Provisional targets: performance profile <=10% application runtime overhead, balanced <=25%, incremental initial RSS <=4 MiB, zero required external services. These are goals, not results. Benchmark against the platform allocator, mimalloc, jemalloc, Scudo and hardened_malloc where compatible. Measure allocation and release throughput, p50/p95/p99 latency, scaling, RSS, virtual address consumption, fragmentation and representative application workloads. Publish compiler, hardware, OS, workload, configuration and repeated-run variability. Compare equivalent protection settings where possible.
 
+The latest seven-repeat Linux and Windows x86-64 allocator studies are recorded in [the benchmark report](docs/benchmark-results/2026-12-09-ci-48342339092/README.md), with raw samples and host metadata. The application-shaped route-index and SQLite-library workloads remain harness studies, not end-to-end application results. Current measurements are below the provisional throughput and RSS goals; the goals remain unmet and allocator thresholds remain provisional pending representative application and allocator-wide fragmentation evidence.
+
 ## 15. Repository layout
 
 ```text
