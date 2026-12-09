@@ -1,5 +1,8 @@
 # Native Windows allocator study
 
+The hosted same-runner counter comparison is published in [run 48324363862](2026-12-09-ci-48324363862/README.md).
+
+
 The hosted payload-capacity slack results, raw samples, and host metadata are published in [run 48318732671](2026-12-09-ci-48318732671/README.md).
 
 
