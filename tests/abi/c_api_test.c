@@ -34,6 +34,16 @@ typedef char mg_status_uses_c_int[(sizeof(mg_status_t) == sizeof(int)) ? 1 : -1]
 typedef char mg_profile_uses_c_int[(sizeof(mg_profile_t) == sizeof(int)) ? 1 : -1];
 
 int main(void) {
+    assert(MG_STATUS_OK == 0 && MG_STATUS_INVALID_ARGUMENT == 1 &&
+           MG_STATUS_NOT_INITIALIZED == 2 && MG_STATUS_ALREADY_INITIALIZED == 3 &&
+           MG_STATUS_OUT_OF_MEMORY == 4 && MG_STATUS_LIMIT_EXCEEDED == 5 &&
+           MG_STATUS_INVALID_POINTER == 6 && MG_STATUS_DOUBLE_FREE == 7 &&
+           MG_STATUS_REDZONE_CORRUPTION == 8 && MG_STATUS_METADATA_CORRUPTION == 9 &&
+           MG_STATUS_RESOURCE_FAILURE == 10 && MG_STATUS_BUSY == 11 &&
+           MG_STATUS_IO_ERROR == 12 && MG_STATUS_PARSE_ERROR == 13);
+    assert(MG_PROFILE_PERFORMANCE == 0 && MG_PROFILE_BALANCED == 1 &&
+           MG_PROFILE_HARDENED == 2 && MG_PROFILE_DIAGNOSTIC == 3);
+
     const char *blocker = "memguard-c-abi-output-blocker";
     (void)remove("memguard-c-abi-output-blocker/memguard-report.json");
     (void)remove_directory(blocker);
