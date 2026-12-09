@@ -56,11 +56,11 @@ Symbol lookup runs only in the CLI against local files. The allocator core build
 
 ## Platform scope
 
-Native Linux and Windows x86-64 and ARM64 implementations have passed their hosted build and test jobs. Offline symbolization is available on Linux x86-64/AArch64 and Windows x86-64/ARM64. macOS development and CI are deferred.
+Native Linux and Windows x86-64 and ARM64 implementations have passed their hosted build and test jobs. See the [platform support matrix](docs/platform/support-matrix.md) for the exact runner images validated; minimum versions older than those images are not yet claimed. Offline symbolization is available on Linux x86-64/AArch64 and Windows x86-64/ARM64. macOS development and CI are deferred.
 
 ## Security scope
 
-memguard is an early in-process heap hardening implementation. It is not a process sandbox and does not provide universal memory safety. No independent security audit or comparative benchmark results are claimed.
+memguard is an early in-process heap hardening implementation. It is not a process sandbox and does not provide universal memory safety. No independent security audit is claimed. A first native allocator comparison is recorded in [the benchmark report](docs/benchmark-results/2026-12-09-ci-48264272752/README.md); it is a limited microbenchmark, not an application performance claim.
 
 When OS fault notifications are available, memguard writes a fixed emergency stderr notice. It can identify an access only when the fault address falls in a registered inaccessible guard page or a fully inaccessible dedicated quarantine mapping. This confirms access to memguard-protected address space, not whether the cause was an overflow, stale pointer, or other programming error. Other access violations remain suspected faults. The notice is not a persisted structured report. The handler uses a bounded atomic registry, avoids allocator locks and stack capture, and chains normal OS fault handling.
 

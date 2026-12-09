@@ -11,7 +11,7 @@ permissions:
 jobs:
   dependency-audit:
     name: Rust dependency audit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       checks: write
@@ -30,13 +30,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             platform: linux-x86_64
             rust-target: x86_64-unknown-linux-gnu
           - os: ubuntu-24.04-arm
             platform: linux-aarch64
             rust-target: aarch64-unknown-linux-gnu
-          - os: windows-latest
+          - os: windows-2022
             platform: windows-x86_64
             rust-target: x86_64-pc-windows-msvc
           - os: windows-11-vs2026-arm
