@@ -42,5 +42,3 @@ This checklist records the current implementation against `DESIGN.md`. “Implem
 - Local WSL Linux Debug CTest passed 65/65 after the new allocator tests. Local Windows x64 Debug passed the allocator and C++ wrapper tests; native hosted Windows x64/ARM64 CI passed on the same commit.
 - The Windows ABI fixture compiles with `/Gz` and `/Zc:enumTypes` to check the fixed-width public types and explicit cdecl declarations.
 - The deterministic configuration and allocation-request fuzz smoke tests run as part of CTest; these are bounded smoke tests, not coverage-guided fuzzing campaigns.
-
-
