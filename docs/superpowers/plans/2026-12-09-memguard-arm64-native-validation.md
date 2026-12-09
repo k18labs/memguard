@@ -4,7 +4,7 @@
 
 **Goal:** Add native Linux ARM64 and Windows ARM64 validation for memguard and enable the existing launcher to recognize native ARM64 executables.
 
-**Architecture:** Use GitHub-hosted ARM64 runners so tests execute on the target architecture. Keep the optional offline symbolizers unavailable on ARM64 until their implementations and native fixtures are validated. Expand release packaging only after each native CI job passes; retain x64 artifacts and schemas.
+**Architecture:** Use GitHub-hosted ARM64 runners so tests execute on the target architecture. The initial launcher-validation phase kept optional offline symbolizers unavailable; a follow-up now enables them only with native function-and-line fixtures and native runner validation. Expand release packaging only after each native CI job passes; retain x64 artifacts and schemas.
 
 **Tech Stack:** C++20, CMake, CTest, GitHub Actions, Rust, ELF `e_machine`, Windows PE machine type.
 
@@ -15,7 +15,7 @@
 - macOS development and CI remain deferred by the user.
 - Keep existing Linux x86-64 and Windows x86-64 build, tests, and packages working.
 - ARM64 claims require complete native runner test results; cross-compilation alone is not validation.
-- Offline DWARF/PDB symbolization stays unavailable on ARM64 until native implementation and fixtures are validated.
+- Offline DWARF/PDB symbolization on ARM64 requires native implementation and function/line fixture validation.
 - Do not create a version tag, publish a release, or merge the draft PR.
 - Do not add network-fetch steps to normal CMake configure/build or benchmark execution.
 
@@ -24,7 +24,7 @@
 - Linux launcher must accept `EM_AARCH64` and continue rejecting unrelated ELF architectures before starting the child.
 - Windows launcher must accept `IMAGE_FILE_MACHINE_ARM64` and continue rejecting unrelated PE architectures.
 - The ARM64 runners must select ARM64-native compiler, CMake generator architecture, Rust target, and test executables.
-- Optional symbolization tests must report unavailable cleanly on ARM64 while x64 symbolization coverage remains enabled.
+- Linux ARM64 installs `libdw-dev`; native ELF/DWARF resolution must pass function-and-line fixtures. Windows ARM64 uses the native SDK DbgHelp and must pass PE/PDB function-and-line fixtures.
 - Release package names, SBOM validation, and attestations must remain bound to the matching architecture artifact.
 
 ---
@@ -43,7 +43,7 @@
 - [x] Run the new test on x64 first and confirm architecture-specific expected behavior.
 - [x] Accept `EM_AARCH64` in ELF validation without relaxing file type, program-header, or dynamic-link checks.
 - [x] Add an `ubuntu-24.04-arm` job with optional benchmark allocators off; build and run the full CTest suite and native Rust tests.
-- [x] Keep symbolization marked unavailable on ARM64 and verify its CLI tests pass in that mode.
+- [x] In the initial launcher-validation phase, keep symbolization unavailable on ARM64 until native symbolizer fixtures are added.
 - [x] Commit the Linux ARM64 task after its native hosted run passes.
 
 **Native result:** [CI run 48236417620](https://github.com/k18labs/memguard/actions/runs/48236417620) passed on `ubuntu-24.04-arm`; build, all 61 ARM64 CTest tests, benchmark schema smoke, default Rust integration, and `global-allocator` Rust integration passed. The existing Linux x64 and Windows x64 jobs passed in the same workflow.
@@ -59,7 +59,7 @@
 - [x] Run the test on existing x64 CI and confirm both accepted-machine paths are pinned.
 - [x] Accept `IMAGE_FILE_MACHINE_ARM64` while preserving PE type, import, and dynamic-link requirements.
 - [x] Add a `windows-11-vs2026-arm` job using the Visual Studio ARM64 generator architecture; build and run the full native CTest suite and Rust tests for the native target.
-- [x] Keep PDB symbolization unavailable on ARM64 until a native implementation and fixtures exist.
+- [x] In the initial Windows ARM64 validation phase, keep PDB symbolization unavailable until a native implementation and fixtures exist.
 - [x] Commit the Windows ARM64 task after its native hosted run passes.
 
 **Native result:** [CI run 48238156332](https://github.com/k18labs/memguard/actions/runs/48238156332) passed on `windows-11-vs2026-arm`; Visual Studio 2026 configured ARM64, all 61 CTest tests passed, benchmark schema smoke passed, and both Rust configurations passed for `aarch64-pc-windows-msvc`. The same workflow passed Linux ARM64, Linux x64, and Windows x64.
@@ -73,7 +73,7 @@
 - [x] Extend release builds to Linux ARM64 and Windows ARM64 only after Tasks 1 and 2 pass.
 - [x] Ensure archive names distinguish `linux-aarch64` and `windows-aarch64`; validate each SBOM against its matching package and attest each platform artifact.
 - [x] Run the release workflow with `workflow_dispatch` to build and attest packages without publishing a tagged release.
-- [x] Document native validation results and ARM64 symbolization availability without claiming macOS support.
+- [x] Document native validation results without claiming macOS support.
 - [x] Commit the documentation and release-matrix task after build and SBOM checks pass.
 
 **Package result:** [Release workflow run 48239384395](https://github.com/k18labs/memguard/actions/runs/48239384395) completed successfully via `workflow_dispatch` at `5fa23de`. All four native build jobs passed CTest, Rust integration, packaging, and SBOM content/hash validation. The uploaded artifacts are `memguard-linux-x86_64`, `memguard-linux-aarch64`, `memguard-windows-x86_64`, and `memguard-windows-aarch64`; each includes its archive and CycloneDX SBOM. All four provenance and SBOM attestation jobs passed. The tag-only publish job was skipped; no tag or release was created.
@@ -83,7 +83,7 @@
 - Linux x86-64 and Windows x86-64 CI stays green.
 - Native Linux ARM64 and Windows ARM64 full CTest and Rust suites pass.
 - ARM64 launcher fixtures accept the matching native executable and reject mismatched architectures.
-- ARM64 symbolization reports unavailable; x64 symbolization tests remain green.
+- ARM64 symbolization is enabled only when the platform backend/dependency is available and its native fixture passes.
 - Release workflow-dispatch produces correctly named ARM64 archives, valid SBOM hashes, and attestations without creating a GitHub release.
 
 ## Decisions
@@ -91,3 +91,13 @@
 - Native ARM64 CI is in scope because DESIGN.md calls for phased Linux/Windows ARM64 validation and the user deferred macOS only.
 - Current runner labels from GitHub Actions documentation: `ubuntu-24.04-arm` and `windows-11-vs2026-arm` (Visual Studio 2026, ARM64).
 - ARM64 support claims remain conditional on native workflow results; no macOS target is added.
+
+## Follow-up: ARM64 Offline Symbolization
+
+- [x] Add native ELF and PE fixture checks that confirm each symbolizer test image matches the runner architecture and resolve a function plus source line.
+- [x] Enable Linux AArch64 ELF/DWARF support while preserving the 64-bit little-endian ELF checks and no-libdw/32-bit unavailable paths.
+- [x] Enable Windows ARM64 PE/PDB support while preserving rejection of unrelated PE machines and mismatched PDB identities.
+- [x] Install `libdw-dev` in Linux ARM64 CI and Linux release package builds; document the runtime `libdw`/`libelf` requirement for Linux CLI packages.
+- [x] Verify full native x64 and ARM64 CI, including symbol fixtures and CLI captured-frame resolution.
+
+**Native symbolization result:** [CI run 48245154629](https://github.com/k18labs/memguard/actions/runs/48245154629) passed Linux x64/AArch64 DWARF fixtures and Windows x64/ARM64 PDB fixtures. Each fixture resolved the expected function and source line; captured-frame CLI symbolization also passed on all four targets.

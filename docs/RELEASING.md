@@ -19,4 +19,4 @@ gh attestation verify memguard-vX.Y.Z-windows-x86_64.zip --repo k18labs/memguard
 gh attestation verify memguard-vX.Y.Z-windows-aarch64.zip --repo k18labs/memguard --predicate-type https://cyclonedx.org/bom
 ```
 
-The matching `memguard-<platform>.cdx.json` file is included for each archive. Release candidates must pass all four Linux/Windows native jobs; there is no macOS package or support claim in this workflow. Offline DWARF/PDB symbolization remains x86-64 only.
+The matching `memguard-<platform>.cdx.json` file is included for each archive. Linux x86-64 and AArch64 packages include a CLI built with ELF/DWARF symbolization and therefore require the elfutils `libdw` and `libelf` runtime libraries. Windows x86-64 and ARM64 packages use the Windows SDK's DbgHelp for PE/PDB symbolization. Release candidates must pass all four Linux/Windows native jobs; there is no macOS package or support claim in this workflow.

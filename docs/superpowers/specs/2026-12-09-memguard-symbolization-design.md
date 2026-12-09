@@ -2,7 +2,7 @@
 
 ## Intent
 
-Implement the offline symbolization requirement in `DESIGN.md` sections 4, 13, and 18 for the currently supported native targets: Linux x86-64 and Windows x86-64. A user should be able to take a JSON or SARIF report produced by memguard and resolve captured stack frames against local debug information, without contacting a service or changing the report's privacy defaults.
+Implement the offline symbolization requirement in `DESIGN.md` sections 4, 13, and 18 for native Linux and Windows x86-64 and ARM64 targets. A user should be able to take a JSON or SARIF report produced by memguard and resolve captured stack frames against local debug information, without contacting a service or changing the report's privacy defaults. Linux symbolization remains optional when libdw/libelf are missing; Windows uses the native SDK's DbgHelp.
 
 ## Pre-implementation behavior
 
