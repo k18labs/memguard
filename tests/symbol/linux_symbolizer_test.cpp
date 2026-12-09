@@ -1,7 +1,10 @@
 #include "symbolizer.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <elf.h>
 #include <dlfcn.h>
+#include <fstream>
 #include <iostream>
 #include <limits>
 
@@ -39,6 +42,25 @@ int main(int argc, char* argv[]) {
                       << ", file " << resolved.file << ", line " << resolved.line << '\n';
             return 1;
         }
+    }
+
+    // Preserve the real image layout and symbols while selecting a foreign machine.
+    auto foreign_image = std::filesystem::path(argv[0]);
+    foreign_image += ".foreign";
+    std::filesystem::copy_file(argv[0], foreign_image, std::filesystem::copy_options::overwrite_existing);
+    {
+        std::fstream file(foreign_image, std::ios::binary | std::ios::in | std::ios::out);
+        file.seekp(offsetof(Elf64_Ehdr, e_machine));
+        const char machine[] = {EM_386, 0};
+        file.write(machine, sizeof(machine));
+        file.close();
+        if (!file) return 1;
+    }
+    const auto wrong_machine = symbolize_image(foreign_image, reported_base, reported_address);
+    std::filesystem::remove(foreign_image);
+    if (wrong_machine.status != SymbolizationStatus::unresolved) {
+        std::cerr << "an ELF image for another machine must stay unresolved\n";
+        return 1;
     }
 
     const auto stripped = symbolize_image(argv[1], reported_base, reported_address);

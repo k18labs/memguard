@@ -62,7 +62,7 @@
 - Keep `capture_stack_trace(std::uint64_t* frames, std::size_t capacity) noexcept` as raw-address capture; do not query module state in event producers.
 - Add `std::uint64_t module_base_for_address(std::uint64_t address) noexcept` for bounded platform lookup and direct unknown-address tests.
 - A zero module base represents an address that could not be associated with a loaded image.
-- In `alloc::try_read_event`, resolve module bases only after removing an event from the bounded ring; this operates on the consumer's copy and outside the allocator mutex. Module unload before report consumption yields zero/unresolved.
+- In `alloc::try_read_event`, resolve module bases only after removing an event from the bounded ring; this operates on the consumer's copy and outside the allocator mutex. Lookup reflects the mappings at report consumption. An unmapped address yields zero. A replacement image that reuses the address may be associated with the frame.
 
 - [ ] Add platform tests asserting raw frames are bounded, each nonzero module base is no greater than its address, and unknown addresses remain unresolved; add an event-consumer test verifying module bases are filled after dequeue.
 - [ ] Run `cmake --build --preset debug --parallel` and focused `ctest --test-dir out/build/debug -R "stack_trace" --output-on-failure`; confirm the new assertions fail before implementation.

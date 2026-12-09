@@ -20,7 +20,7 @@ class JsonReportParser final {
 public:
     explicit JsonReportParser(const std::string_view input) noexcept : input_(input) {}
 
-    bool parse_inspect(std::uint64_t* schema_version, std::string* profile,
+    bool parse_inspect_json(std::uint64_t* schema_version, std::string* profile,
                std::uint64_t* dropped, std::uint64_t* omitted,
                std::size_t* event_count) {
         if (schema_version == nullptr || profile == nullptr || dropped == nullptr ||
@@ -58,6 +58,25 @@ public:
                have_loss && have_diagnostics && *schema_version == 1;
     }
 
+    bool parse_inspect_sarif(InspectReportSummary& summary) {
+        std::string version;
+        std::uint64_t event_index = 0;
+        if (!parse_fields(0, [&](const std::string& key, const std::size_t depth) {
+            if (key == "version") return parse_string(&version);
+            if (key == "events") return false;
+            if (key == "runs") {
+                return parse_items(depth, [&](const std::size_t run_depth) {
+                    return parse_sarif_run(run_depth, event_index, nullptr, &summary);
+                });
+            }
+            return skip_value(depth);
+        })) return false;
+        skip_space();
+        if (position_ != input_.size() || version != "2.1.0" || summary.profile.empty()) return false;
+        summary.event_count = static_cast<std::size_t>(event_index);
+        return true;
+    }
+
     bool parse_symbols(std::vector<ReportedFrame>& frames, std::string& format) {
         bool have_events = false, have_runs = false;
         std::uint64_t schema_version = 0;
@@ -69,13 +88,13 @@ public:
             if (key == "events") {
                 have_events = true;
                 return parse_items(depth, [&](const std::size_t entry_depth) {
-                    return parse_frame_fields(entry_depth, event_index++, frames);
+                    return parse_frame_fields(entry_depth, event_index++, &frames);
                 });
             }
             if (key == "runs") {
                 have_runs = true;
                 return parse_items(depth, [&](const std::size_t run_depth) {
-                    return parse_sarif_run(run_depth, event_index, frames);
+                    return parse_sarif_run(run_depth, event_index, &frames, nullptr);
                 });
             }
             return skip_value(depth);
@@ -326,35 +345,77 @@ private:
             if (!consume(',')) return false;
         }
     }
-    bool parse_frame_fields(const std::size_t depth, const std::uint64_t event_index,
-                            std::vector<ReportedFrame>& frames) {
+    struct StackFields {
         StackValues addresses{}, module_bases{};
         std::size_t address_count = 0, base_count = 0;
         bool have_addresses = false, have_bases = false;
-        if (!parse_fields(depth, [&](const std::string& key, const std::size_t field_depth) {
-            if (key == "stack_trace") {
-                have_addresses = true;
-                return parse_stack_array(addresses, address_count, false);
+
+        bool valid() const noexcept {
+            if (!have_bases) return true;
+            if (!have_addresses || address_count != base_count) return false;
+            for (std::size_t index = 0; index < address_count; ++index) {
+                if (module_bases[index] > addresses[index]) return false;
             }
-            if (key == "stack_module_bases") {
-                have_bases = true;
-                return parse_stack_array(module_bases, base_count, true);
+            return true;
+        }
+    };
+
+    bool parse_stack_field(const std::string_view key, StackFields& stack) {
+        if (key == "stack_trace") {
+            stack.have_addresses = true;
+            return parse_stack_array(stack.addresses, stack.address_count, false);
+        }
+        stack.have_bases = true;
+        return parse_stack_array(stack.module_bases, stack.base_count, true);
+    }
+
+    bool parse_frame_fields(const std::size_t depth, const std::uint64_t event_index,
+                            std::vector<ReportedFrame>* frames) {
+        StackFields stack;
+        if (!parse_fields(depth, [&](const std::string& key, const std::size_t field_depth) {
+            if (key == "stack_trace" || key == "stack_module_bases") {
+                return parse_stack_field(key, stack);
             }
             return skip_value(field_depth);
-        })) return false;
-        if (have_bases && (!have_addresses || address_count != base_count)) return false;
-        for (std::size_t index = 0; index < address_count; ++index) {
-            const ReportedFrame frame{event_index, index, addresses[index], module_bases[index]};
-            if (frame.module_base > frame.address) return false;
-            frames.push_back(frame);
+        }) || !stack.valid()) return false;
+        if (frames != nullptr) {
+            for (std::size_t index = 0; index < stack.address_count; ++index) {
+                frames->push_back({event_index, index, stack.addresses[index], stack.module_bases[index]});
+            }
         }
         return true;
     }
 
+    bool parse_sarif_run_properties(const std::size_t depth, InspectReportSummary* run) {
+        bool have_dropped = false, have_omitted = false;
+        if (!parse_fields(depth, [&](const std::string& key, const std::size_t field_depth) {
+            if (key == "schema_version") {
+                std::uint64_t version = 0;
+                return parse_uint64(&version) && version == 1;
+            }
+            if (run != nullptr) {
+                if (key == "profile") return parse_string(&run->profile);
+                if (key == "dropped_events") {
+                    have_dropped = true;
+                    return parse_uint64(&run->dropped);
+                }
+                if (key == "omitted_events") {
+                    have_omitted = true;
+                    return parse_uint64(&run->omitted);
+                }
+            }
+            return skip_value(field_depth);
+        })) return false;
+        return run == nullptr || (!run->profile.empty() && have_dropped && have_omitted);
+    }
+
     bool parse_sarif_run(const std::size_t depth, std::uint64_t& event_index,
-                         std::vector<ReportedFrame>& frames) {
-        return parse_fields(depth, [&](const std::string& key, const std::size_t field_depth) {
+                         std::vector<ReportedFrame>* frames, InspectReportSummary* summary) {
+        InspectReportSummary run;
+        bool have_results = false;
+        if (!parse_fields(depth, [&](const std::string& key, const std::size_t field_depth) {
             if (key == "results") {
+                have_results = true;
                 return parse_items(field_depth, [&](const std::size_t result_depth) {
                     const auto result_index = event_index++;
                     return parse_fields(result_depth, [&](const std::string& result_key,
@@ -367,17 +428,22 @@ private:
                 });
             }
             if (key == "properties") {
-                return parse_fields(field_depth, [&](const std::string& property,
-                                                     const std::size_t property_depth) {
-                    if (property == "schema_version") {
-                        std::uint64_t version = 0;
-                        return parse_uint64(&version) && version == 1;
-                    }
-                    return skip_value(property_depth);
-                });
+                return parse_sarif_run_properties(field_depth, summary == nullptr ? nullptr : &run);
             }
             return skip_value(field_depth);
-        });
+        })) return false;
+        if (summary == nullptr) return true;
+
+        constexpr auto max = std::numeric_limits<std::uint64_t>::max();
+        if (!have_results || run.profile.empty() ||
+            max - summary->dropped < run.dropped || max - summary->omitted < run.omitted) {
+            return false;
+        }
+        if (summary->profile.empty()) summary->profile = std::move(run.profile);
+        else if (summary->profile != run.profile) summary->profile = "custom";
+        summary->dropped += run.dropped;
+        summary->omitted += run.omitted;
+        return true;
     }
 
     bool parse_events(std::size_t* count) {
@@ -402,8 +468,7 @@ private:
         bool have_event = false, have_severity = false, have_confidence = false;
         bool have_action = false, have_timestamp = false, have_id = false;
         bool have_value0 = false, have_value1 = false;
-        StackValues values{};
-        std::size_t stack_depth = 0, module_base_count = 0;
+        StackFields stack;
         skip_space();
         if (consume('}')) return false;
         for (;;) {
@@ -441,19 +506,15 @@ private:
                 else if (key == "allocation_id") have_id = true;
                 else if (key == "value0") have_value0 = true;
                 else have_value1 = true;
-            } else if (key == "stack_trace") {
-                if (!parse_stack_array(values, stack_depth, false)) return false;
-            } else if (key == "stack_module_bases") {
-                if (!parse_stack_array(values, module_base_count, true)) return false;
+            } else if (key == "stack_trace" || key == "stack_module_bases") {
+                if (!parse_stack_field(key, stack)) return false;
             } else if (!skip_value(1)) return false;
             skip_space();
             if (consume('}')) break;
             if (!consume(',')) return false;
         }
         return have_event && have_severity && have_confidence && have_action &&
-               have_timestamp && have_id && have_value0 && have_value1 &&
-               (!keys.contains("stack_module_bases") ||
-                (keys.contains("stack_trace") && stack_depth == module_base_count));
+               have_timestamp && have_id && have_value0 && have_value1 && stack.valid();
     }
     bool parse_diagnostics() {
         if (!consume('{')) return false;
@@ -587,8 +648,11 @@ bool parse_inspect_report(const std::string_view input, InspectReportSummary* co
         std::uint64_t schema_version = 0;
         InspectReportSummary parsed;
         JsonReportParser parser(input);
-        if (!parser.parse_inspect(&schema_version, &parsed.profile, &parsed.dropped,
-                                  &parsed.omitted, &parsed.event_count)) return false;
+        if (!parser.parse_inspect_json(&schema_version, &parsed.profile, &parsed.dropped,
+                                       &parsed.omitted, &parsed.event_count)) {
+            parsed = {};
+            if (!JsonReportParser(input).parse_inspect_sarif(parsed)) return false;
+        }
         *summary = std::move(parsed);
         return true;
     } catch (...) {

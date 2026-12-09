@@ -36,6 +36,7 @@ int main(const int argc, char** const argv) {
 
     void* const allocation = memguard_capture_fixture_frame();
     if (allocation == nullptr) return 1;
+#line 100 "capture_symbolization_fixture.cpp"
     mg_free(allocation);
     if (mg_flush_reports() != MG_STATUS_OK || mg_shutdown() != MG_STATUS_OK) return 1;
     const auto base = memguard::platform::module_base_for_address(

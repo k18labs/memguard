@@ -301,6 +301,15 @@ void test_privacy_and_invalid_arguments() {
     expect(!memguard::report::build_json_report(events, "balanced", 0, 4096, nullptr),
            "null output is rejected");
 
+    memguard::trace::Event invalid_frame{};
+    invalid_frame.stack_depth = 1;
+    invalid_frame.stack_trace[0] = 0x100;
+    invalid_frame.stack_module_bases[0] = 0x101;
+    std::string prior_report = "keep";
+    expect(!memguard::report::build_json_report(std::span(&invalid_frame, 1), "balanced", 0, 4096,
+                                               &prior_report) && prior_report == "keep",
+           "a module base above a raw frame is rejected without replacing the output");
+
     auto invalid_event = sample_event();
     invalid_event.type = static_cast<memguard::trace::EventType>(255);
     const std::array invalid_events{invalid_event};

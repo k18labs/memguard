@@ -76,7 +76,9 @@ bool valid_event(const Event& event) noexcept {
         confidence_name(event.confidence) == nullptr || action_name(event.action) == nullptr ||
         event.stack_depth > event.stack_trace.size()) return false;
     for (std::size_t index = 0; index < event.stack_depth; ++index) {
-        if (event.stack_trace[index] == 0) return false;
+        if (event.stack_trace[index] == 0 || event.stack_module_bases[index] > event.stack_trace[index]) {
+            return false;
+        }
     }
     return true;
 }

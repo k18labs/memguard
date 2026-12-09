@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cwchar>
+#include <fstream>
 #include <limits>
 #include <mutex>
 #include <string_view>
@@ -72,6 +73,25 @@ bool is_local_file(const std::filesystem::path& path) {
     return (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
+bool is_amd64_pe(const std::filesystem::path& path) {
+    std::ifstream image(path, std::ios::binary);
+    IMAGE_DOS_HEADER dos{};
+    if (!image.read(reinterpret_cast<char*>(&dos), sizeof(dos)) ||
+        dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew < static_cast<LONG>(sizeof(dos))) {
+        return false;
+    }
+
+    DWORD signature = 0;
+    IMAGE_FILE_HEADER coff{};
+    WORD magic = 0;
+    return image.seekg(dos.e_lfanew) &&
+           image.read(reinterpret_cast<char*>(&signature), sizeof(signature)) &&
+           signature == IMAGE_NT_SIGNATURE &&
+           image.read(reinterpret_cast<char*>(&coff), sizeof(coff)) &&
+           coff.Machine == IMAGE_FILE_MACHINE_AMD64 && coff.SizeOfOptionalHeader >= sizeof(magic) &&
+           image.read(reinterpret_cast<char*>(&magic), sizeof(magic)) && magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+}
+
 std::wstring_view basename(std::wstring_view path) noexcept {
     const auto separator = path.find_last_of(L"/\\");
     if (separator != std::wstring_view::npos) path.remove_prefix(separator + 1);
@@ -116,6 +136,7 @@ SymbolizationResult symbolize_image(const std::filesystem::path& image,
         const bool mapped_pe = _wcsicmp(pdb.extension().c_str(), L".pdb") != 0;
         SYMSRV_INDEX_INFOW image_index{};
         if (mapped_pe) {
+            if (!is_amd64_pe(pdb)) return {};
             image_index.sizeofstruct = sizeof(image_index);
             if (!SymSrvGetFileIndexInfoW(pdb.c_str(), &image_index, 0)) return {};
             image_size = image_index.size;
@@ -138,7 +159,10 @@ SymbolizationResult symbolize_image(const std::filesystem::path& image,
         }
         IMAGEHLP_MODULEW64 module{};
         module.SizeOfStruct = sizeof(module);
-        if (!SymGetModuleInfoW64(session.handle(), kSymbolBase, &module) || module.SymType != SymPdb) return {};
+        if (!SymGetModuleInfoW64(session.handle(), kSymbolBase, &module) || module.SymType != SymPdb ||
+            (module.MachineType != IMAGE_FILE_MACHINE_UNKNOWN && module.MachineType != IMAGE_FILE_MACHINE_AMD64)) {
+            return {};
+        }
         // Compare the loaded PDB with the PE's recorded identity. A pathname
         // check before loading would miss a sidecar replaced during a rebuild.
         if (mapped_pe && (!IsEqualGUID(image_index.guid, module.PdbSig70) || image_index.age != module.PdbAge)) {

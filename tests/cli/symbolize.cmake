@@ -108,7 +108,8 @@ if(temporary)
     message(FATAL_ERROR "A failed atomic write left temporary files: ${temporary}")
 endif()
 
-set(mappings --module-base "0X1000=${missing_image}" --module-base "0x2000=${report}")
+set(mappings --module-base "0X1000=${missing_image}" --module-base "0x2000=${report}"
+    --module-base "0x3000=${missing_image}")
 if(CAPABILITY STREQUAL "unavailable")
     run_symbolize(1 "offline symbolization unavailable" "${report}" ${mappings})
     return()

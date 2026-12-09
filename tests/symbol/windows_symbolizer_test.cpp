@@ -4,6 +4,7 @@
 #define NOMINMAX
 #include <windows.h>
 
+#include <fstream>
 #include <iostream>
 #include <limits>
 
@@ -60,6 +61,12 @@ int main(int argc, char* argv[]) {
             return 1;
         }
     }
+    const auto interior = symbolize_image(argv[2], reported_base, reported_address + 1);
+    if (interior.status != SymbolizationStatus::resolved || interior.function != "memguard_symbol_fixture") {
+        std::cerr << "an interior program counter must resolve to the containing function\n";
+        return 1;
+    }
+
     const auto wrong_pdb = symbolize_image(argv[3], reported_base, reported_address);
     if (wrong_pdb.status != SymbolizationStatus::resolved ||
         wrong_pdb.file != "windows_mismatched_pdb_fixture.cpp") {
@@ -87,8 +94,24 @@ int main(int argc, char* argv[]) {
     const auto missing_pdb = symbolize_image(isolated_image, reported_base, reported_address);
     std::filesystem::copy_file(argv[3], isolated_pdb);
     const auto mismatched_pdb = symbolize_image(isolated_image, reported_base, reported_address);
+    std::filesystem::copy_file(argv[2], isolated_pdb, std::filesystem::copy_options::overwrite_existing);
+    {
+        std::fstream file(isolated_image, std::ios::binary | std::ios::in | std::ios::out);
+        IMAGE_DOS_HEADER dos{};
+        file.read(reinterpret_cast<char*>(&dos), sizeof(dos));
+        file.seekp(static_cast<std::streamoff>(dos.e_lfanew) + sizeof(DWORD));
+        const WORD machine = IMAGE_FILE_MACHINE_I386;
+        file.write(reinterpret_cast<const char*>(&machine), sizeof(machine));
+        file.close();
+        if (!file) return 1;
+    }
+    const auto wrong_machine = symbolize_image(isolated_image, reported_base, reported_address);
     std::filesystem::remove(isolated_pdb);
     std::filesystem::remove(isolated_image);
+    if (wrong_machine.status != SymbolizationStatus::unresolved) {
+        std::cerr << "a PE image for another machine must stay unresolved\n";
+        return 1;
+    }
     if (missing_pdb.status != SymbolizationStatus::unresolved ||
         !missing_pdb.function.empty() || !missing_pdb.file.empty() || missing_pdb.line != 0) {
         std::cerr << "the PE copy without an adjacent PDB must stay unresolved\n";

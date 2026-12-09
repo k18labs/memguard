@@ -79,6 +79,15 @@ int main() {
 
     test_stack_result_properties();
 
+    memguard::trace::Event invalid_frame{};
+    invalid_frame.stack_depth = 1;
+    invalid_frame.stack_trace[0] = 0x100;
+    invalid_frame.stack_module_bases[0] = 0x101;
+    std::string prior_report = "keep";
+    expect(!memguard::report::build_sarif_report(std::span(&invalid_frame, 1), "balanced", 0, 4096,
+                                               &prior_report) && prior_report == "keep",
+           "a module base above a raw frame is rejected without replacing the output");
+
     std::string unchanged = "keep";
     expect(!memguard::report::build_sarif_report(events, "balanced", 0, 1, &unchanged),
            "too-small byte limit is rejected");

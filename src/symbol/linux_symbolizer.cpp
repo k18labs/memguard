@@ -47,6 +47,8 @@ AddressStatus image_address(Elf* elf, const std::uint64_t offset, Dwarf_Addr& ad
     std::size_t count = 0;
     const long page_size = ::sysconf(_SC_PAGESIZE);
     if (elf == nullptr || gelf_getehdr(elf, &header) == nullptr ||
+        header.e_ident[EI_CLASS] != ELFCLASS64 || header.e_machine != EM_X86_64 ||
+        header.e_ident[EI_DATA] != ELFDATA2LSB ||
         (header.e_type != ET_EXEC && header.e_type != ET_DYN) || page_size <= 0 ||
         elf_getphdrnum(elf, &count) != 0 ||
         count > static_cast<std::size_t>(std::numeric_limits<int>::max())) {

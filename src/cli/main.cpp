@@ -61,7 +61,7 @@ void print_usage(std::ostream& output) {
               "  memguard capabilities\n"
               "  memguard doctor\n"
               "  memguard config validate FILE\n"
-              "  memguard inspect REPORT.json\n"
+              "  memguard inspect REPORT\n"
               "  memguard symbolize REPORT [--module-base 0xBASE=IMAGE ...] [--output FILE]\n"
               "  memguard report --format json|sarif [--config FILE]\n"
               "  memguard run [--profile PROFILE|--config FILE] -- PROGRAM [ARGS...]\n"
@@ -90,13 +90,13 @@ int inspect_report(const char* const path) {
         json.remove_suffix(1);
     }
     if (json.size() < 2 || json.front() != '{' || json.back() != '}') {
-        std::cerr << "inspect: invalid schema-v1 JSON report\n";
+        std::cerr << "inspect: invalid schema-v1 JSON report or memguard SARIF 2.1.0 report\n";
         return 1;
     }
 
     memguard::cli::InspectReportSummary summary;
     if (!memguard::cli::parse_inspect_report(json, &summary)) {
-        std::cerr << "inspect: invalid schema-v1 JSON report\n";
+        std::cerr << "inspect: invalid schema-v1 JSON report or memguard SARIF 2.1.0 report\n";
         return 1;
     }
     const auto& profile = summary.profile;
@@ -749,9 +749,12 @@ int symbolize_report(const int argc, char** const argv) {
         result.frame = frame;
 #if defined(MEMGUARD_HAS_LINUX_SYMBOLIZATION) || defined(MEMGUARD_HAS_WINDOWS_SYMBOLIZATION)
         const auto mapping = mappings.find(frame.module_base);
-        if (mapping == mappings.end()) continue;
+        // A saved PC points just beyond the call. Leave the raw PC and offset
+        // in the result, and look up the preceding byte within the same image.
+        if (mapping == mappings.end() || frame.address <= frame.module_base) continue;
 
-        auto symbol = memguard::symbol::symbolize_image(mapping->second.image, frame.module_base, frame.address);
+        auto symbol = memguard::symbol::symbolize_image(
+            mapping->second.image, frame.module_base, frame.address - 1);
         if (symbol.status == memguard::symbol::SymbolizationStatus::invalid) {
             std::cerr << "symbolize: frame offset is outside the mapped image or overflows its address range\n";
             return 1;
