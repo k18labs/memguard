@@ -108,7 +108,7 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(PkgConfig QUIET)
     if(PkgConfig_FOUND)
-        pkg_check_modules(MEMGUARD_LIBDW QUIET IMPORTED_TARGET libdw libelf)
+        pkg_check_modules(MEMGUARD_LIBDW QUIET IMPORTED_TARGET libdw>=0.171 libelf)
     endif()
     if(TARGET PkgConfig::MEMGUARD_LIBDW)
         add_library(memguard_linux_symbolizer OBJECT src/symbol/linux_symbolizer.cpp)
@@ -317,9 +317,12 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
                 COMMAND ${CMAKE_OBJCOPY} --strip-all
                     "--add-gnu-debuglink=$<TARGET_FILE:${fixture}>.debug"
                     "$<TARGET_FILE:${fixture}>" "$<TARGET_FILE:${fixture}>.stripped"
+                COMMAND ${CMAKE_OBJCOPY} --strip-symbol=memguard_symbol_fixture
+                    "$<TARGET_FILE:${fixture}>.debug" "$<TARGET_FILE:${fixture}>.dwarf-only"
                 VERBATIM)
             add_test(NAME memguard.symbol.linux_${image_kind}
-                COMMAND ${fixture} "$<TARGET_FILE:${fixture}>.stripped" "$<TARGET_FILE:${fixture}>.debug")
+                COMMAND ${fixture} "$<TARGET_FILE:${fixture}>.stripped"
+                    "$<TARGET_FILE:${fixture}>.debug" "$<TARGET_FILE:${fixture}>.dwarf-only")
         endforeach()
     endif()
 

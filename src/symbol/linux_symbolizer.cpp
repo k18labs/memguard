@@ -1,6 +1,8 @@
 #include "symbolizer.hpp"
 
+#include <cstdlib>
 #include <cstring>
+#include <dwarf.h>
 #include <elfutils/libdwfl.h>
 #include <fcntl.h>
 #include <limits>
@@ -102,6 +104,34 @@ std::string_view bounded_text(const char* text) {
     return length <= kMaximumSymbolTextBytes ? std::string_view(text, length) : std::string_view{};
 }
 
+std::string_view usable_function_name(const char* text) {
+    const auto name = bounded_text(text);
+    return name.find_first_of("/\\") == std::string_view::npos ? name : std::string_view{};
+}
+
+std::string_view dwarf_function_name(Dwfl_Module* module, const Dwarf_Addr address) {
+    Dwarf_Addr bias = 0;
+    auto* unit = dwfl_module_addrdie(module, address, &bias);
+    if (unit == nullptr || address < bias) return {};
+
+    std::uint8_t unit_type = 0;
+    if (dwarf_cu_info(unit->cu, nullptr, &unit_type, nullptr, nullptr, nullptr, nullptr, nullptr) != 0 ||
+        (unit_type != DW_UT_compile && unit_type != DW_UT_partial)) {
+        return {};
+    }
+
+    Dwarf_Die* records = nullptr;
+    const auto count = dwarf_getscopes(unit, address - bias, &records);
+    const std::unique_ptr<Dwarf_Die[], decltype(&std::free)> scopes(records, std::free);
+    for (int index = 0; index < count; ++index) {
+        auto& scope = scopes[static_cast<std::size_t>(index)];
+        if (dwarf_tag(&scope) == DW_TAG_subprogram) {
+            return usable_function_name(dwarf_diename(&scope));
+        }
+    }
+    return {};
+}
+
 } // namespace
 
 SymbolizationResult symbolize_image(const std::filesystem::path& image,
@@ -138,14 +168,17 @@ SymbolizationResult symbolize_image(const std::filesystem::path& image,
         SymbolizationResult result;
         GElf_Sym symbol{};
         GElf_Off symbol_offset = 0;
-        const auto name = bounded_text(dwfl_module_addrinfo(module, linked_address, &symbol_offset,
-                                                             &symbol, nullptr, nullptr, nullptr));
+        const char* name = dwfl_module_addrinfo(module, linked_address, &symbol_offset, &symbol,
+                                               nullptr, nullptr, nullptr);
         const auto type = GELF_ST_TYPE(symbol.st_info);
-        if ((type == STT_FUNC || type == STT_GNU_IFUNC) &&
-            name.find_first_of("/\\") == std::string_view::npos) {
-            result.function = name;
+        if (type == STT_FUNC || type == STT_GNU_IFUNC) {
+            result.function = usable_function_name(name);
         }
-        auto* source = uses_local_dwarf(elf) ? dwfl_module_getsrc(module, linked_address) : nullptr;
+        const bool local_dwarf = uses_local_dwarf(elf);
+        if (local_dwarf && result.function.empty()) {
+            result.function = dwarf_function_name(module, linked_address);
+        }
+        auto* source = local_dwarf ? dwfl_module_getsrc(module, linked_address) : nullptr;
         if (source != nullptr) {
             int line = 0;
             auto file_name = bounded_text(dwfl_lineinfo(source, nullptr, &line, nullptr,

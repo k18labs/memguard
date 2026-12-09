@@ -14,8 +14,8 @@ extern "C" [[gnu::noinline]] int memguard_symbol_fixture(int value) {
 int main(int argc, char* argv[]) {
     using memguard::symbol::SymbolizationStatus;
     using memguard::symbol::symbolize_image;
-    if (argc != 3) {
-        std::cerr << "expected the stripped ELF and separate debug file paths\n";
+    if (argc != 4) {
+        std::cerr << "expected the stripped ELF and two separate debug file paths\n";
         return 1;
     }
 
@@ -29,13 +29,13 @@ int main(int argc, char* argv[]) {
     const auto runtime_address = reinterpret_cast<std::uintptr_t>(&memguard_symbol_fixture);
     constexpr std::uint64_t reported_base = 0x700000000000;
     const auto reported_address = reported_base + (runtime_address - runtime_base);
-    for (const char* image : {argv[0], argv[2]}) {
+    for (const char* image : {argv[0], argv[2], argv[3]}) {
         const auto resolved = symbolize_image(image, reported_base, reported_address);
         if (resolved.status != SymbolizationStatus::resolved ||
             resolved.function != "memguard_symbol_fixture" ||
             resolved.file != "linux_symbolizer_fixture.cpp" || resolved.line != 200) {
-            std::cerr << "expected the fixture function and source basename at line 200; got status "
-                      << static_cast<int>(resolved.status) << ", function " << resolved.function
+            std::cerr << image << ": expected the fixture function and source basename at line 200; "
+                      << "got status " << static_cast<int>(resolved.status) << ", function " << resolved.function
                       << ", file " << resolved.file << ", line " << resolved.line << '\n';
             return 1;
         }
