@@ -1,5 +1,4 @@
 #include "launcher.hpp"
-#include "elf_machine.hpp"
 
 #include "memguard/policy/config.hpp"
 
@@ -26,6 +25,7 @@
 #include <windows.h>
 #include <winnt.h>
 #else
+#include "elf_machine.hpp"
 #include <elf.h>
 #include <fcntl.h>
 #include <sys/types.h>
