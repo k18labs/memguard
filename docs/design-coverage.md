@@ -30,6 +30,8 @@ This checklist records the current implementation against `DESIGN.md`. “Implem
 
 ## Verified build state
 
+- The release workflow passed a fresh workflow-dispatch validation on the release-readiness branch at [run 48329608628](https://github.com/k18labs/memguard/actions/runs/48329608628). Rust dependency audit, Release package builds/tests, Rust integration, SBOM contents and package hashes, and signed provenance/SBOM attestations passed on all four Linux/Windows x86-64/ARM64 targets. The tag-triggered publish job was skipped, and no release was created. See [the validation record](release-validation/2026-12-09-workflow-dispatch.md).
+
 - Local Linux x86-64 CTest passed with GCC Debug and Release (63/63 each) and Clang ASan/UBSan (62/62), with optional allocators disabled. A separate local run with mimalloc 3.2.8 and jemalloc 5.3.0 enabled passed 62/62 before the Linux replacement-backend fixture was added.
 - Local Windows x86-64 CTest passed with MSVC Debug (64/64) after expanded C++ compatibility coverage; optional allocators were absent. The current Clang Windows Debug build passed 63/63 after medium-span sharding, including concurrent medium realloc-to-zero coverage.
 - The default Rust and `global-allocator` test suites pass in hosted Linux and Windows CI.
