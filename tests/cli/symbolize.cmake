@@ -1,3 +1,5 @@
+cmake_policy(SET CMP0054 NEW)
+
 if(NOT DEFINED MEMGUARD_CLI OR NOT DEFINED TEST_DIRECTORY)
     message(FATAL_ERROR "symbolization CLI test parameters are missing")
 endif()

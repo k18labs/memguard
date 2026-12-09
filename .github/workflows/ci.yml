@@ -86,6 +86,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          rust-src-dir: bindings/rust
       - name: Configure
         run: cmake --preset debug -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
       - name: Build
