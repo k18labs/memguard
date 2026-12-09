@@ -170,6 +170,10 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     target_link_libraries(memguard_config_fuzz_smoke_test PRIVATE memguard::core)
     add_test(NAME memguard.config_fuzz_smoke COMMAND memguard_config_fuzz_smoke_test)
 
+    add_executable(memguard_allocation_request_smoke_test tests/fuzz/allocation_request_smoke_test.cpp)
+    target_link_libraries(memguard_allocation_request_smoke_test PRIVATE memguard::core)
+    add_test(NAME memguard.allocation_request_fuzz_smoke COMMAND memguard_allocation_request_smoke_test)
+
     add_executable(memguard_allocator_test tests/correctness/allocator_test.cpp)
     target_include_directories(memguard_allocator_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/platform)
     target_link_libraries(memguard_allocator_test PRIVATE memguard::core)
