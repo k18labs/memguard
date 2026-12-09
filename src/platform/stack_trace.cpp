@@ -3,6 +3,11 @@
 #include <algorithm>
 #include <array>
 
+#ifdef MEMGUARD_ENABLE_TEST_HOOKS
+#include "stack_trace_test_hooks.hpp"
+#include <atomic>
+#endif
+
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -14,7 +19,20 @@
 
 namespace memguard::platform {
 
+#ifdef MEMGUARD_ENABLE_TEST_HOOKS
+namespace {
+std::atomic<std::size_t> module_base_lookups{0};
+} // namespace
+
+std::size_t testing::module_base_lookup_count() noexcept {
+    return module_base_lookups.load(std::memory_order_relaxed);
+}
+#endif
+
 std::uint64_t module_base_for_address(const std::uint64_t address) noexcept {
+#ifdef MEMGUARD_ENABLE_TEST_HOOKS
+    module_base_lookups.fetch_add(1, std::memory_order_relaxed);
+#endif
     if (address == 0) return 0;
 #if defined(_WIN32)
     MEMORY_BASIC_INFORMATION information{};
@@ -38,7 +56,6 @@ std::uint64_t module_base_for_address(const std::uint64_t address) noexcept {
 }
 
 std::size_t capture_stack_trace(std::uint64_t* const frames,
-                                std::uint64_t* const module_bases,
                                 const std::size_t capacity) noexcept {
     if (frames == nullptr || capacity == 0) return 0;
 #if defined(_WIN32) || defined(__linux__)
@@ -54,20 +71,11 @@ std::size_t capture_stack_trace(std::uint64_t* const frames,
     for (std::size_t index = 0; index < count; ++index) {
         frames[index] = static_cast<std::uint64_t>(
             reinterpret_cast<std::uintptr_t>(addresses[index]));
-        if (module_bases != nullptr) {
-            module_bases[index] = module_base_for_address(frames[index]);
-        }
     }
     return count;
 #else
-    static_cast<void>(module_bases);
     return 0;
 #endif
-}
-
-std::size_t capture_stack_trace(std::uint64_t* const frames,
-                                const std::size_t capacity) noexcept {
-    return capture_stack_trace(frames, nullptr, capacity);
 }
 
 } // namespace memguard::platform

@@ -156,6 +156,7 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
 
     add_executable(memguard_stack_trace_event_test tests/diagnostics/stack_trace_event_test.cpp)
     target_link_libraries(memguard_stack_trace_event_test PRIVATE memguard::core)
+    target_include_directories(memguard_stack_trace_event_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/platform)
     add_test(NAME memguard.stack_trace_events COMMAND memguard_stack_trace_event_test)
 
     add_executable(memguard_metadata_test tests/unit/meta/metadata_store_test.cpp)

@@ -1,11 +1,15 @@
 #include "memguard/alloc/allocator.hpp"
 #include "memguard/report/json_report.hpp"
+#include "stack_trace_test_hooks.hpp"
 
 #include <iostream>
 #include <span>
 #include <string>
 
 int main() {
+    using memguard::platform::testing::module_base_lookup_count;
+
+    const auto initial_lookup_count = module_base_lookup_count();
     memguard::policy::RuntimeConfig config{};
     config.profile = memguard::policy::Profile::diagnostic;
     config.guard_pages = memguard::policy::GuardPageMode::increased;
@@ -22,12 +26,22 @@ int main() {
         static_cast<void>(memguard::alloc::shutdown(&error));
         return 1;
     }
+    if (module_base_lookup_count() != initial_lookup_count) {
+        std::cerr << "diagnostic event producers must publish raw frames without module lookup\n";
+        return 1;
+    }
 
     bool found_allocation_trace = false;
     bool found_allocation_module = false;
     memguard::trace::Event allocation_event{};
     memguard::trace::Event event{};
-    while (memguard::alloc::try_read_event(&event)) {
+    for (;;) {
+        const auto lookups_before_read = module_base_lookup_count();
+        if (!memguard::alloc::try_read_event(&event)) break;
+        if (module_base_lookup_count() - lookups_before_read != event.stack_depth) {
+            std::cerr << "event consumption must perform one module lookup per captured frame\n";
+            return 1;
+        }
         if (event.type != memguard::trace::EventType::ALLOC) continue;
         allocation_event = event;
         found_allocation_trace = event.stack_depth > 0 &&

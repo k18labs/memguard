@@ -9,30 +9,31 @@ int main() {
     constexpr auto maximum = memguard::platform::kMaximumStackTraceFrames;
     constexpr auto unwritten = std::numeric_limits<std::uint64_t>::max();
     std::array<std::uint64_t, maximum + 1> frames{};
-    std::array<std::uint64_t, maximum + 1> module_bases{};
     frames.fill(unwritten);
-    module_bases.fill(unwritten);
-    const auto count = memguard::platform::capture_stack_trace(
-        frames.data(), module_bases.data(), frames.size());
+    const auto count = memguard::platform::capture_stack_trace(frames.data(), frames.size());
     if (count == 0 || count > maximum) {
         std::cerr << "stack capture must return a bounded, nonempty trace\n";
         return 1;
     }
     bool found_module = false;
     for (std::size_t index = 0; index < count; ++index) {
-        if (frames[index] == 0 || frames[index] == unwritten ||
-            module_bases[index] == unwritten || module_bases[index] > frames[index]) {
-            std::cerr << "each captured frame must have a corresponding module base\n";
+        if (frames[index] == 0 || frames[index] == unwritten) {
+            std::cerr << "capture must write a nonzero address for each frame\n";
             return 1;
         }
-        found_module = found_module || module_bases[index] != 0;
+        const auto base = memguard::platform::module_base_for_address(frames[index]);
+        if (base > frames[index]) {
+            std::cerr << "a module base must be at or below its frame address\n";
+            return 1;
+        }
+        found_module = found_module || base != 0;
     }
     if (!found_module) {
-        std::cerr << "stack capture must resolve at least one image\n";
+        std::cerr << "module lookup must resolve at least one image\n";
         return 1;
     }
     for (std::size_t index = count; index < frames.size(); ++index) {
-        if (frames[index] != unwritten || module_bases[index] != unwritten) {
+        if (frames[index] != unwritten) {
             std::cerr << "capture must leave unused output entries unchanged\n";
             return 1;
         }
@@ -45,16 +46,9 @@ int main() {
         return 1;
     }
     std::array<std::uint64_t, 1> one_frame{};
-    std::array<std::uint64_t, 2> one_module{unwritten, unwritten};
-    if (memguard::platform::capture_stack_trace(
-            one_frame.data(), one_module.data(), one_frame.size()) != 1 ||
-        one_module[0] == unwritten || one_module[1] != unwritten) {
-        std::cerr << "paired capture must respect caller capacity\n";
-        return 1;
-    }
     if (memguard::platform::capture_stack_trace(one_frame.data(), one_frame.size()) != 1 ||
         one_frame[0] == 0) {
-        std::cerr << "raw capture must still return a frame\n";
+        std::cerr << "capture must respect the one-frame caller capacity\n";
         return 1;
     }
     if (memguard::platform::capture_stack_trace(nullptr, 1) != 0 ||
