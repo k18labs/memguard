@@ -23,6 +23,7 @@ add_library(memguard_core STATIC
     src/meta/metadata_store.cpp
     src/policy/config.cpp
     src/platform/virtual_memory.cpp
+    src/platform/fault_region_registry.cpp
     src/platform/stack_trace.cpp
     src/platform/emergency_report.cpp
     src/report/atomic_report.cpp
@@ -55,6 +56,7 @@ if(MEMGUARD_BUILD_SHARED)
         src/meta/metadata_store.cpp
         src/policy/config.cpp
         src/platform/virtual_memory.cpp
+        src/platform/fault_region_registry.cpp
         src/platform/stack_trace.cpp
         src/platform/emergency_report.cpp
         src/report/atomic_report.cpp
@@ -328,6 +330,13 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_executable(memguard_event_buffer_test tests/unit/trace/event_buffer_test.cpp)
     target_link_libraries(memguard_event_buffer_test PRIVATE memguard::core)
     add_test(NAME memguard.event_buffer COMMAND memguard_event_buffer_test)
+
+    add_executable(memguard_fault_region_registry_test
+        tests/unit/platform/fault_region_registry_test.cpp)
+    target_include_directories(memguard_fault_region_registry_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/platform)
+    target_link_libraries(memguard_fault_region_registry_test PRIVATE memguard::core)
+    add_test(NAME memguard.fault_region_registry COMMAND memguard_fault_region_registry_test)
 
     add_executable(memguard_config_test tests/unit/config/config_test.cpp)
     target_link_libraries(memguard_config_test PRIVATE memguard::core)

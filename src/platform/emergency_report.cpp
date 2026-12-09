@@ -1,4 +1,5 @@
 #include "emergency_report.hpp"
+#include "fault_region_registry.hpp"
 #include "virtual_memory_test_hooks.hpp"
 
 #include <atomic>
@@ -21,6 +22,22 @@ namespace {
 std::atomic<bool> fail_fault_notification_install{false};
 constexpr char kAccessFaultMessage[] =
     "MEMGUARD_FAULT: MEMORY_FAULT suspected (access violation)\n";
+constexpr char kGuardFaultMessage[] =
+    "MEMGUARD_FAULT: MEMORY_FAULT confirmed (guard page access)\n";
+constexpr char kQuarantineFaultMessage[] =
+    "MEMGUARD_FAULT: MEMORY_FAULT confirmed (quarantined mapping access)\n";
+
+std::string_view fault_message(const std::uintptr_t address) noexcept {
+    switch (classify_fault_address(address)) {
+    case FaultClassification::guard_page_access:
+        return std::string_view(kGuardFaultMessage, sizeof(kGuardFaultMessage) - 1);
+    case FaultClassification::quarantined_mapping_access:
+        return std::string_view(kQuarantineFaultMessage, sizeof(kQuarantineFaultMessage) - 1);
+    case FaultClassification::suspected:
+        return std::string_view(kAccessFaultMessage, sizeof(kAccessFaultMessage) - 1);
+    }
+    return std::string_view(kAccessFaultMessage, sizeof(kAccessFaultMessage) - 1);
+}
 
 #if defined(_WIN32)
 PVOID fault_handler_cookie = nullptr;
@@ -30,7 +47,10 @@ LONG CALLBACK access_fault_handler(PEXCEPTION_POINTERS exception) noexcept {
     if (InterlockedCompareExchange(&fault_handler_active, 0, 0) != 0 &&
         exception != nullptr && exception->ExceptionRecord != nullptr &&
         exception->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION) {
-        emergency_report(std::string_view(kAccessFaultMessage, sizeof(kAccessFaultMessage) - 1));
+        const auto* record = exception->ExceptionRecord;
+        const auto address = record->NumberParameters >= 2
+            ? static_cast<std::uintptr_t>(record->ExceptionInformation[1]) : 0;
+        emergency_report(fault_message(address));
     }
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -60,9 +80,11 @@ bool matches_previous_action(const struct sigaction& action) noexcept {
     return action.sa_handler == previous_segv_action.sa_handler;
 }
 
-void access_fault_handler(const int signal_number, siginfo_t*, void*) noexcept {
+void access_fault_handler(const int signal_number, siginfo_t* const info, void*) noexcept {
     if (fault_handler_active != 0) {
-        emergency_report(std::string_view(kAccessFaultMessage, sizeof(kAccessFaultMessage) - 1));
+        const auto address = info == nullptr ? 0 :
+            reinterpret_cast<std::uintptr_t>(info->si_addr);
+        emergency_report(fault_message(address));
     }
 
     struct sigaction next_action = previous_segv_action;

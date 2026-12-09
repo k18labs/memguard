@@ -8,6 +8,7 @@
 
 #include "memguard/core/checked_math.hpp"
 #include "memguard/meta/metadata_store.hpp"
+#include "../platform/fault_region_registry.hpp"
 #include "memguard/platform/virtual_memory.hpp"
 #include "memguard/platform/stack_trace.hpp"
 #include "../platform/emergency_report.hpp"
@@ -29,6 +30,7 @@ namespace {
 constexpr std::size_t kMaximumQuarantineEntries = 4096;
 constexpr std::size_t kRedzoneBytes = 16;
 constexpr unsigned char kRedzonePattern = 0xfa;
+static_assert(platform::kFaultRegionRegistryCapacity == meta::kMaximumRecords);
 
 struct AllocationSlot {
     platform::VirtualRegion region;
@@ -219,9 +221,45 @@ void return_slot(AllocatorState& runtime, const std::size_t owner_index) noexcep
     }
 }
 
+bool publish_slot_fault_region(const std::size_t owner_index,
+                               const AllocationSlot& slot,
+                               const platform::FaultRegionKind kind) noexcept {
+#if defined(MEMGUARD_ENABLE_FAULT_NOTIFICATIONS)
+    if (owner_index >= meta::kMaximumRecords) return false;
+    if (kind == platform::FaultRegionKind::none || slot.slab_backed || slot.span_backed) {
+        return platform::clear_fault_region(owner_index);
+    }
+    if (!slot.region || slot.mapping_base == nullptr || slot.mapping_size == 0) return false;
+
+    const auto mapping_begin = reinterpret_cast<std::uintptr_t>(slot.mapping_base);
+    const auto maximum_address = std::numeric_limits<std::uintptr_t>::max();
+    if (slot.mapping_size > maximum_address - mapping_begin) return false;
+    const auto mapping_end = mapping_begin + slot.mapping_size;
+    if (kind == platform::FaultRegionKind::quarantined) {
+        return platform::publish_fault_region(owner_index, mapping_begin, mapping_end, 0, 0, kind);
+    }
+    if (kind != platform::FaultRegionKind::guarded || !slot.guarded ||
+        slot.accessible_offset > slot.mapping_size ||
+        slot.accessible_size > slot.mapping_size - slot.accessible_offset) {
+        return false;
+    }
+    const auto accessible_begin = mapping_begin + slot.accessible_offset;
+    if (slot.accessible_size > maximum_address - accessible_begin) return false;
+    const auto accessible_end = accessible_begin + slot.accessible_size;
+    return platform::publish_fault_region(owner_index, mapping_begin, mapping_end,
+                                          accessible_begin, accessible_end, kind);
+#else
+    static_cast<void>(owner_index);
+    static_cast<void>(slot);
+    static_cast<void>(kind);
+    return true;
+#endif
+}
+
 bool release_slot(AllocatorState& runtime,
                   const std::size_t owner_index,
-                  const void* const expected_pointer) noexcept {
+                  const void* const expected_pointer,
+                  const platform::FaultRegionKind prior_fault_kind) noexcept {
     if (owner_index >= runtime.slots.size()) {
         return false;
     }
@@ -229,11 +267,21 @@ bool release_slot(AllocatorState& runtime,
     if (!slot.leased || slot.user_pointer != expected_pointer) {
         return false;
     }
+    const bool registry_managed = prior_fault_kind != platform::FaultRegionKind::none &&
+        !slot.slab_backed && !slot.span_backed;
+#if defined(MEMGUARD_ENABLE_FAULT_NOTIFICATIONS)
+    if (registry_managed && !platform::clear_fault_region(owner_index)) return false;
+#endif
     const bool released = slot.slab_backed
         ? runtime.slabs.release(slot.slab_token)
         : slot.span_backed ? runtime.spans.release(slot.span_token)
         : platform::release(&slot.region);
-    if (!released) return false;
+    if (!released) {
+        if (registry_managed) {
+            static_cast<void>(publish_slot_fault_region(owner_index, slot, prior_fault_kind));
+        }
+        return false;
+    }
     if (!meta::global_metadata_store().mark_reusable(slot.user_pointer)) {
         emit(runtime, trace::EventType::METADATA_CORRUPTION,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
@@ -254,7 +302,8 @@ bool evict_oldest(AllocatorState& runtime) noexcept {
         return false;
     }
     const auto user_pointer = runtime.slots[entry.owner_index].user_pointer;
-    if (!release_slot(runtime, entry.owner_index, user_pointer)) {
+    if (!release_slot(runtime, entry.owner_index, user_pointer,
+                      platform::FaultRegionKind::quarantined)) {
         return false;
     }
     runtime.quarantine_start = (runtime.quarantine_start + 1) % runtime.quarantine.size();
@@ -501,6 +550,13 @@ void* allocate_locked(AllocatorState& runtime,
         return nullptr;
     }
 
+    if (slot.guarded && !publish_slot_fault_region(owner_index, slot,
+                                                   platform::FaultRegionKind::guarded)) {
+        emit(runtime, trace::EventType::PROTECTION_DEGRADED,
+             trace::EventSeverity::warning, trace::EventConfidence::confirmed,
+             trace::EventAction::record, record.generation);
+    }
+
     set_redzones(slot);
     if (zero_initialize) {
         std::memset(slot.user_pointer, 0, size);
@@ -617,6 +673,12 @@ bool deallocate_locked(AllocatorState& runtime,
             set_error(error, Error::metadata_corruption);
             return false;
         } else {
+            if (!publish_slot_fault_region(record.owner_index, slot,
+                                           platform::FaultRegionKind::quarantined)) {
+                emit(runtime, trace::EventType::PROTECTION_DEGRADED,
+                     trace::EventSeverity::warning, trace::EventConfidence::confirmed,
+                     trace::EventAction::record, record.generation);
+            }
             const std::size_t tail =
                 (runtime.quarantine_start + runtime.quarantine_count) % runtime.quarantine.size();
             runtime.quarantine[tail] = QuarantineEntry{record.owner_index, retained_bytes};
@@ -650,7 +712,9 @@ bool deallocate_locked(AllocatorState& runtime,
              trace::EventAction::record, record.generation, retained_bytes);
     }
 
-    if (!release_slot(runtime, record.owner_index, pointer)) {
+    const auto prior_fault_kind = slot.guarded
+        ? platform::FaultRegionKind::guarded : platform::FaultRegionKind::none;
+    if (!release_slot(runtime, record.owner_index, pointer, prior_fault_kind)) {
         emit(runtime, trace::EventType::METADATA_CORRUPTION,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
              trace::EventAction::terminate, record.generation);
