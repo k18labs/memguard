@@ -299,6 +299,8 @@ Optional LLVM instrumentation, ARM MTE, sensitive allocation domains, memory con
 
 memguard handles memory hardening and diagnostics; vNET handles network isolation; a future process sandbox handles execution permissions; seal handles security and trust; relay handles connectivity; k18 provides an experimental OS foundation. Each component remains independently deployable. Integration must not imply that memguard itself provides process isolation.
 
+An optional vNET integration is maintained in the vNET repository: its `vnet-cli` and `vnet-agent` Cargo features enable Memguard's Rust global allocator for the `vnet`, `vnetd`, and `vnet-agent` processes. The feature is disabled by default and requires the Memguard native shared library at build and runtime. See the [vNET Memguard setup](https://github.com/k18labs/vNET#optional-memguard-allocator). This integration is an engineering option, not a measured security or performance claim.
+
 ## 21. MVP acceptance checklist
 
 - [x] Correct allocation, release, alignment and checked arithmetic.
@@ -315,5 +317,5 @@ Use the approved M4 protected-core icon, transparent SVG, 512 by 512 nominal dim
 
 ## 23. Open decisions and limitations
 
-C++20, M4, and Apache-2.0 are selected project decisions. Supported 0.1 operating-system floors are listed in `docs/platform/support-matrix.md`; dependency selection and supply-chain controls are defined in `docs/dependency-policy.md`. CMake details, exact profile defaults, the stable ABI contract, and performance targets remain subject to validation. Allocator thresholds still need representative workload tuning. K18Labs sibling integration is deferred. Public name searches found unrelated same-name projects; legal name clearance remains open. Independent security review remains required before production claims. The user has deferred macOS implementation and validation.
+C++20, M4, and Apache-2.0 are selected project decisions. Supported 0.1 operating-system floors are listed in `docs/platform/support-matrix.md`; dependency selection and supply-chain controls are defined in `docs/dependency-policy.md`. CMake details, exact profile defaults, the stable ABI contract, and performance targets remain subject to validation. Allocator thresholds still need representative workload tuning. The optional vNET integration is available on its feature branch pending review and merge; it does not complete the broader K18Labs integration roadmap. Public name searches found unrelated same-name projects; legal name clearance remains open. Independent security review remains required before production claims. The user has deferred macOS implementation and validation.
 

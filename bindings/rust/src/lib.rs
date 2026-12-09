@@ -112,6 +112,8 @@ impl Runtime {
         // SAFETY: config remains alive for the duration of this call; native code copies it.
         let status = unsafe { mg_initialize(config.0.as_ptr()) };
         if status == Status::Ok {
+            #[cfg(feature = "global-allocator")]
+            global_allocator::set_active(true);
             Ok(Self { active: true })
         } else {
             Err(Error(status))
@@ -184,6 +186,8 @@ impl Runtime {
         let status = unsafe { mg_shutdown() };
         if status == Status::Ok {
             self.active = false;
+            #[cfg(feature = "global-allocator")]
+            global_allocator::set_active(false);
             Ok(())
         } else {
             Err(Error(status))
@@ -198,7 +202,11 @@ impl Drop for Runtime {
     fn drop(&mut self) {
         if self.active {
             // SAFETY: all Allocation borrows are tied to this runtime and have ended.
-            let _ = unsafe { mg_shutdown() };
+            let status = unsafe { mg_shutdown() };
+            if status == Status::Ok {
+                #[cfg(feature = "global-allocator")]
+                global_allocator::set_active(false);
+            }
         }
     }
 }

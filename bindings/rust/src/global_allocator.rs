@@ -9,9 +9,15 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cmp;
 use std::mem;
 use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const SYSTEM_BACKEND: u8 = 0;
 const MEMGUARD_BACKEND: u8 = 1;
+static MEMGUARD_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_active(active: bool) {
+    MEMGUARD_ACTIVE.store(active, Ordering::Release);
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -87,6 +93,10 @@ unsafe fn allocate_with(layout: Layout, backend: Backend) -> *mut u8 {
 }
 
 unsafe fn allocate(layout: Layout) -> *mut u8 {
+    if !MEMGUARD_ACTIVE.load(Ordering::Acquire) {
+        return allocate_with(layout, Backend::System);
+    }
+
     let pointer = allocate_with(layout, Backend::Memguard);
     if !pointer.is_null() {
         return pointer;
