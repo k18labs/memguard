@@ -29,7 +29,7 @@ string(REPLACE "\n" ";" dumpbin_lines "${dumpbin_output}")
 foreach(line IN LISTS dumpbin_lines)
     string(STRIP "${line}" line)
     # dumpbin columns contain ordinal, hint, RVA and the undecorated export name.
-    if(line MATCHES "^[0-9]+[ \t]+[0-9A-Fa-f]+[ \t]+[0-9A-Fa-f]+[ \t]+([^ \t]+)$")
+    if(line MATCHES "^[0-9]+[ \t]+[0-9A-Fa-f]+[ \t]+[0-9A-Fa-f]+[ \t]+([^ \t=]+)")
         set(symbol "${CMAKE_MATCH_1}")
         if(symbol MATCHES "^mg_")
             if(NOT symbol MATCHES "^mg_[A-Za-z0-9_]+$")
