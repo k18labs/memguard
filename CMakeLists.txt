@@ -23,6 +23,7 @@ add_library(memguard_core STATIC
     src/platform/virtual_memory.cpp
     src/platform/stack_trace.cpp
     src/platform/emergency_report.cpp
+    src/report/atomic_report.cpp
     src/report/json_report.cpp
 )
 add_library(memguard::core ALIAS memguard_core)
@@ -54,6 +55,7 @@ if(MEMGUARD_BUILD_SHARED)
         src/platform/virtual_memory.cpp
         src/platform/stack_trace.cpp
         src/platform/emergency_report.cpp
+        src/report/atomic_report.cpp
         src/report/json_report.cpp
     )
     add_library(memguard::shared ALIAS memguard_shared)
@@ -120,7 +122,7 @@ if(WIN32)
         target_compile_definitions(memguard_cli PRIVATE MEMGUARD_HAS_WINDOWS_SYMBOLIZATION)
     endif()
 endif()
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
     find_package(PkgConfig QUIET)
     if(PkgConfig_FOUND)
         pkg_check_modules(MEMGUARD_LIBDW QUIET IMPORTED_TARGET libdw>=0.171 libelf)
@@ -362,6 +364,44 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
                 "${memguard_windows_symbolizer_test_pdb}" "${memguard_windows_mismatched_pdb_pdb}")
         set_tests_properties(memguard.symbol.windows PROPERTIES
             ENVIRONMENT "_NT_SYMBOL_PATH=$<TARGET_FILE_DIR:memguard_windows_symbolizer_test>")
+    endif()
+
+    set(symbolization_capability "unavailable")
+    if(TARGET memguard_linux_symbolizer)
+        set(symbolization_capability "available [(]ELF/DWARF via libdwfl[)]")
+    elseif(TARGET memguard_windows_symbolizer)
+        set(symbolization_capability "available [(]PE/PDB via DbgHelp[)]")
+    endif()
+    add_test(NAME memguard.cli.symbolize
+        COMMAND ${CMAKE_COMMAND}
+            "-DMEMGUARD_CLI=$<TARGET_FILE:memguard_cli>"
+            "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/symbolize-cli-$<CONFIG>"
+            "-DCAPABILITY=${symbolization_capability}"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/symbolize.cmake)
+
+    if(TARGET memguard_linux_symbolizer OR TARGET memguard_windows_symbolizer_test)
+        add_executable(memguard_capture_symbolization_fixture tests/cli/capture_symbolization_fixture.cpp)
+        target_link_libraries(memguard_capture_symbolization_fixture PRIVATE memguard::core)
+        set(symbolization_image "$<TARGET_FILE:memguard_capture_symbolization_fixture>")
+        if(MSVC)
+            set_target_properties(memguard_capture_symbolization_fixture
+                PROPERTIES MSVC_DEBUG_INFORMATION_FORMAT Embedded)
+            target_compile_options(memguard_capture_symbolization_fixture PRIVATE /Od)
+            target_link_options(memguard_capture_symbolization_fixture PRIVATE /DEBUG:FULL /INCREMENTAL:NO)
+        elseif(WIN32)
+            set(symbolization_image "${CMAKE_CURRENT_BINARY_DIR}/memguard_capture_symbolization_fixture-$<CONFIG>.pdb")
+            target_compile_options(memguard_capture_symbolization_fixture PRIVATE -O0 -g -gcodeview)
+            target_link_options(memguard_capture_symbolization_fixture PRIVATE "LINKER:--pdb=${symbolization_image}")
+        else()
+            target_compile_options(memguard_capture_symbolization_fixture PRIVATE -O0 -g)
+        endif()
+        add_test(NAME memguard.cli.symbolize_native
+            COMMAND ${CMAKE_COMMAND}
+                "-DMEMGUARD_CLI=$<TARGET_FILE:memguard_cli>"
+                "-DFIXTURE=$<TARGET_FILE:memguard_capture_symbolization_fixture>"
+                "-DIMAGE=${symbolization_image}"
+                "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/symbolize-native-$<CONFIG>"
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/symbolize_native.cmake)
     endif()
 
     add_executable(memguard_symbolization_report_test tests/cli/symbolization_report_test.cpp

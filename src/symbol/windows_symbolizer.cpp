@@ -11,6 +11,7 @@
 #include <limits>
 #include <mutex>
 #include <string_view>
+#include <utility>
 
 namespace memguard::symbol {
 namespace {
@@ -76,16 +77,6 @@ std::wstring_view basename(std::wstring_view path) noexcept {
     if (separator != std::wstring_view::npos) path.remove_prefix(separator + 1);
     else if (path.size() >= 2 && path[1] == L':') path.remove_prefix(2);
     return path;
-}
-
-bool is_path_free_function_name(std::wstring_view name) noexcept {
-    const auto separator = name.find_first_of(L"/\\");
-    if (separator == std::wstring_view::npos) return true;
-
-    const auto prefix = name.substr(0, separator);
-    const auto suffix = name.substr(separator);
-    return (prefix == L"operator" || prefix.ends_with(L"::operator")) &&
-           (suffix == L"/" || suffix == L"/=");
 }
 
 std::string utf8(std::wstring_view text) {
@@ -167,8 +158,8 @@ SymbolizationResult symbolize_image(const std::filesystem::path& image,
 
         SymbolizationResult result;
         if (have_function && symbol->NameLen < symbol->MaxNameLen) {
-            const std::wstring_view name(symbol->Name, symbol->NameLen);
-            if (is_path_free_function_name(name)) result.function = utf8(name);
+            auto name = utf8(std::wstring_view(symbol->Name, symbol->NameLen));
+            if (is_path_free_function_name(name)) result.function = std::move(name);
         }
         IMAGEHLP_LINEW64 line{};
         line.SizeOfStruct = sizeof(line);

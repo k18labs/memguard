@@ -1,4 +1,5 @@
 #include "symbolization_report.hpp"
+#include "../symbol/symbolizer.hpp"
 
 #include "../report/json_encoding.hpp"
 #include "memguard/trace/event_buffer.hpp"
@@ -317,15 +318,10 @@ private:
         if (consume(']')) return true;
         for (;;) {
             std::string text;
-            if (count == values.size() || !parse_string(&text) || text.size() <= 2 ||
-                (!text.starts_with("0x") && !text.starts_with("0X"))) return false;
-            std::uint64_t value = 0;
-            const char* const end = text.data() + text.size();
-            const auto parsed = std::from_chars(text.data() + 2, end, value, 16);
-            if (parsed.ec != std::errc{} || parsed.ptr != end || (!allow_zero && value == 0)) {
-                return false;
-            }
-            values[count++] = value;
+            if (count == values.size() || !parse_string(&text)) return false;
+            const auto value = parse_hex_address(text);
+            if (!value || (!allow_zero && *value == 0)) return false;
+            values[count++] = *value;
             if (consume(']')) return true;
             if (!consume(',')) return false;
         }
@@ -557,8 +553,7 @@ bool append_symbolized_frame(std::string& output, const SymbolizedFrame& result)
     if (result.status == SymbolizationStatus::resolved) {
         if (result.function.size() > limit || result.file.size() > limit) return false;
         const auto file = source_basename(result.file);
-        // Demangled function names can embed source paths, for example in lambda locations.
-        if (!result.function.empty() && result.function.find_first_of("/\\") == std::string::npos &&
+        if (!result.function.empty() && symbol::is_path_free_function_name(result.function) &&
             valid_utf8(result.function) &&
             (!append_limited(&output, ",\"function\":\"", limit) ||
              !append_escaped(&output, result.function, limit) ||
@@ -576,6 +571,15 @@ bool append_symbolized_frame(std::string& output, const SymbolizedFrame& result)
 }
 
 } // namespace
+
+std::optional<std::uint64_t> parse_hex_address(const std::string_view text) noexcept {
+    if (text.size() <= 2 || (!text.starts_with("0x") && !text.starts_with("0X"))) return std::nullopt;
+    std::uint64_t value = 0;
+    const char* const end = text.data() + text.size();
+    const auto parsed = std::from_chars(text.data() + 2, end, value, 16);
+    if (parsed.ec != std::errc{} || parsed.ptr != end) return std::nullopt;
+    return value;
+}
 
 bool parse_inspect_report(const std::string_view input, InspectReportSummary* const summary) noexcept {
     if (summary == nullptr || input.size() > kMaximumSymbolizationReportBytes) return false;

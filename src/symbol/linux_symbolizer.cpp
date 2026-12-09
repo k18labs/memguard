@@ -106,7 +106,7 @@ std::string_view bounded_text(const char* text) {
 
 std::string_view usable_function_name(const char* text) {
     const auto name = bounded_text(text);
-    return name.find_first_of("/\\") == std::string_view::npos ? name : std::string_view{};
+    return is_path_free_function_name(name) ? name : std::string_view{};
 }
 
 std::string_view dwarf_function_name(Dwfl_Module* module, const Dwarf_Addr address) {

@@ -36,6 +36,8 @@ struct SymbolizedFrame {
     std::uint64_t line = 0;
 };
 
+std::optional<std::uint64_t> parse_hex_address(std::string_view text) noexcept;
+
 bool parse_inspect_report(std::string_view input, InspectReportSummary* summary) noexcept;
 
 // No offset exists for an unknown module or a base above the captured address.

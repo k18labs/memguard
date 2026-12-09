@@ -166,7 +166,9 @@ void test_function_names_do_not_expose_paths() {
                        "/private-posix/build/main.cpp", 42},
         SymbolizedFrame{{0, 1, 0x456, 0x100}, SymbolizationStatus::resolved,
                        R"(worker(lambda at C:\private-windows\build\worker.cpp:10))",
-                       R"(C:\private-windows\build\worker.cpp)", 10}
+                       R"(C:\private-windows\build\worker.cpp)", 10},
+        SymbolizedFrame{{0, 2, 0x789, 0x100}, SymbolizationStatus::resolved, "fixture::operator/"},
+        SymbolizedFrame{{0, 3, 0x890, 0x100}, SymbolizationStatus::resolved, "fixture::operator/="}
     };
     std::string output;
     expect(build_symbolization_report("json", results, &output), "serializes frames with path-bearing symbols");
@@ -177,6 +179,9 @@ void test_function_names_do_not_expose_paths() {
     expect(output.find(R"("status":"resolved","file":"main.cpp","line":42)") != std::string::npos &&
                output.find(R"("status":"resolved","file":"worker.cpp","line":10)") != std::string::npos,
            "both resolved frames retain their source basenames and line numbers");
+    expect(output.find(R"("function":"fixture::operator/")") != std::string::npos &&
+               output.find(R"("function":"fixture::operator/=")") != std::string::npos,
+           "division operator names are preserved");
 }
 
 void test_output_bounds_and_invalid_ordering() {

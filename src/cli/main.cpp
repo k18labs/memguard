@@ -6,6 +6,11 @@
 #include "launcher.hpp"
 #include "process_memory.hpp"
 #include "symbolization_report.hpp"
+#include "../report/atomic_report.hpp"
+
+#if defined(MEMGUARD_HAS_LINUX_SYMBOLIZATION) || defined(MEMGUARD_HAS_WINDOWS_SYMBOLIZATION)
+#include "symbolizer.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -23,6 +28,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -56,6 +62,7 @@ void print_usage(std::ostream& output) {
               "  memguard doctor\n"
               "  memguard config validate FILE\n"
               "  memguard inspect REPORT.json\n"
+              "  memguard symbolize REPORT [--module-base 0xBASE=IMAGE ...] [--output FILE]\n"
               "  memguard report --format json|sarif [--config FILE]\n"
               "  memguard run [--profile PROFILE|--config FILE] -- PROGRAM [ARGS...]\n"
               "  memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn]\n";
@@ -637,6 +644,161 @@ const char* profile_name(const memguard::policy::Profile profile) noexcept {
     return "unknown";
 }
 
+const char* symbolization_capability() noexcept {
+#if defined(MEMGUARD_HAS_LINUX_SYMBOLIZATION)
+    return "available (ELF/DWARF via libdwfl)";
+#elif defined(MEMGUARD_HAS_WINDOWS_SYMBOLIZATION)
+    return "available (PE/PDB via DbgHelp)";
+#else
+    return "unavailable";
+#endif
+}
+
+int symbolize_report(const int argc, char** const argv) {
+    if (argc < 3 || std::string_view(argv[2]).empty() || std::string_view(argv[2]).starts_with("--")) {
+        std::cerr << "symbolize: a report is required\n";
+        print_usage(std::cerr);
+        return 2;
+    }
+
+    struct ModuleMapping {
+        std::filesystem::path image;
+        bool matched = false;
+    };
+    std::unordered_map<std::uint64_t, ModuleMapping> mappings;
+    const std::filesystem::path source_path(argv[2]);
+    std::filesystem::path output_path;
+    for (int index = 3; index < argc; ++index) {
+        const std::string_view option(argv[index]);
+        if (option != "--module-base" && option != "--output") {
+            print_usage(std::cerr);
+            return 2;
+        }
+        if (++index == argc || std::string_view(argv[index]).empty() ||
+            std::string_view(argv[index]).starts_with("--")) {
+            std::cerr << "symbolize: " << option << " requires a value\n";
+            return 2;
+        }
+        if (option == "--output") {
+            if (!output_path.empty()) {
+                std::cerr << "symbolize: duplicate --output option\n";
+                return 2;
+            }
+            output_path = argv[index];
+            continue;
+        }
+
+        const std::string_view mapping(argv[index]);
+        const auto separator = mapping.find('=');
+        const auto base = memguard::cli::parse_hex_address(mapping.substr(0, separator));
+        if (separator == std::string_view::npos || separator + 1 == mapping.size() || !base || *base == 0) {
+            std::cerr << "symbolize: invalid module mapping (expected a nonzero 0xBASE=IMAGE)\n";
+            return 2;
+        }
+        if (!mappings.try_emplace(*base, ModuleMapping{mapping.substr(separator + 1)}).second) {
+            std::cerr << "symbolize: duplicate module base\n";
+            return 2;
+        }
+    }
+
+    std::ifstream report(source_path, std::ios::binary);
+    if (!report) {
+        std::cerr << "symbolize: cannot open report\n";
+        return 1;
+    }
+    std::string input(kMaximumReportBytes + 1, '\0');
+    report.read(input.data(), static_cast<std::streamsize>(input.size()));
+    const auto bytes_read = static_cast<std::size_t>(report.gcount());
+    if (bytes_read > kMaximumReportBytes) {
+        std::cerr << "symbolize: report exceeds 1 MiB\n";
+        return 1;
+    }
+    if (report.bad() || (report.fail() && !report.eof())) {
+        std::cerr << "symbolize: could not read report\n";
+        return 1;
+    }
+    report.close();
+
+    std::vector<memguard::cli::ReportedFrame> frames;
+    std::string format;
+    if (!memguard::cli::parse_symbolization_report(std::string_view(input.data(), bytes_read), &frames, &format)) {
+        std::cerr << "symbolize: invalid report (expected schema-v1 JSON or SARIF 2.1.0 with valid stack frames)\n";
+        return 1;
+    }
+    for (const auto& frame : frames) {
+        if (!memguard::cli::checked_module_offset(frame)) continue;
+        const auto mapping = mappings.find(frame.module_base);
+        if (mapping != mappings.end()) mapping->second.matched = true;
+    }
+    if (std::any_of(mappings.begin(), mappings.end(), [](const auto& entry) { return !entry.second.matched; })) {
+        std::cerr << "symbolize: supplied module base is not present in the report\n";
+        return 2;
+    }
+
+#if !defined(MEMGUARD_HAS_LINUX_SYMBOLIZATION) && !defined(MEMGUARD_HAS_WINDOWS_SYMBOLIZATION)
+    if (!mappings.empty()) {
+        std::cerr << "symbolize: offline symbolization unavailable in this build\n";
+        return 1;
+    }
+#endif
+
+    std::vector<memguard::cli::SymbolizedFrame> results;
+    results.reserve(frames.size());
+    for (const auto& frame : frames) {
+        auto& result = results.emplace_back();
+        result.frame = frame;
+#if defined(MEMGUARD_HAS_LINUX_SYMBOLIZATION) || defined(MEMGUARD_HAS_WINDOWS_SYMBOLIZATION)
+        const auto mapping = mappings.find(frame.module_base);
+        if (mapping == mappings.end()) continue;
+
+        auto symbol = memguard::symbol::symbolize_image(mapping->second.image, frame.module_base, frame.address);
+        if (symbol.status == memguard::symbol::SymbolizationStatus::invalid) {
+            std::cerr << "symbolize: frame offset is outside the mapped image or overflows its address range\n";
+            return 1;
+        }
+        if (symbol.status == memguard::symbol::SymbolizationStatus::resolved) {
+            result.status = memguard::cli::SymbolizationStatus::resolved;
+            result.function = std::move(symbol.function);
+            result.file = std::move(symbol.file);
+            result.line = symbol.line;
+        }
+#endif
+    }
+
+    std::string output;
+    if (!memguard::cli::build_symbolization_report(format, results, &output)) {
+        std::cerr << "symbolize: result exceeds 1 MiB or could not be encoded\n";
+        return 1;
+    }
+
+    if (output_path.empty()) {
+        std::cout.write(output.data(), static_cast<std::streamsize>(output.size())).flush();
+        if (std::cout) return 0;
+        std::cerr << "symbolize: could not write result to standard output\n";
+        return 1;
+    }
+
+    std::error_code error;
+    const auto destination = std::filesystem::status(output_path, error);
+    if (error && error != std::errc::no_such_file_or_directory) {
+        std::cerr << "symbolize: could not check output path\n";
+        return 1;
+    }
+    if (std::filesystem::exists(destination)) {
+        if (std::filesystem::equivalent(source_path, output_path, error)) {
+            std::cerr << "symbolize: output must be separate from the source report\n";
+            return 1;
+        }
+        if (error) {
+            std::cerr << "symbolize: could not check output path\n";
+            return 1;
+        }
+    }
+    if (memguard::report::write_report_atomically(output_path, output)) return 0;
+    std::cerr << "symbolize: could not write output file\n";
+    return 1;
+}
+
 int show_capabilities() {
     const auto capabilities = memguard::platform::memory_capabilities();
     std::cout << "memguard " MEMGUARD_VERSION " capabilities\n"
@@ -649,12 +811,8 @@ int show_capabilities() {
               << (capabilities.non_executable_pages ? "available" : "unavailable") << '\n'
               << "allocator: small slabs through 2 KiB; medium spans above 2 KiB through 64 KiB; "
                  "dedicated mappings for guarded and larger requests\n"
-              << "stack traces: bounded raw return addresses; offline symbolization "
-#ifdef MEMGUARD_HAS_LINUX_SYMBOLIZATION
-                 "available (ELF/DWARF backend)\n"
-#else
-                 "unavailable\n"
-#endif
+              << "stack traces: bounded raw return addresses and module bases; offline symbolization "
+              << symbolization_capability() << '\n'
               << "allocator thresholds: provisional; guarded and quarantine coverage depends on profile\n"
               << "runtime protection profiles: partial; see DESIGN.md for uncovered requirements\n";
     return capabilities.page_size != 0 && capabilities.allocation_granularity != 0 ? 0 : 1;
@@ -868,6 +1026,14 @@ int main(const int argc, char** const argv) {
     }
     if (command == "benchmark") {
         return benchmark_command(argc, argv);
+    }
+    if (command == "symbolize") {
+        try {
+            return symbolize_report(argc, argv);
+        } catch (...) {
+            std::cerr << "symbolize: could not process report or paths\n";
+            return 1;
+        }
     }
     if (command == "report") {
         return report_command(argc, argv);

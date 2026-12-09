@@ -35,7 +35,7 @@ With `runtime.strict = true`, initialization fails with `MG_STATUS_RESOURCE_FAIL
 
 JSON and SARIF reports include an `allocator_statistics` snapshot with live allocation counts and bytes, peak live bytes, failed allocations, quarantine bytes, guarded allocation count, and the span free-range estimates. The snapshot is collected while report flushing is serialized against lifecycle changes. Report byte limits still apply to the counters and events together.
 
-When `stack_traces` is `sampled` or `all`, selected events include up to eight raw process return addresses in a `stack_trace` array. `sampled` captures allocation events at a deterministic 1-in-64 interval; critical events are also captured. Set `stack_traces = "off"` to omit addresses. The report's `diagnostics.stack_trace_available` flag is true only when included events contain frames. These addresses are not function or source-line symbols, and they expose process address-layout information.
+When `stack_traces` is `sampled` or `all`, selected events include up to eight raw process return addresses in a `stack_trace` array. `sampled` captures allocation events at a deterministic 1-in-64 interval; critical events are also captured. Set `stack_traces = "off"` to omit addresses. The report's `diagnostics.stack_trace_available` flag is true only when included events contain frames. The parallel `stack_module_bases` array records the module base of each frame, or `"0x0"` when the module is unknown. Raw addresses and module bases expose process address-layout information. Older schema-v1 reports may omit the module-base array.
 
 ## Reports
 
@@ -44,6 +44,10 @@ When `stack_traces` is `sampled` or `all`, selected events include up to eight r
 On Windows, the replacement file inherits the output directory's access-control list. A custom per-file ACL on an older report is not preserved when that file is atomically replaced.
 
 The CLI `memguard report --format json|sarif [--config FILE]` reads the matching persisted artifact from the configuration's `diagnostics.output` directory: `memguard-report.json` for JSON or `memguard-report.sarif` for SARIF. It prints that artifact to standard output. `--config FILE` uses the same schema-v1 parser as `config validate`; without it, balanced defaults select `./memguard-reports`. Input reads stop at the smaller of the configured `max_report_bytes` and the CLI's hard 1 MiB cap. A missing format-matched artifact and an artifact over either limit produce clear errors. This command does not initialize a runtime or create a new report.
+
+The offline CLI command `memguard symbolize REPORT [--module-base 0xBASE=IMAGE ...] [--output FILE]` reads either report format. It preserves the raw addresses and returns per-frame resolutions in a separate JSON result of at most 1 MiB. If an older report lacks module bases, omit mappings to list unresolved frames. Missing images and symbols also leave frames unresolved. `--output` uses the atomic replacement mechanism above and requires a destination separate from the source report. The default output is stdout.
+
+Linux x86-64 symbol lookup uses ELF/DWARF through libdwfl when `libdw` 0.171 or later and `libelf` are available through pkg-config. Windows x86-64 uses the Windows SDK's DbgHelp with an explicit PDB or the matching PDB adjacent to an explicitly mapped PE image. These dependencies are linked only into the CLI and its symbol tests. File lookup is local, and source locations use basenames. Report consumers collect module bases outside the allocator lock. Symbol lookup never runs in the allocator or fault notification path.
 
 Schema v1 currently rejects privacy options that request memory contents, environment values, or absolute paths. Reports always omit those data until a reviewed source and serialization path are implemented.
 
