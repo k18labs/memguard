@@ -31,6 +31,17 @@ bool config_active = false;
 std::mutex lifecycle_mutex;
 bool report_flush_active = false;
 
+bool bounded_c_string_length(const char* const value, std::size_t* const length) noexcept {
+    if (value == nullptr || length == nullptr) return false;
+    for (std::size_t index = 0; index <= kMaximumConfigBytes; ++index) {
+        if (value[index] == '\0') {
+            *length = index;
+            return true;
+        }
+    }
+    return false;
+}
+
 struct DrainedEventGuard {
     explicit DrainedEventGuard(std::unique_lock<std::mutex>& lock) noexcept : lock(lock) {
         report_flush_active = true;
@@ -219,9 +230,16 @@ mg_status_t mg_config_set_profile(mg_config_t *c, mg_profile_t p) {
 mg_status_t mg_config_load_toml(mg_config_t *c, const char *toml) {
     try {
         if (!c || !toml) return publish(MG_STATUS_INVALID_ARGUMENT);
+        std::size_t toml_length = 0;
+        if (!bounded_c_string_length(toml, &toml_length)) {
+            return publish(MG_STATUS_LIMIT_EXCEEDED);
+        }
         memguard::policy::RuntimeConfig next;
         memguard::policy::ConfigError error{};
-        if (!memguard::policy::parse_config(toml, &next, &error)) return publish(MG_STATUS_PARSE_ERROR);
+        if (!memguard::policy::parse_config(
+                std::string_view(toml, toml_length), &next, &error)) {
+            return publish(MG_STATUS_PARSE_ERROR);
+        }
         c->value = std::move(next);
         return publish(MG_STATUS_OK);
     } catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); }

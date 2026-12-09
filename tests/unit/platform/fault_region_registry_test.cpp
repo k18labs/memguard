@@ -2,6 +2,7 @@
 #include "fault_region_registry_test_hooks.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
@@ -128,12 +129,71 @@ void test_fault_during_registry_update_falls_back_without_retry() {
     expect(clear_fault_region(owner), "updated test range is cleared");
 }
 
+struct ConcurrentWriterPause {
+    std::atomic<std::size_t> entered{0};
+    std::atomic<bool> release{false};
+};
+
+void pause_concurrent_writers(void* const context) noexcept {
+    auto& pause = *static_cast<ConcurrentWriterPause*>(context);
+    pause.entered.fetch_add(1, std::memory_order_release);
+    while (!pause.release.load(std::memory_order_acquire)) {
+        std::this_thread::yield();
+    }
+}
+
+void test_concurrent_registry_writers_do_not_publish_a_stable_torn_snapshot() {
+    using namespace memguard::platform;
+    constexpr std::size_t first_owner = 17;
+    constexpr std::size_t second_owner = 18;
+    expect(publish_fault_region(first_owner, 0x21000, 0x24000, 0x22000, 0x23000,
+                                FaultRegionKind::guarded),
+           "initial range exists before concurrent updates");
+
+    ConcurrentWriterPause pause{};
+    testing::set_fault_registry_update_hook(pause_concurrent_writers, &pause);
+    std::thread first_writer([&pause] {
+        static_cast<void>(publish_fault_region(17, 0x25000, 0x28000, 0x26000, 0x27000,
+                                               FaultRegionKind::guarded));
+    });
+    for (std::size_t attempt = 0; attempt < 100'000 &&
+         pause.entered.load(std::memory_order_acquire) == 0; ++attempt) {
+        std::this_thread::yield();
+    }
+    expect(pause.entered.load(std::memory_order_acquire) == 1,
+           "first writer pauses after marking its update");
+
+    std::thread second_writer([&pause] {
+        static_cast<void>(publish_fault_region(18, 0x29000, 0x2c000, 0x2a000, 0x2b000,
+                                               FaultRegionKind::guarded));
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    expect(pause.entered.load(std::memory_order_acquire) == 1,
+           "second writer cannot enter while the first update is active");
+    expect(classify_fault_address(0x21000) == FaultClassification::suspected,
+           "reader falls back while concurrent writer is waiting");
+
+    pause.release.store(true, std::memory_order_release);
+    first_writer.join();
+    second_writer.join();
+    testing::set_fault_registry_update_hook(nullptr, nullptr);
+    expect(classify_fault_address(0x21000) == FaultClassification::suspected,
+           "replaced first mapping is absent after both updates");
+    expect(classify_fault_address(0x25000) == FaultClassification::guard_page_access,
+           "first replacement mapping is visible after both updates");
+    expect(classify_fault_address(0x29000) == FaultClassification::guard_page_access,
+           "second writer mapping is visible after both updates");
+    expect(clear_fault_region(first_owner), "first concurrent test range is cleared");
+    expect(clear_fault_region(second_owner), "second concurrent test range is cleared");
+}
+
 } // namespace
 
 int main() {
     test_guard_region_boundaries_and_replacement();
     test_quarantined_region_and_invalid_ranges();
     test_fault_during_registry_update_falls_back_without_retry();
+    test_concurrent_registry_writers_do_not_publish_a_stable_torn_snapshot();
     if (failures != 0) std::cerr << failures << " fault-registry assertion(s) failed\n";
     return failures == 0 ? 0 : 1;
 }

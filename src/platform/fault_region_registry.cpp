@@ -6,6 +6,7 @@
 
 #include <array>
 #include <atomic>
+#include <mutex>
 
 namespace memguard::platform {
 namespace {
@@ -25,6 +26,7 @@ struct FaultRegionEntry {
 
 constinit std::array<FaultRegionEntry, kFaultRegionRegistryCapacity> entries{};
 constinit std::atomic<AtomicWord> registry_version{0};
+std::mutex registry_writer_mutex;
 
 #ifdef MEMGUARD_ENABLE_TEST_HOOKS
 std::atomic<testing::FaultRegistryUpdateHook> update_hook{nullptr};
@@ -86,6 +88,7 @@ bool publish_fault_region(const std::size_t owner_index,
         return false;
     }
 
+    const std::lock_guard<std::mutex> writer_lock(registry_writer_mutex);
     auto& entry = entries[owner_index];
     begin_update();
     entry.mapping_begin.store(mapping_begin, std::memory_order_seq_cst);
@@ -99,6 +102,7 @@ bool publish_fault_region(const std::size_t owner_index,
 
 bool clear_fault_region(const std::size_t owner_index) noexcept {
     if (owner_index >= entries.size()) return false;
+    const std::lock_guard<std::mutex> writer_lock(registry_writer_mutex);
     auto& entry = entries[owner_index];
     if (entry.kind.load(std::memory_order_seq_cst) ==
         static_cast<AtomicWord>(FaultRegionKind::none)) {

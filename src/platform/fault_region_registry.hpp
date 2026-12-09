@@ -19,8 +19,8 @@ enum class FaultClassification : std::uint8_t {
     quarantined_mapping_access,
 };
 
-// Registry writers must be serialized by the allocator lifecycle lock. A handler-side read
-// either observes one complete registry version or returns suspected; it never retries.
+// Writers are serialized independently of allocator shards. A handler-side read either observes
+// one complete registry version or returns suspected; it never retries or waits for a writer.
 [[nodiscard]] bool publish_fault_region(std::size_t owner_index,
                                         std::uintptr_t mapping_begin,
                                         std::uintptr_t mapping_end,

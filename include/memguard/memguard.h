@@ -47,6 +47,7 @@ enum {
 MG_API mg_config_t * MG_CALL mg_config_create(void);
 MG_API void  MG_CALL mg_config_destroy(mg_config_t *config);
 MG_API mg_status_t  MG_CALL mg_config_set_profile(mg_config_t *config, mg_profile_t profile);
+/* TOML input is limited to 64 KiB; larger strings return MG_STATUS_LIMIT_EXCEEDED. */
 MG_API mg_status_t  MG_CALL mg_config_load_toml(mg_config_t *config, const char *toml);
 MG_API mg_stats_t * MG_CALL mg_stats_create(void);
 MG_API void  MG_CALL mg_stats_destroy(mg_stats_t *stats);

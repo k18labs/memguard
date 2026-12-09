@@ -45,7 +45,10 @@ int main(void) {
 
     mg_config_t *config = mg_config_create();
     mg_stats_t *stats = mg_stats_create();
+    char oversized_toml[64U * 1024U + 2U];
     assert(config != NULL && stats != NULL);
+    memset(oversized_toml, ' ', sizeof(oversized_toml));
+    oversized_toml[sizeof(oversized_toml) - 1] = '\0';
     assert(mg_malloc(32) == NULL && mg_last_error() == MG_STATUS_NOT_INITIALIZED);
     assert(mg_calloc(2, 16) == NULL && mg_last_error() == MG_STATUS_NOT_INITIALIZED);
     assert(mg_realloc(NULL, 32) == NULL && mg_last_error() == MG_STATUS_NOT_INITIALIZED);
@@ -56,6 +59,8 @@ int main(void) {
         "[diagnostics]\noutput = \"./memguard-c-abi-output-blocker\"\nmax_report_bytes = 65536\n") == MG_STATUS_OK);
     assert(mg_config_load_toml(config, "[unknown]\nkey = true\n") == MG_STATUS_PARSE_ERROR);
     assert(mg_last_error() == MG_STATUS_PARSE_ERROR);
+    assert(mg_config_load_toml(config, oversized_toml) == MG_STATUS_LIMIT_EXCEEDED);
+    assert(mg_last_error() == MG_STATUS_LIMIT_EXCEEDED);
     assert(mg_initialize(config) == MG_STATUS_OK);
 
     unsigned char *realloc_from_null = (unsigned char *)mg_realloc(NULL, 40);

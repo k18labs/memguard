@@ -91,6 +91,8 @@ Guard pages provide page-granularity protection; redzones detect corruption when
 | Allocation budgets | Bound tracked allocations | Not a process-wide memory limit |
 | Non-executable heap | Avoid executable allocator mappings | Does not govern unrelated mappings |
 
+The fault-address registry serializes writers independently of allocator shard locks. Fault handlers read its atomic snapshot without waiting; a read overlapping any update is classified as suspected and is not retried.
+
 Directly validate tracked invalid frees, double frees where lifecycle information remains available, and allocation-size overflow. Provide partial detection of heap out-of-bounds access and use-after-free. Report outstanding allocations without automatically labeling every live allocation a leak. Stack corruption, uninitialized reads and comprehensive access checking require future instrumentation.
 
 ## 7. Security model
