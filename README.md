@@ -2,7 +2,7 @@
 
 Cross-platform heap hardening, allocation management, and runtime diagnostics for native applications.
 
-> **Status:** early development. The current code includes checked arithmetic, Windows/Linux virtual-memory primitives, bounded ownership metadata and diagnostic event storage, schema-v1 configuration validation, a C ABI, bounded JSON/SARIF reports, optional bounded raw stack-frame capture, emergency critical-error output, and an explicitly linked application launcher. Unguarded allocations up to 2 KiB with alignment up to 64 bytes use fixed-capacity 64 KiB slabs. Unguarded requests above 2 KiB with alignment up to 4 KiB and reservation needs through 64 KiB use fixed-capacity 1 MiB spans. Guarded, larger, and more highly aligned requests use dedicated virtual-memory mappings. Linked applications persist reports through `mg_flush_reports`; `memguard report` reads the requested persisted JSON or SARIF artifact. Linux and Windows access faults produce a generic suspected-fault notification before normal OS handling; they are not automatically classified as heap errors. The CLI can resolve captured stack frames against local debug information on supported builds. Pool thresholds are provisional and have not been empirically tuned. Protection coverage depends on the selected policy and platform capabilities. Native release builds, package archives, and package-file SHA-256 SBOM checks passed manual workflow validation; SLSA provenance and CycloneDX attestations were verified for Linux and Windows archives. The tag-triggered publish path has not yet run.
+> **Status:** early development. The current code includes checked arithmetic, Windows/Linux virtual-memory primitives, bounded ownership metadata and diagnostic event storage, schema-v1 configuration validation, a C ABI, bounded JSON/SARIF reports, optional bounded raw stack-frame capture, emergency critical-error output, and an explicitly linked application launcher. Unguarded allocations up to 2 KiB with alignment up to 64 bytes use fixed-capacity 64 KiB slabs. Unguarded requests above 2 KiB with alignment up to 4 KiB and reservation needs through 64 KiB use fixed-capacity 1 MiB spans. Guarded, larger, and more highly aligned requests use dedicated virtual-memory mappings. Linked applications persist reports through `mg_flush_reports`; `memguard report` reads the requested persisted JSON or SARIF artifact. Linux and Windows access faults produce a generic suspected-fault notification before normal OS handling; they are not automatically classified as heap errors. The CLI can resolve captured stack frames against local debug information on x86-64 builds. Native Linux and Windows x86-64 and ARM64 CI validate the implementation; offline symbolization remains x86-64 only. Pool thresholds are provisional and have not been empirically tuned. Protection coverage depends on the selected policy and platform capabilities. The release workflow builds distinct Linux/Windows x86-64 and ARM64 archives with per-platform CycloneDX SBOMs and signed attestations. macOS development and CI are deferred. The tag-triggered publish path has not yet run.
 
 ## Design
 
@@ -56,7 +56,7 @@ Symbol lookup runs only in the CLI against local files. The allocator core build
 
 ## Platform scope
 
-Initial native implementation work targets Windows and Linux x86-64. macOS development is deferred. Other architecture support will be stated only after native validation.
+Native Linux and Windows x86-64 and ARM64 implementations have passed their hosted build and test jobs. Offline symbolization is available only on x86-64. macOS development and CI are deferred.
 
 ## Security scope
 
@@ -64,7 +64,7 @@ memguard is an early in-process heap hardening implementation. It is not a proce
 
 ## Releases
 
-Version tags trigger native Linux and Windows Release builds, Rust dependency auditing, CycloneDX SBOM generation, and signed GitHub provenance attestations for the published archives. See [docs/RELEASING.md](docs/RELEASING.md) for package contents and verification commands. Attestations verify build provenance; they are not platform code signatures. Tag-triggered publication has yet to run.
+Version tags trigger native Linux and Windows x86-64 and ARM64 Release builds, Rust dependency auditing, CycloneDX SBOM generation, and signed GitHub provenance attestations for the published archives. `workflow_dispatch` builds and attests the same platform packages without publishing a release. See [docs/RELEASING.md](docs/RELEASING.md) for package contents and verification commands. Attestations verify build provenance; they are not platform code signatures. Tag-triggered publication has yet to run.
 
 ## License
 

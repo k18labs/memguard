@@ -68,7 +68,7 @@
 
 **Files:**
 - Modify: `.github/workflows/release.yml`
-- Modify: `README.md`, `SECURITY.md`, `docs/design-coverage.md`, and `docs/superpowers/plans/2026-12-08-memguard-build.md`
+- Modify: `README.md`, `SECURITY.md`, `docs/design-coverage.md`, `docs/RELEASING.md`, and `docs/superpowers/plans/2026-12-08-memguard-build.md`
 
 - [ ] Extend release builds to Linux ARM64 and Windows ARM64 only after Tasks 1 and 2 pass.
 - [ ] Ensure archive names distinguish `linux-aarch64` and `windows-aarch64`; validate each SBOM against its matching package and attest each platform artifact.
