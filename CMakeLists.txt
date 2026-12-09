@@ -417,6 +417,11 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
 
     add_test(NAME memguard.cli.version COMMAND memguard_cli version)
     add_test(NAME memguard.cli.help COMMAND memguard_cli help)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(memguard_launcher_elf_machine_test tests/cli/launcher_elf_machine_test.cpp)
+        target_include_directories(memguard_launcher_elf_machine_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/cli)
+        add_test(NAME memguard.cli.launcher_elf_machine COMMAND memguard_launcher_elf_machine_test)
+    endif()
     add_test(NAME memguard.cli.capabilities COMMAND memguard_cli capabilities)
     add_test(NAME memguard.cli.doctor COMMAND memguard_cli doctor)
     add_test(NAME memguard.cli.config_valid

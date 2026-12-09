@@ -1,4 +1,5 @@
 #include "launcher.hpp"
+#include "elf_machine.hpp"
 
 #include "memguard/policy/config.hpp"
 
@@ -156,7 +157,7 @@ bool has_memguard_dependency(const std::filesystem::path& executable) {
     Elf64_Ehdr header{};
     if (!reader.read(0, &header) || std::memcmp(header.e_ident, ELFMAG, SELFMAG) != 0 ||
         header.e_ident[EI_CLASS] != ELFCLASS64 || header.e_ident[EI_DATA] != ELFDATA2LSB ||
-        header.e_machine != EM_X86_64 || header.e_phentsize != sizeof(Elf64_Phdr) ||
+        !detail::supports_elf_machine(header.e_machine) || header.e_phentsize != sizeof(Elf64_Phdr) ||
         header.e_phnum == 0 || header.e_phnum > 4096 || header.e_phoff > reader.size() ||
         header.e_phnum > (reader.size() - header.e_phoff) / sizeof(Elf64_Phdr)) return false;
     std::vector<Elf64_Phdr> headers(header.e_phnum);
