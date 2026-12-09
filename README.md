@@ -8,6 +8,8 @@ Cross-platform heap hardening, allocation management, and runtime diagnostics fo
 
 See [DESIGN.md](DESIGN.md) for the architecture, API goals, protection model, supported-platform plan, and release gates.
 
+See [the implementation coverage checklist](docs/design-coverage.md) for the current status of each DESIGN.md section and remaining release gates.
+
 See [SECURITY.md](SECURITY.md), [the C ABI contract](docs/api/c-abi.md), and [CONTRIBUTING.md](CONTRIBUTING.md) for current limitations and development guidance.
 
 ## Build

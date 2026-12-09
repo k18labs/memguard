@@ -160,13 +160,13 @@ Files: `.github/workflows/`, `packaging/`, `README.md`, `SECURITY.md`, `CONTRIBU
 - [x] Add install/export/package metadata and build a static and shared downstream CMake consumer with `find_package(memguard CONFIG REQUIRED)`.
 - [x] Add tag-triggered Rust dependency audit, CycloneDX SBOM generation with non-placeholder SHA-256 validation, and signed GitHub provenance attestations for Linux/Windows release archives; manual native package/SBOM validation passed and both provenance and SBOM attestations verified for each platform archive. Tag-triggered publication remains unrun.
 - [x] Document the threat model, limitations, support matrix, ABI/ownership rules, performance goals as unverified targets, and release review gates.
-- [ ] Run the full build, tests, fuzz smoke checks, examples, and packaging checks; review every design requirement; commit and push.
+- [x] Run the full supported Linux/Windows x86-64 build, tests, fuzz smoke checks, examples, and packaging checks; review every design requirement; commit and push. See [design-coverage.md](../design-coverage.md) for per-section status and remaining work.
 
 ## Verification
 
 - Each task's CTest/build command must pass on its target runner before the task is committed and pushed.
 - The last verification must cover the full supported build/test matrix, C/C++/Rust integrations, CLI fixtures, configuration validation, and package outputs.
-- Maintain an explicit requirement checklist against `DESIGN.md`; an unavailable or unvalidated platform stays unsupported in the published support matrix.
+- Maintain the explicit requirement checklist in `docs/design-coverage.md`; an unavailable or unvalidated platform stays unsupported in the published support matrix.
 
 ## Decisions
 
