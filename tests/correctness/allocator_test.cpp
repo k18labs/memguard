@@ -599,6 +599,144 @@ void test_concurrent_allocation_lifecycle() {
     expect(memguard::alloc::shutdown(&error), "concurrent runtime shuts down cleanly");
 }
 
+void test_performance_allocator_sharded_concurrency() {
+    using namespace memguard;
+    using Error = alloc::Error;
+    policy::RuntimeConfig config{};
+    config.profile = policy::Profile::performance;
+    config.guard_pages = policy::GuardPageMode::off;
+    config.redzones = false;
+    config.quarantine = false;
+    config.quarantine_max_bytes = 0;
+    config.stack_traces = policy::StackTraceMode::off;
+    config.diagnostics_enabled = false;
+    config.allocation_tracking = false;
+    alloc::Error error{};
+    expect(alloc::initialize(config, &error),
+           "performance runtime initializes for sharded concurrency");
+
+    constexpr std::size_t worker_count = 8;
+    constexpr std::size_t allocations_per_worker = 64;
+    std::array<std::array<void*, allocations_per_worker>, worker_count> allocations{};
+    std::atomic<std::size_t> failures_seen{0};
+    std::array<std::thread, worker_count> workers;
+    for (std::size_t worker = 0; worker < worker_count; ++worker) {
+        workers[worker] = std::thread([worker, &allocations, &failures_seen] {
+            for (std::size_t index = 0; index < allocations_per_worker; ++index) {
+                Error local_error{};
+                void* pointer = alloc::allocate(24 + (index % 4), 16, false, &local_error);
+                if (pointer == nullptr || local_error != Error::none) {
+                    ++failures_seen;
+                    continue;
+                }
+                std::memset(pointer, static_cast<int>(worker + 1), 24 + (index % 4));
+                allocations[worker][index] = pointer;
+            }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+
+    alloc::Statistics stats{};
+    expect(failures_seen.load() == 0, "parallel performance allocations all succeed");
+    expect(alloc::get_statistics(&stats, &error),
+           "sharded live-allocation statistics are available");
+    expect(stats.live_allocations == worker_count * allocations_per_worker,
+           "metadata count includes allocations from all shards");
+    expect(stats.live_bytes == worker_count * (24 * allocations_per_worker + 6 * 16),
+           "live-byte accounting includes variable request sizes across shards");
+
+    for (std::size_t worker = 0; worker < worker_count; ++worker) {
+        workers[worker] = std::thread([worker, &allocations, &failures_seen] {
+            const std::size_t source = (worker + 1) % worker_count;
+            for (std::size_t index = 0; index < allocations_per_worker; ++index) {
+                Error local_error{};
+                if (allocations[source][index] != nullptr &&
+                    !alloc::deallocate(allocations[source][index], &local_error)) {
+                    ++failures_seen;
+                }
+            }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+
+    for (std::size_t worker = 0; worker < worker_count; ++worker) {
+        workers[worker] = std::thread([worker, &failures_seen] {
+            for (std::size_t index = 0; index < 256; ++index) {
+                Error local_error{};
+                void* pointer = alloc::allocate(8 + (index % 32), 16, false, &local_error);
+                if (pointer == nullptr || !alloc::deallocate(pointer, &local_error)) {
+                    ++failures_seen;
+                }
+            }
+            static_cast<void>(worker);
+        });
+    }
+    for (auto& worker : workers) worker.join();
+
+    void* shared_pointer = alloc::allocate(32, 16, false, &error);
+    std::atomic<std::size_t> successful_frees{0};
+    std::atomic<std::size_t> double_free_errors{0};
+    std::array<std::thread, 2> competing_frees;
+    for (auto& worker : competing_frees) {
+        worker = std::thread([shared_pointer, &successful_frees, &double_free_errors] {
+            Error local_error{};
+            if (alloc::deallocate(shared_pointer, &local_error)) {
+                ++successful_frees;
+            } else if (local_error == Error::double_free) {
+                ++double_free_errors;
+            }
+        });
+    }
+    for (auto& worker : competing_frees) worker.join();
+    expect(shared_pointer != nullptr && successful_frees.load() == 1 &&
+               double_free_errors.load() == 1,
+           "competing fast frees release one generation exactly once");
+
+    expect(failures_seen.load() == 0,
+           "cross-thread frees and overlapping allocation/free loops succeed");
+    expect(alloc::get_statistics(&stats, &error) && stats.live_allocations == 0 &&
+               stats.live_bytes == 0,
+           "sharded accounting returns to zero after concurrent frees");
+    expect(alloc::validate_heap(&error), "sharded heap validates after concurrency");
+    expect(alloc::shutdown(&error), "performance shards shut down cleanly");
+
+    config.max_tracked_bytes = 256;
+    expect(alloc::initialize(config, &error),
+           "performance runtime initializes for concurrent budget enforcement");
+    std::array<std::array<void*, 64>, worker_count> budget_allocations{};
+    std::atomic<std::size_t> budget_successes{0};
+    std::atomic<std::size_t> unexpected_errors{0};
+    for (std::size_t worker = 0; worker < worker_count; ++worker) {
+        workers[worker] = std::thread([worker, &budget_allocations,
+                                       &budget_successes, &unexpected_errors] {
+            for (std::size_t index = 0; index < budget_allocations[worker].size(); ++index) {
+                Error local_error{};
+                void* pointer = alloc::allocate(16, 16, false, &local_error);
+                if (pointer != nullptr) {
+                    budget_allocations[worker][index] = pointer;
+                    ++budget_successes;
+                } else if (local_error != Error::limit_exceeded) {
+                    ++unexpected_errors;
+                }
+            }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+    expect(unexpected_errors.load() == 0,
+           "concurrent budget denials use the documented limit error");
+    expect(budget_successes.load() <= config.max_tracked_bytes / 16,
+           "concurrent reservations never exceed the tracked-byte budget");
+    expect(alloc::get_statistics(&stats, &error) && stats.live_bytes <= 256,
+           "live-byte statistics remain within the concurrent budget");
+    for (const auto& worker_allocations : budget_allocations) {
+        for (void* pointer : worker_allocations) {
+            if (pointer != nullptr) expect(alloc::deallocate(pointer, &error),
+                                           "budgeted concurrent allocation can be freed");
+        }
+    }
+    expect(alloc::shutdown(&error), "budget test shards shut down cleanly");
+}
+
 void test_virtual_memory_failure_fallbacks() {
     using memguard::alloc::Error;
     using memguard::policy::RuntimeConfig;
@@ -740,6 +878,7 @@ int main() {
     test_seeded_property_mixed_lifecycle_sequences();
     test_disabled_allocation_tracking_suppresses_routine_events();
     test_concurrent_allocation_lifecycle();
+    test_performance_allocator_sharded_concurrency();
     test_virtual_memory_failure_fallbacks();
     test_initialization_failure_and_protection_degradation();
     if (failures != 0) {
