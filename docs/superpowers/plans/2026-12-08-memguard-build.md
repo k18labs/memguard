@@ -162,7 +162,7 @@ Files: `.github/workflows/`, `packaging/`, `README.md`, `SECURITY.md`, `CONTRIBU
 - [x] Document the threat model, limitations, support matrix, ABI/ownership rules, performance goals as unverified targets, and release review gates.
 - [x] Run the full supported Linux/Windows x86-64 build, tests, fuzz smoke checks, examples, and packaging checks; review every design requirement; commit and push. See [design-coverage.md](../design-coverage.md) for per-section status and remaining work.
 
-ARM64 follow-up: native Linux ARM64 and Windows ARM64 launcher support passed full hosted CTest and Rust integration in [CI run 48238156332](https://github.com/k18labs/memguard/actions/runs/48238156332). The release workflow is being extended to build architecture-specific packages and attestations; tag-triggered publishing remains a separate release gate.
+ARM64 follow-up: native Linux ARM64 and Windows ARM64 launcher support passed full hosted CTest and Rust integration in [CI run 48238156332](https://github.com/k18labs/memguard/actions/runs/48238156332). Workflow-dispatch built and attested native Linux/Windows x86-64 and ARM64 packages in [run 48239384395](https://github.com/k18labs/memguard/actions/runs/48239384395); tag-triggered publishing remains a separate release gate.
 
 ## Verification
 

@@ -2,6 +2,8 @@
 
 Pushing a version tag matching `v*` starts `.github/workflows/release.yml`. The workflow audits the locked Rust dependencies, builds and tests Release packages on native Linux and Windows x86-64 and ARM64 runners, installs the CMake package, and attaches a CycloneDX JSON SBOM for each platform archive. Syft is configured to include every installed package file and SHA-256 digest. The workflow verifies each file digest against the installed package contents and rejects missing files or hashes. It publishes the archives and SBOMs as a GitHub Release only after all four platform builds, the audit, and provenance attestations pass. `workflow_dispatch` runs the same audit/build/package/SBOM checks and generates signed provenance attestations without publishing a release.
 
+The workflow-dispatch package validation passed in [run 48239384395](https://github.com/k18labs/memguard/actions/runs/48239384395): Linux x86-64, Linux AArch64, Windows x86-64, and Windows AArch64 packages were built and attested. The publish job was skipped because this was a manual dispatch; tag-triggered publication remains unverified.
+
 Each archive has two signed GitHub attestations: SLSA build provenance linking its digest to the workflow run, and a CycloneDX SBOM predicate bound to that archive. This is provenance verification; it is not Authenticode signing of the Windows binaries. Do not describe the archives as platform code-signed.
 
 After downloading an archive, verify its provenance from a system with GitHub CLI attestation support:

@@ -70,11 +70,13 @@
 - Modify: `.github/workflows/release.yml`
 - Modify: `README.md`, `SECURITY.md`, `docs/design-coverage.md`, `docs/RELEASING.md`, and `docs/superpowers/plans/2026-12-08-memguard-build.md`
 
-- [ ] Extend release builds to Linux ARM64 and Windows ARM64 only after Tasks 1 and 2 pass.
-- [ ] Ensure archive names distinguish `linux-aarch64` and `windows-aarch64`; validate each SBOM against its matching package and attest each platform artifact.
-- [ ] Run the release workflow with `workflow_dispatch` to build and attest packages without publishing a tagged release.
-- [ ] Document native validation results and ARM64 symbolization availability without claiming macOS support.
-- [ ] Commit the documentation and release-matrix task after build and SBOM checks pass.
+- [x] Extend release builds to Linux ARM64 and Windows ARM64 only after Tasks 1 and 2 pass.
+- [x] Ensure archive names distinguish `linux-aarch64` and `windows-aarch64`; validate each SBOM against its matching package and attest each platform artifact.
+- [x] Run the release workflow with `workflow_dispatch` to build and attest packages without publishing a tagged release.
+- [x] Document native validation results and ARM64 symbolization availability without claiming macOS support.
+- [x] Commit the documentation and release-matrix task after build and SBOM checks pass.
+
+**Package result:** [Release workflow run 48239384395](https://github.com/k18labs/memguard/actions/runs/48239384395) completed successfully via `workflow_dispatch` at `5fa23de`. All four native build jobs passed CTest, Rust integration, packaging, and SBOM content/hash validation. The uploaded artifacts are `memguard-linux-x86_64`, `memguard-linux-aarch64`, `memguard-windows-x86_64`, and `memguard-windows-aarch64`; each includes its archive and CycloneDX SBOM. All four provenance and SBOM attestation jobs passed. The tag-only publish job was skipped; no tag or release was created.
 
 ## Verification
 
