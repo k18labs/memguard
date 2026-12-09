@@ -471,7 +471,7 @@ bool try_allocate_fast(AllocatorState& runtime,
     const auto cache_lane = use_cache ? current_thread_cache_lane() : kThreadCacheLaneCount;
     const auto shard_index = use_cache ? cache_lane % kFastShardCount : current_fast_shard();
     auto& shard = runtime.fast_shards[shard_index];
-    std::lock_guard<std::mutex> shard_lock(shard.mutex);
+    std::unique_lock<std::mutex> shard_lock(shard.mutex);
     if (shard.free_slot_count == 0) return false;
 
     const auto max_tracked = static_cast<std::size_t>(runtime.config->max_tracked_bytes);
@@ -578,6 +578,11 @@ bool try_allocate_fast(AllocatorState& runtime,
         set_error(error, Error::out_of_memory);
         return true;
     }
+    // The slot and metadata are committed, and no caller can see the pointer
+    // until this function returns. Keep payload clearing out of the shard's
+    // critical section so large zero-initialized requests do not block other
+    // allocations and releases owned by the same shard.
+    shard_lock.unlock();
     if (zero_initialize) std::memset(slot.user_pointer, 0, size);
     live_reservation.committed = true;
     emit(runtime, trace::EventType::ALLOC, trace::EventSeverity::info,
