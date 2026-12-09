@@ -53,6 +53,7 @@
 - Modify: `include/memguard/platform/stack_trace.hpp`
 - Modify: `src/platform/stack_trace.cpp`
 - Modify: `src/alloc/allocator.cpp`
+- Modify: `CMakeLists.txt`
 - Test: `tests/unit/platform/stack_trace_test.cpp`
 - Test: `tests/diagnostics/stack_trace_event_test.cpp`
 
