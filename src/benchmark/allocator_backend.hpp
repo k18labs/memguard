@@ -30,6 +30,9 @@ struct AllocatorAdapter {
 };
 
 [[nodiscard]] std::span<const AllocatorAdapter> allocator_adapters() noexcept;
+[[nodiscard]] std::span<const AllocatorAdapter> optional_allocator_adapters() noexcept;
 [[nodiscard]] const AllocatorAdapter* find_allocator_adapter(std::string_view id) noexcept;
+[[nodiscard]] bool is_known_allocator_name(std::string_view id) noexcept;
+[[nodiscard]] const char* allocator_worker_library_path(std::string_view id) noexcept;
 
 } // namespace memguard::benchmark

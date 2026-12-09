@@ -106,7 +106,15 @@ std::span<const AllocatorAdapter> allocator_adapters() noexcept { return kAdapte
 const AllocatorAdapter* find_allocator_adapter(const std::string_view id) noexcept {
     const auto match = std::find_if(std::begin(kAdapters), std::end(kAdapters),
         [id](const AllocatorAdapter& adapter) { return adapter.id == id; });
-    return match == std::end(kAdapters) ? nullptr : match;
+    if (match != std::end(kAdapters)) return match;
+    const auto optional = optional_allocator_adapters();
+    const auto optional_match = std::find_if(optional.begin(), optional.end(),
+        [id](const AllocatorAdapter& adapter) { return adapter.id == id; });
+    return optional_match == optional.end() ? nullptr : &*optional_match;
+}
+
+bool is_known_allocator_name(const std::string_view id) noexcept {
+    return id == "system_malloc" || id == "memguard" || id == "mimalloc" || id == "jemalloc";
 }
 
 } // namespace memguard::benchmark

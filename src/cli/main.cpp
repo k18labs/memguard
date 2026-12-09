@@ -19,6 +19,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <filesystem>
 #include <iomanip>
@@ -60,7 +61,8 @@ void print_usage(std::ostream& output) {
               "  memguard symbolize REPORT [--module-base 0xBASE=IMAGE ...] [--output FILE]\n"
               "  memguard report --format json|sarif [--config FILE]\n"
               "  memguard run [--profile PROFILE|--config FILE] -- PROGRAM [ARGS...]\n"
-              "  memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn]\n";
+              "  memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn] [--allocator NAME ...]\n"
+              "  memguard benchmark --list-allocators\n";
 }
 
 int inspect_report(const char* const path) {
@@ -199,7 +201,7 @@ void print_allocator_memory(std::ostream& output, const benchmark::AllocatorMemo
            << statistics.reserved_overhead_and_free_estimate_bytes << '}';
 }
 
-void print_benchmark_result(std::ostream& output, const std::string_view allocator, const bool churn,
+void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdapter& allocator, const bool churn,
                             const std::size_t threads,
                             const std::vector<benchmark::BenchmarkWorkerRecord>& runs) {
     const char* const rate_key = churn
@@ -226,7 +228,10 @@ void print_benchmark_result(std::ostream& output, const std::string_view allocat
     };
 
     output << "{\"allocator\":";
-    print_json_string(output, allocator);
+    print_json_string(output, allocator.id);
+    output << ",\"allocator_version\":";
+    if (allocator.version == nullptr || allocator.version() == nullptr) output << "null";
+    else print_json_string(output, allocator.version());
     output << ",\"threads\":" << threads << ",\"elapsed_ns\":" << median_elapsed
            << ",\"" << rate_key << "\":" << throughput(*median_run)
            << ",\"sample_count\":" << latency.size()
@@ -249,13 +254,17 @@ void print_benchmark_result(std::ostream& output, const std::string_view allocat
 }
 
 int run_benchmark(const std::size_t iterations, const std::size_t repeats,
-                  const std::size_t thread_count, const bool churn) {
+                  const std::size_t thread_count, const bool churn,
+                  const std::span<const std::string_view> selected_allocators) {
     using Record = benchmark::BenchmarkWorkerRecord;
     const auto memory_before = memguard::cli::process_memory_snapshot();
     const auto host = memguard::cli::host_metadata();
     const auto executable = benchmark::benchmark_executable_path();
-    constexpr std::array<std::string_view, 2> allocators{"system_malloc", "memguard"};
-    std::array<std::vector<Record>, allocators.size()> results;
+    constexpr std::array<std::string_view, 2> defaults{"system_malloc", "memguard"};
+    const auto allocators = selected_allocators.empty()
+        ? std::span<const std::string_view>(defaults)
+        : selected_allocators;
+    std::vector<std::vector<Record>> results(allocators.size());
     for (auto& runs : results) runs.resize(repeats);
 
     benchmark::BenchmarkWorkerRequest request{
@@ -267,8 +276,28 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
         for (std::size_t offset = 0; offset < allocators.size(); ++offset) {
             const std::size_t backend = (run + offset) % allocators.size();
             request.allocator = allocators[backend];
+            std::string preload_environment;
+            std::array<benchmark::EnvironmentOverride, 1> environment_overrides{};
+            std::span<const benchmark::EnvironmentOverride> environment;
+#if defined(__linux__)
+            if (request.allocator == "jemalloc") {
+                const char* const library_path = benchmark::allocator_worker_library_path(request.allocator);
+                if (library_path == nullptr) {
+                    std::cerr << "benchmark: jemalloc worker library path is unavailable\n";
+                    return 1;
+                }
+                preload_environment = library_path;
+                if (const char* const existing_preload = std::getenv("LD_PRELOAD");
+                    existing_preload != nullptr && existing_preload[0] != '\0') {
+                    preload_environment.push_back(':');
+                    preload_environment.append(existing_preload);
+                }
+                environment_overrides[0] = {"LD_PRELOAD", preload_environment};
+                environment = environment_overrides;
+            }
+#endif
             const auto launched = benchmark::launch_benchmark_worker(
-                executable, request, std::chrono::seconds(120), {}, &results[backend][run]);
+                executable, request, std::chrono::seconds(120), environment, &results[backend][run]);
             if (launched != benchmark::WorkerLaunchResult::success) {
                 std::cerr << "benchmark: " << request.allocator << " run " << run + 1
                           << ": " << worker_error(launched) << '\n';
@@ -306,7 +335,12 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
            << "\"results\":[";
     for (std::size_t backend = 0; backend < allocators.size(); ++backend) {
         if (backend != 0) output << ',';
-        print_benchmark_result(output, allocators[backend], churn, thread_count, results[backend]);
+        const auto* const adapter = benchmark::find_allocator_adapter(allocators[backend]);
+        if (adapter == nullptr) {
+            std::cerr << "benchmark: allocator became unavailable during the run\n";
+            return 1;
+        }
+        print_benchmark_result(output, *adapter, churn, thread_count, results[backend]);
     }
     output << "]}\n";
 
@@ -319,7 +353,29 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
     return std::cout ? 0 : 1;
 }
 
+int list_benchmark_allocators() {
+    constexpr std::array<std::string_view, 4> names{"system_malloc", "memguard", "mimalloc", "jemalloc"};
+    for (const auto name : names) {
+        const auto* const adapter = benchmark::find_allocator_adapter(name);
+        std::cout << name << "\t";
+        if (adapter == nullptr) {
+            std::cout << "unavailable";
+            if (name == "mimalloc" || name == "jemalloc") {
+                std::cout << " (configure with MEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=ON and install locally)";
+            }
+        } else {
+            std::cout << "available\tversion=";
+            const char* const version = adapter->version == nullptr ? nullptr : adapter->version();
+            if (version == nullptr) std::cout << "unknown";
+            else std::cout << version;
+        }
+        std::cout << '\n';
+    }
+    return std::cout ? 0 : 1;
+}
+
 int benchmark_command(const int argc, char** const argv) {
+    if (argc == 3 && std::string_view(argv[2]) == "--list-allocators") return list_benchmark_allocators();
     std::size_t iterations = kDefaultBenchmarkIterations;
     std::size_t repeats = kDefaultBenchmarkRepeats;
     std::size_t thread_count = kDefaultBenchmarkThreads;
@@ -328,10 +384,36 @@ int benchmark_command(const int argc, char** const argv) {
     bool have_threads = false;
     bool have_workload = false;
     bool churn = false;
-    for (int index = 2; index < argc; index += 2) {
-        if (index + 1 >= argc) break;
-        const std::string_view option(argv[index]);
-        const std::string_view value(argv[index + 1]);
+    std::vector<std::string_view> allocators;
+    for (int index = 2; index < argc;) {
+        const std::string_view option(argv[index++]);
+        if (option == "--list-allocators") {
+            std::cerr << "benchmark: --list-allocators cannot be combined with other options\n";
+            return 2;
+        }
+        if (index >= argc) {
+            std::cerr << "benchmark: missing value for " << option << '\n';
+            return 2;
+        }
+        const std::string_view value(argv[index++]);
+        if (option == "--allocator") {
+            if (std::find(allocators.begin(), allocators.end(), value) != allocators.end()) {
+                std::cerr << "benchmark: allocator was selected more than once: " << value << '\n';
+                return 2;
+            }
+            if (!benchmark::is_known_allocator_name(value)) {
+                std::cerr << "benchmark: unknown allocator '" << value << "'\n";
+                return 2;
+            }
+            if (benchmark::find_allocator_adapter(value) == nullptr) {
+                std::cerr << "benchmark: allocator '" << value
+                          << "' is unavailable; configure with MEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=ON "
+                             "and install its local development package\n";
+                return 2;
+            }
+            allocators.push_back(value);
+            continue;
+        }
         if (option == "--workload") {
             if (have_workload || (value != "pair" && value != "churn")) {
                 std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn]\n";
@@ -361,11 +443,7 @@ int benchmark_command(const int argc, char** const argv) {
             return 2;
         }
     }
-    if (argc % 2 != 0) {
-        std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn]\n";
-        return 2;
-    }
-    return run_benchmark(iterations, repeats, thread_count, churn);
+    return run_benchmark(iterations, repeats, thread_count, churn, allocators);
 }
 
 const char* platform_name() noexcept {
