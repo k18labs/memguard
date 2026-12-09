@@ -61,7 +61,7 @@ void print_usage(std::ostream& output) {
               "  memguard symbolize REPORT [--module-base 0xBASE=IMAGE ...] [--output FILE]\n"
               "  memguard report --format json|sarif [--config FILE]\n"
               "  memguard run [--profile PROFILE|--config FILE] -- PROGRAM [ARGS...]\n"
-              "  memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn|request-cache|route-index] [--allocator NAME ...]\n"
+              "  memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn|request-cache|route-index|fragmentation] [--allocator NAME ...]\n"
               "  memguard benchmark --list-allocators\n";
 }
 
@@ -201,13 +201,28 @@ void print_allocator_memory(std::ostream& output, const benchmark::AllocatorMemo
            << statistics.reserved_overhead_and_free_estimate_bytes << '}';
 }
 
+void print_fragmentation_stage(std::ostream& output, const benchmark::AllocatorMemoryStats& statistics) {
+    if (statistics.available == 0) {
+        output << "null";
+        return;
+    }
+    output << "{\"live_allocations\":" << statistics.live_allocations
+           << ",\"live_bytes\":" << statistics.live_bytes
+           << ",\"span_free_bytes\":" << statistics.span_free_bytes
+           << ",\"span_largest_free_range_bytes\":" << statistics.span_largest_free_range_bytes
+           << ",\"span_fragmented_free_bytes\":" << statistics.span_fragmented_free_bytes
+           << ",\"reserved_virtual_bytes\":" << statistics.reserved_virtual_bytes << '}';
+}
+
 void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdapter& allocator,
                             const bool churn, const bool request_cache, const bool route_index,
+                            const bool fragmentation,
                             const std::size_t threads,
                             const std::vector<benchmark::BenchmarkWorkerRecord>& runs) {
     const bool application_workload = request_cache || route_index;
-    const char* const rate_key = application_workload ? "requests_per_second" : (churn
-        ? "live_set_rotations_per_second" : "allocation_free_pairs_per_second");
+    const bool logical_workload = application_workload || fragmentation;
+    const char* const rate_key = fragmentation ? "fragmentation_probes_per_second" : (application_workload ? "requests_per_second" : (churn
+        ? "live_set_rotations_per_second" : "allocation_free_pairs_per_second"));
     std::vector<std::uint64_t> elapsed;
     std::vector<std::uint64_t> latency;
     elapsed.reserve(runs.size());
@@ -240,7 +255,7 @@ void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdap
            << ",\"latency_ns\":{\"p50_ns\":" << percentile(50)
            << ",\"p95_ns\":" << percentile(95) << ",\"p99_ns\":" << percentile(99)
            << '}';
-    if (application_workload) {
+    if (logical_workload) {
         output << ",\"request_count\":" << median_run->request_count
                << ",\"allocation_count\":" << median_run->allocation_count
                << ",\"eviction_count\":" << median_run->eviction_count
@@ -249,12 +264,16 @@ void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdap
     }
     output << ",\"allocator_memory\":";
     print_allocator_memory(output, median_run->allocator_memory);
+    if (fragmentation) {
+        output << ",\"allocator_fragmentation_at_staged_holes\":";
+        print_fragmentation_stage(output, median_run->allocator_fragmentation_stage);
+    }
     output << ",\"runs\":[";
     for (std::size_t index = 0; index < runs.size(); ++index) {
         const auto& run = runs[index];
         if (index != 0) output << ',';
         output << "{\"elapsed_ns\":" << run.elapsed_ns << ",\"" << rate_key << "\":" << throughput(run);
-        if (application_workload) {
+        if (logical_workload) {
             output << ",\"request_count\":" << run.request_count
                    << ",\"allocation_count\":" << run.allocation_count
                    << ",\"eviction_count\":" << run.eviction_count
@@ -263,6 +282,10 @@ void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdap
         }
         output << ",\"allocator_memory\":";
         print_allocator_memory(output, run.allocator_memory);
+        if (fragmentation) {
+            output << ",\"allocator_fragmentation_at_staged_holes\":";
+            print_fragmentation_stage(output, run.allocator_fragmentation_stage);
+        }
         output << ",\"process_memory\":";
         print_process_memory(output, run.memory_flags, run.rss_before_bytes, run.rss_after_bytes, run.peak_rss_bytes);
         output << '}';
@@ -272,7 +295,7 @@ void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdap
 
 int run_benchmark(const std::size_t iterations, const std::size_t repeats,
                   const std::size_t thread_count, const bool churn, const bool request_cache,
-                  const bool route_index,
+                  const bool route_index, const bool fragmentation,
                   const std::span<const std::string_view> selected_allocators,
                   const std::span<const std::pair<std::string_view, std::filesystem::path>> replacement_libraries) {
     using Record = benchmark::BenchmarkWorkerRecord;
@@ -287,7 +310,7 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
     for (auto& runs : results) runs.resize(repeats);
 
     benchmark::BenchmarkWorkerRequest request{
-        .workload = request_cache ? "request_cache" : (route_index ? "route_index" : (churn ? "churn" : "pair")),
+        .workload = fragmentation ? "fragmentation" : (request_cache ? "request_cache" : (route_index ? "route_index" : (churn ? "churn" : "pair"))),
         .iterations = iterations,
         .threads = thread_count,
     };
@@ -354,7 +377,7 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
     std::ostringstream output;
     output.imbue(std::locale::classic());
     output << std::fixed << std::setprecision(2)
-           << "{\"schema_version\":1,\"measurement\":\"" << (route_index ? "application-workload" : "microbenchmark")
+           << "{\"schema_version\":1,\"measurement\":\"" << (route_index ? "application-workload" : (fragmentation ? "fragmentation-study" : "microbenchmark"))
            << "\",\"profile\":\"performance\","
            << "\"platform\":\"" << platform_name() << "\","
            << "\"architecture\":\"" << architecture_name() << "\",\"compiler\":";
@@ -370,7 +393,8 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
     output << ",\"workload\":{\"operation\":\""
            << (request_cache ? "request-cache-insert-lookup-update-evict" :
                (route_index ? "route-config-index-build-lookup-update" :
-               (churn ? "live-set-churn" : "allocate-write-free"))
+               (fragmentation ? "alternating-medium-span-holes" :
+               (churn ? "live-set-churn" : "allocate-write-free")))
                )
            << "\",\"live_set_allocations_per_thread\":"
            << (churn ? std::min(iterations, benchmark::kChurnLiveSetSize) : 0)
@@ -381,7 +405,9 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
                 ? ",\"key_size_bytes_range\":[3,42],\"value_size_bytes_range\":[24,128],\"cache_capacity\":32},"
                 : (route_index
                     ? ",\"index_entries\":512,\"config_value_bytes_range\":[72,256],\"update_fraction\":0.2},"
-                    : ",\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536]} ,"))
+                    : (fragmentation
+                        ? ",\"population\":512,\"population_size_bytes_range\":[4096,16384],\"released_fraction\":0.5},"
+                        : ",\"sizes_bytes\":[16,32,48,64,80,96,112,128,256,512,1024,2048,4096,8192,16384,65536]} ,")))
            << "\"results\":[";
     for (std::size_t backend = 0; backend < allocators.size(); ++backend) {
         if (backend != 0) output << ',';
@@ -390,7 +416,7 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
             std::cerr << "benchmark: allocator became unavailable during the run\n";
             return 1;
         }
-        print_benchmark_result(output, *adapter, churn, request_cache, route_index, thread_count, results[backend]);
+        print_benchmark_result(output, *adapter, churn, request_cache, route_index, fragmentation, thread_count, results[backend]);
     }
     output << "]}\n";
 
@@ -449,6 +475,7 @@ int benchmark_command(const int argc, char** const argv) {
     bool churn = false;
     bool request_cache = false;
     bool route_index = false;
+    bool fragmentation = false;
     std::vector<std::string_view> allocators;
     std::vector<std::pair<std::string_view, std::filesystem::path>> replacement_libraries;
     for (int index = 2; index < argc;) {
@@ -524,13 +551,14 @@ int benchmark_command(const int argc, char** const argv) {
             continue;
         }
         if (option == "--workload") {
-            if (have_workload || (value != "pair" && value != "churn" && value != "request-cache" && value != "route-index")) {
-                std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn|request-cache|route-index]\n";
+            if (have_workload || (value != "pair" && value != "churn" && value != "request-cache" && value != "route-index" && value != "fragmentation")) {
+                std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn|request-cache|route-index|fragmentation]\n";
                 return 2;
             }
             churn = value == "churn";
             request_cache = value == "request-cache";
             route_index = value == "route-index";
+            fragmentation = value == "fragmentation";
             have_workload = true;
             continue;
         }
@@ -550,7 +578,7 @@ int benchmark_command(const int argc, char** const argv) {
             thread_count = parsed_value;
             have_threads = true;
         } else {
-            std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn|request-cache|route-index]\n";
+            std::cerr << "benchmark: usage: memguard benchmark [--iterations COUNT] [--repeats COUNT] [--threads COUNT] [--workload pair|churn|request-cache|route-index|fragmentation]\n";
             return 2;
         }
     }
@@ -569,7 +597,11 @@ int benchmark_command(const int argc, char** const argv) {
             return 2;
         }
     }
-    return run_benchmark(iterations, repeats, thread_count, churn, request_cache, route_index,
+    if (fragmentation && thread_count != 1) {
+        std::cerr << "benchmark: fragmentation workload currently requires --threads 1\n";
+        return 2;
+    }
+    return run_benchmark(iterations, repeats, thread_count, churn, request_cache, route_index, fragmentation,
                          allocators, replacement_libraries);
 }
 

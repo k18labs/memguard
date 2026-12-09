@@ -101,6 +101,53 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
             benchmark_study.validate_result(result, "route-index", ["system_malloc", "memguard"],
                                             iterations=10, threads=1, repeats=1)
 
+    def test_accepts_fragmentation_workload_with_only_memguard_internal_counters(self):
+        result = {
+            "workload": {"operation": "alternating-medium-span-holes",
+                         "iterations": 10, "threads": 1, "total_operations_per_run": 10,
+                         "repeats": 1},
+            "results": [
+                {"allocator": "system_malloc", "runs": [{
+                    "elapsed_ns": 100, "fragmentation_probes_per_second": 100_000,
+                    "request_count": 10, "allocation_count": 522,
+                    "eviction_count": 0, "update_count": 0, "checksum": 456,
+                    "allocator_fragmentation_at_staged_holes": None}]},
+                {"allocator": "memguard", "runs": [{
+                    "elapsed_ns": 120, "fragmentation_probes_per_second": 83_333,
+                    "request_count": 10, "allocation_count": 522,
+                    "eviction_count": 0, "update_count": 0, "checksum": 456,
+                    "allocator_fragmentation_at_staged_holes": {
+                        "live_allocations": 256, "live_bytes": 2_500_000,
+                        "span_fragmented_free_bytes": 1_000_000}}]},
+            ],
+        }
+        benchmark_study.validate_result(result, "fragmentation", ["system_malloc", "memguard"],
+                                        iterations=10, threads=1, repeats=1)
+
+    def test_rejects_fragmentation_counters_for_system_allocator(self):
+        result = {
+            "workload": {"operation": "alternating-medium-span-holes",
+                         "iterations": 10, "threads": 1, "total_operations_per_run": 10,
+                         "repeats": 1},
+            "results": [
+                {"allocator": "system_malloc", "runs": [{
+                    "elapsed_ns": 100, "fragmentation_probes_per_second": 100_000,
+                    "request_count": 10, "allocation_count": 522,
+                    "eviction_count": 0, "update_count": 0, "checksum": 456,
+                    "allocator_fragmentation_at_staged_holes": {"span_fragmented_free_bytes": 5}}]},
+                {"allocator": "memguard", "runs": [{
+                    "elapsed_ns": 120, "fragmentation_probes_per_second": 83_333,
+                    "request_count": 10, "allocation_count": 522,
+                    "eviction_count": 0, "update_count": 0, "checksum": 456,
+                    "allocator_fragmentation_at_staged_holes": {
+                        "live_allocations": 256, "live_bytes": 2_500_000,
+                        "span_fragmented_free_bytes": 1_000_000}}]},
+            ],
+        }
+        with self.assertRaisesRegex(ValueError, "must report null"):
+            benchmark_study.validate_result(result, "fragmentation", ["system_malloc", "memguard"],
+                                            iterations=10, threads=1, repeats=1)
+
     def test_summary_reports_repeat_spread_without_a_threshold(self):
         summary = benchmark_study.summarize_rates([10.0, 20.0, 30.0])
         self.assertEqual(summary["median_per_second"], 20.0)

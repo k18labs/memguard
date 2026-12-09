@@ -50,9 +50,103 @@ bool deallocate(const AllocatorAdapter& adapter, const Allocation& allocation) n
         adapter.deallocate(allocation.pointer, allocation.size, kBenchmarkAlignment);
 }
 
+struct PopulationCleanup {
+    const AllocatorAdapter& adapter;
+    std::array<Allocation, kFragmentationPopulation>& population;
+    ~PopulationCleanup() {
+        for (const auto& allocation : population) {
+            if (allocation.pointer != nullptr) static_cast<void>(deallocate(adapter, allocation));
+        }
+    }
+};
+
 std::uint64_t duration_ns(const Clock::time_point start, const Clock::time_point finish) noexcept {
     return static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::nanoseconds>(finish - start).count());
+}
+
+std::uint64_t mix_value(std::uint64_t value) noexcept {
+    value += 0x9e3779b97f4a7c15ULL;
+    value = (value ^ (value >> 30U)) * 0xbf58476d1ce4e5b9ULL;
+    value = (value ^ (value >> 27U)) * 0x94d049bb133111ebULL;
+    return value ^ (value >> 31U);
+}
+
+bool measure_fragmentation(const BenchmarkWorkerRequest& request,
+                           const AllocatorAdapter& adapter,
+                           BenchmarkWorkerRecord* const record) {
+    std::array<Allocation, kFragmentationPopulation> population{};
+    PopulationCleanup cleanup{adapter, population};
+    const auto start = Clock::now();
+    std::uint64_t allocation_count = 0;
+    for (std::size_t index = 0; index < population.size(); ++index) {
+        const std::size_t size = 4096 + (index % 25) * 512;
+        population[index] = {adapter.allocate(size, kBenchmarkAlignment), size};
+        if (population[index].pointer == nullptr) return false;
+        ++allocation_count;
+        auto* const bytes = static_cast<unsigned char*>(population[index].pointer);
+        bytes[0] = static_cast<unsigned char>(index);
+        bytes[size - 1] = static_cast<unsigned char>(index >> 8);
+    }
+
+    // Release alternating blocks to create non-contiguous medium-span holes.
+    for (std::size_t index = 1; index < population.size(); index += 2) {
+        if (!deallocate(adapter, population[index])) return false;
+        population[index] = {};
+    }
+
+    const std::size_t samples_wanted = std::min<std::size_t>(
+        static_cast<std::size_t>(request.iterations), kMaximumLatencySamples);
+    const std::size_t sample_stride = std::max<std::size_t>(
+        1, (static_cast<std::size_t>(request.iterations) + samples_wanted - 1) / samples_wanted);
+    std::size_t sample_index = 0;
+    std::uint64_t checksum = 0xcbf29ce484222325ULL;
+    for (std::uint64_t probe = 0; probe < request.iterations; ++probe) {
+        const std::size_t hole = 1 + 2 * static_cast<std::size_t>(
+            mix_value(request.seed ^ probe) % (kFragmentationPopulation / 2));
+        const std::size_t size = 4096 + static_cast<std::size_t>((probe * 17) % 25) * 512;
+        const bool sample = probe % sample_stride == 0 && sample_index < record->latency_samples.size();
+        const auto operation_start = sample ? Clock::now() : Clock::time_point{};
+        void* const scratch = adapter.allocate(size, kBenchmarkAlignment);
+        if (scratch == nullptr) return false;
+        Allocation scratch_allocation{scratch, size};
+        ++allocation_count;
+        auto* const bytes = static_cast<unsigned char*>(scratch);
+        bytes[0] = static_cast<unsigned char>(hole);
+        bytes[size - 1] = static_cast<unsigned char>(size >> 8);
+        if (!adapter.deallocate(scratch, size, kBenchmarkAlignment)) return false;
+        scratch_allocation = {};
+        checksum = (checksum ^ mix_value(static_cast<std::uint64_t>(hole) ^ size ^ probe)) *
+            1099511628211ULL;
+        if (sample) {
+            record->latency_samples[sample_index++] = duration_ns(operation_start, Clock::now());
+        }
+    }
+
+    // Validate and snapshot the live alternating pattern before releasing it.
+    for (std::size_t index = 0; index < population.size(); index += 2) {
+        const auto* const bytes = static_cast<const unsigned char*>(population[index].pointer);
+        checksum = (checksum ^ mix_value(index ^ population[index].size ^ bytes[0] ^
+                    (static_cast<std::uint64_t>(bytes[population[index].size - 1]) << 8))) *
+            1099511628211ULL;
+    }
+    if (adapter.snapshot != nullptr && !adapter.snapshot(&record->allocator_fragmentation_stage)) return false;
+
+    for (std::size_t index = 0; index < population.size(); index += 2) {
+        if (!deallocate(adapter, population[index])) return false;
+        population[index] = {};
+    }
+    record->elapsed_ns = std::max<std::uint64_t>(1, duration_ns(start, Clock::now()));
+    record->operations = request.iterations;
+    record->request_count = request.iterations;
+    record->allocation_count = allocation_count;
+    record->checksum = checksum;
+    record->sample_count = sample_index;
+    std::sort(record->latency_samples.begin(), record->latency_samples.begin() + sample_index);
+    record->p50_ns = latency_percentile(record->latency_samples.data(), sample_index, 50);
+    record->p95_ns = latency_percentile(record->latency_samples.data(), sample_index, 95);
+    record->p99_ns = latency_percentile(record->latency_samples.data(), sample_index, 99);
+    return true;
 }
 
 bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adapter,
@@ -63,6 +157,7 @@ bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adap
     const bool churn = request.workload == "churn";
     const bool request_cache = request.workload == "request_cache";
     const bool route_index = request.workload == "route_index";
+    if (request.workload == "fragmentation") return measure_fragmentation(request, adapter, record);
     const std::size_t live_set_size = churn ? std::min(iterations, kChurnLiveSetSize) : 0;
     const std::size_t samples_per_thread = kMaximumLatencySamples / thread_count;
     const std::size_t stride = (iterations + samples_per_thread - 1) / samples_per_thread;
@@ -217,7 +312,8 @@ bool valid_worker_request(const BenchmarkWorkerRequest& request) noexcept {
     return request.protocol_version == kBenchmarkProtocolVersion &&
         valid_identifier(request.workload) && valid_identifier(request.allocator) &&
         request.iterations != 0 && request.iterations <= kMaximumBenchmarkIterations &&
-        request.threads != 0 && request.threads <= kMaximumBenchmarkThreads;
+        request.threads != 0 && request.threads <= kMaximumBenchmarkThreads &&
+        (request.workload != "fragmentation" || request.threads == 1);
 }
 
 bool valid_worker_record(const BenchmarkWorkerRequest& request,
@@ -232,11 +328,18 @@ bool valid_worker_record(const BenchmarkWorkerRequest& request,
         return false;
     }
     const auto* const samples = record.latency_samples.data();
-    const bool logical_counts_valid = request.workload == "request_cache" || request.workload == "route_index"
+    const bool logical_counts_valid = request.workload == "request_cache" || request.workload == "route_index" ||
+            request.workload == "fragmentation"
         ? record.request_count == record.operations && record.allocation_count != 0
         : record.request_count == 0 && record.allocation_count == 0 &&
               record.eviction_count == 0 && record.update_count == 0 && record.checksum == 0;
-    return logical_counts_valid && std::is_sorted(samples, samples + record.sample_count) &&
+    const bool fragmentation_snapshot_valid = request.workload != "fragmentation" ||
+        (request.allocator == "memguard"
+            ? record.allocator_fragmentation_stage.available == 1 &&
+                  record.allocator_fragmentation_stage.live_allocations == kFragmentationPopulation / 2 &&
+                  record.allocator_fragmentation_stage.live_bytes != 0
+            : record.allocator_fragmentation_stage.available == 0);
+    return logical_counts_valid && fragmentation_snapshot_valid && std::is_sorted(samples, samples + record.sample_count) &&
         record.p50_ns == latency_percentile(samples, record.sample_count, 50) &&
         record.p95_ns == latency_percentile(samples, record.sample_count, 95) &&
         record.p99_ns == latency_percentile(samples, record.sample_count, 99);
@@ -266,7 +369,8 @@ int benchmark_worker_command(const int argc, char** const argv) noexcept {
         !parse_integer(argv[7], &request.seed) ||
         !valid_worker_request(request) ||
         (request.workload != "pair" && request.workload != "churn" &&
-         request.workload != "request_cache" && request.workload != "route_index")) {
+         request.workload != "request_cache" && request.workload != "route_index" &&
+         request.workload != "fragmentation")) {
         return 2;
     }
     const auto* const adapter = find_allocator_adapter(request.allocator);

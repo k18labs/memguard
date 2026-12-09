@@ -66,20 +66,13 @@ bool memguard_initialize() noexcept {
     return policy::parse_config(benchmark_config, &config, nullptr) && alloc::initialize(config);
 }
 
-void* memguard_allocate(const std::size_t size, const std::size_t alignment) noexcept {
-    return alloc::allocate(size, alignment);
-}
-
-bool memguard_deallocate(void* const pointer, std::size_t, std::size_t) noexcept {
-    return alloc::deallocate(pointer);
-}
-
-bool memguard_shutdown(AllocatorMemoryStats* const statistics) noexcept {
+bool memguard_snapshot(AllocatorMemoryStats* const statistics) noexcept {
+    if (statistics == nullptr) return false;
     alloc::Statistics stats{};
-    const bool measured = statistics == nullptr || alloc::get_statistics(&stats);
-    if (statistics != nullptr) {
+    const bool measured = alloc::get_statistics(&stats);
+    if (measured) {
         *statistics = {
-            .available = measured,
+            .available = 1,
             .peak_live_bytes = stats.peak_live_bytes,
             .live_allocations = stats.live_allocations,
             .live_bytes = stats.live_bytes,
@@ -90,13 +83,30 @@ bool memguard_shutdown(AllocatorMemoryStats* const statistics) noexcept {
             .reserved_virtual_bytes = stats.reserved_virtual_bytes,
             .reserved_overhead_and_free_estimate_bytes = stats.reserved_overhead_and_free_estimate_bytes,
         };
+    } else {
+        *statistics = {};
     }
+    return measured;
+}
+
+void* memguard_allocate(const std::size_t size, const std::size_t alignment) noexcept {
+    return alloc::allocate(size, alignment);
+}
+
+bool memguard_deallocate(void* const pointer, std::size_t, std::size_t) noexcept {
+    return alloc::deallocate(pointer);
+}
+
+bool memguard_shutdown(AllocatorMemoryStats* const statistics) noexcept {
+    AllocatorMemoryStats snapshot{};
+    const bool measured = statistics == nullptr || memguard_snapshot(&snapshot);
+    if (statistics != nullptr) *statistics = snapshot;
     return alloc::shutdown() && measured;
 }
 
 constexpr AllocatorAdapter kAdapters[]{
-    {"system_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown},
-    {"memguard", memguard_version, memguard_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown},
+    {"system_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown, nullptr},
+    {"memguard", memguard_version, memguard_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot},
 };
 #if defined(__linux__)
 // These worker-only adapter records call malloc/free after the selected replacement is preloaded.

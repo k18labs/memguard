@@ -33,12 +33,14 @@ WORKLOADS = {
     "churn": 200_000,
     "request-cache": 50_000,
     "route-index": 20_000,
+    "fragmentation": 20_000,
 }
 RATE_KEYS = {
     "pair": "allocation_free_pairs_per_second",
     "churn": "live_set_rotations_per_second",
     "request-cache": "requests_per_second",
     "route-index": "requests_per_second",
+    "fragmentation": "fragmentation_probes_per_second",
 }
 
 
@@ -71,6 +73,7 @@ def validate_result(result: dict[str, Any], workload: str, allocators: list[str]
         "churn": "live-set-churn",
         "request-cache": "request-cache-insert-lookup-update-evict",
         "route-index": "route-config-index-build-lookup-update",
+        "fragmentation": "alternating-medium-span-holes",
     }[workload]
     if (operation.get("operation") != expected_operation_name or
             operation.get("iterations") != iterations or
@@ -91,7 +94,7 @@ def validate_result(result: dict[str, Any], workload: str, allocators: list[str]
         for run in runs:
             if run.get("elapsed_ns", 0) <= 0 or run.get(RATE_KEYS[workload], 0) <= 0:
                 raise ValueError(f"{workload}: missing positive elapsed time or throughput")
-            if workload in ("request-cache", "route-index"):
+            if workload in ("request-cache", "route-index", "fragmentation"):
                 signature = (
                     run.get("request_count", -1), run.get("allocation_count", -1),
                     run.get("eviction_count", -1), run.get("update_count", -1), run.get("checksum", -1),
@@ -99,8 +102,18 @@ def validate_result(result: dict[str, Any], workload: str, allocators: list[str]
                 if signature[0] != expected_operations or signature[1] <= 0:
                     raise ValueError(f"{workload}: invalid logical counts for {allocator_result['allocator']}")
                 logical_signatures.add(signature)
-    if workload in ("request-cache", "route-index") and len(logical_signatures) != 1:
+    if workload in ("request-cache", "route-index", "fragmentation") and len(logical_signatures) != 1:
         raise ValueError(f"{workload} logical results differ across allocators or repeats")
+    if workload == "fragmentation":
+        for allocator_result in results:
+            for run in allocator_result["runs"]:
+                stats = run.get("allocator_fragmentation_at_staged_holes")
+                if allocator_result["allocator"] == "memguard":
+                    if (not isinstance(stats, dict) or stats.get("live_allocations") != 256 or
+                            stats.get("live_bytes", 0) <= 0 or stats.get("span_fragmented_free_bytes", 0) <= 0):
+                        raise ValueError("fragmentation: memguard staged span counters are missing or empty")
+                elif stats is not None:
+                    raise ValueError("fragmentation: backend without allocator counters must report null")
 
 
 def _run(command: list[str], timeout_seconds: int = COMMAND_TIMEOUT_SECONDS) -> subprocess.CompletedProcess[str]:
@@ -264,6 +277,16 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
                     runs, "allocator_memory", "span_fragmented_free_bytes_after_run"),
                 "allocator_overhead_and_free_estimate_bytes_median": _median_run_metric(
                     runs, "allocator_memory", "reserved_overhead_and_free_estimate_bytes_after_run"),
+                "allocator_fragmentation_stage_live_allocations_median": _median_run_metric(
+                    runs, "allocator_fragmentation_at_staged_holes", "live_allocations"),
+                "allocator_fragmentation_stage_live_bytes_median": _median_run_metric(
+                    runs, "allocator_fragmentation_at_staged_holes", "live_bytes"),
+                "allocator_fragmentation_stage_span_free_bytes_median": _median_run_metric(
+                    runs, "allocator_fragmentation_at_staged_holes", "span_free_bytes"),
+                "allocator_fragmentation_stage_largest_free_range_bytes_median": _median_run_metric(
+                    runs, "allocator_fragmentation_at_staged_holes", "span_largest_free_range_bytes"),
+                "allocator_fragmentation_stage_fragmented_free_bytes_median": _median_run_metric(
+                    runs, "allocator_fragmentation_at_staged_holes", "span_fragmented_free_bytes"),
                 **summarize_rates(rates),
             }
             scenario_rows.append(row)
@@ -289,8 +312,8 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
         f"# Native {system} allocator benchmark study", "",
         "Repeated timings are informational. Dispersion is shown for each backend and is not a pass/fail threshold.",
         "All scenarios used the same iteration count and deterministic workload for every allocator.", "",
-        "| Workload | Workers | Allocator | Median ops/s | vs system | p50/p95/p99 ns | Peak RSS MiB | Reserved MiB | Fragmented MiB | Max/min | CV |",
-        "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Workload | Workers | Allocator | Median ops/s | vs system | p50/p95/p99 ns | Peak RSS MiB | Reserved MiB | After-run fragmented MiB | Staged fragmented MiB | Staged largest range MiB | Max/min | CV |",
+        "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for row in summary_rows:
         ratio = row["throughput_ratio_vs_system_malloc"]
@@ -302,10 +325,14 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
             f"| {row['workload']} | {row['threads']} | {row['allocator']} | {row['median_per_second']:.2f} | "
             f"{ratio_display} | {latency_display} | {memory_display('process_peak_rss_bytes_median')} | "
             f"{memory_display('allocator_reserved_virtual_bytes_median')} | "
-            f"{memory_display('allocator_fragmented_free_bytes_median')} | {row['max_over_min']:.2f}x | "
+            f"{memory_display('allocator_fragmented_free_bytes_median')} | "
+            f"{memory_display('allocator_fragmentation_stage_fragmented_free_bytes_median')} | "
+            f"{memory_display('allocator_fragmentation_stage_largest_free_range_bytes_median')} | "
+            f"{row['max_over_min']:.2f}x | "
             f"{row['coefficient_of_variation']:.3f} |"
         )
-    lines.extend(["", "Raw per-scenario benchmark JSON is in `raw/`. Host, compiler, package and allocator metadata is in `metadata.json`.",
+    lines.extend(["", "For `fragmentation`, staged span counters are sampled while alternating allocations remain live. The after-run counters are sampled after cleanup. These allocator-internal values are available only for memguard; other allocators report `null`. Process peak RSS is reported separately and is not an allocator fragmentation measure.",
+                  "Raw per-scenario benchmark JSON is in `raw/`. Host, compiler, package and allocator metadata is in `metadata.json`.",
                   "These measurements do not establish DESIGN.md performance targets or general allocator rankings.", ""])
     (output_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")
 
@@ -352,9 +379,10 @@ def main() -> int:
             allocators.append("scudo")
 
     scenarios: list[dict[str, Any]] = []
-    total_commands = len(WORKLOADS) * len(THREAD_COUNTS)
+    total_commands = sum(1 if workload == "fragmentation" else len(THREAD_COUNTS)
+                         for workload in WORKLOADS)
     for workload, iterations in WORKLOADS.items():
-        for threads in THREAD_COUNTS:
+        for threads in ((1,) if workload == "fragmentation" else THREAD_COUNTS):
             command = [str(cli), "benchmark", "--iterations", str(iterations),
                        "--repeats", str(REPEATS), "--threads", str(threads),
                        "--workload", workload]

@@ -27,6 +27,7 @@ struct AllocatorAdapter {
     void* (*allocate)(std::size_t size, std::size_t alignment) noexcept;
     bool (*deallocate)(void* pointer, std::size_t size, std::size_t alignment) noexcept;
     bool (*shutdown)(AllocatorMemoryStats*) noexcept;
+    bool (*snapshot)(AllocatorMemoryStats*) noexcept{};
 };
 
 [[nodiscard]] std::span<const AllocatorAdapter> allocator_adapters() noexcept;

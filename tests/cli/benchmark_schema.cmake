@@ -80,6 +80,63 @@ if(NOT route_index_live EQUAL 0)
 endif()
 
 execute_process(
+    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 128 --repeats 2 --threads 1 --workload fragmentation
+    RESULT_VARIABLE fragmentation_result
+    OUTPUT_VARIABLE fragmentation_output
+    ERROR_VARIABLE fragmentation_error
+)
+if(NOT fragmentation_result EQUAL 0)
+    message(FATAL_ERROR "fragmentation benchmark failed: ${fragmentation_error}")
+endif()
+string(JSON fragmentation_operation GET "${fragmentation_output}" workload operation)
+string(JSON fragmentation_measurement GET "${fragmentation_output}" measurement)
+string(JSON fragmentation_population GET "${fragmentation_output}" workload population)
+if(NOT fragmentation_operation STREQUAL "alternating-medium-span-holes" OR
+   NOT fragmentation_measurement STREQUAL "fragmentation-study" OR NOT fragmentation_population EQUAL 512)
+    message(FATAL_ERROR "fragmentation workload metadata is invalid: ${fragmentation_output}")
+endif()
+string(JSON system_fragmentation_type TYPE "${fragmentation_output}" results 0 allocator_fragmentation_at_staged_holes)
+string(JSON memguard_fragmentation_type TYPE "${fragmentation_output}" results 1 allocator_fragmentation_at_staged_holes)
+if(NOT system_fragmentation_type STREQUAL "NULL" OR NOT memguard_fragmentation_type STREQUAL "OBJECT")
+    message(FATAL_ERROR "only memguard internal fragmentation counters should be reported: ${fragmentation_output}")
+endif()
+string(JSON staged_allocations GET "${fragmentation_output}" results 1 allocator_fragmentation_at_staged_holes live_allocations)
+string(JSON staged_live_bytes GET "${fragmentation_output}" results 1 allocator_fragmentation_at_staged_holes live_bytes)
+string(JSON staged_fragmented_bytes GET "${fragmentation_output}" results 1 allocator_fragmentation_at_staged_holes span_fragmented_free_bytes)
+string(JSON cleaned_allocations GET "${fragmentation_output}" results 1 allocator_memory live_allocations_after_run)
+if(NOT staged_allocations EQUAL 256 OR staged_live_bytes LESS 1 OR staged_fragmented_bytes LESS 1 OR
+   NOT cleaned_allocations EQUAL 0)
+    message(FATAL_ERROR "fragmentation snapshot/cleanup counters are invalid: ${fragmentation_output}")
+endif()
+foreach(allocator_index RANGE 0 1)
+    foreach(run_index RANGE 0 1)
+        string(JSON fragmentation_requests GET "${fragmentation_output}" results ${allocator_index} runs ${run_index} request_count)
+        string(JSON fragmentation_allocations GET "${fragmentation_output}" results ${allocator_index} runs ${run_index} allocation_count)
+        string(JSON fragmentation_checksum GET "${fragmentation_output}" results ${allocator_index} runs ${run_index} checksum)
+        if(NOT fragmentation_requests EQUAL 128 OR NOT fragmentation_allocations EQUAL 640)
+            message(FATAL_ERROR "fragmentation logical counts are invalid: ${fragmentation_output}")
+        endif()
+        if(allocator_index EQUAL 0)
+            set(fragmentation_checksum_${run_index} ${fragmentation_checksum})
+        elseif(NOT fragmentation_checksum STREQUAL fragmentation_checksum_${run_index})
+            message(FATAL_ERROR "fragmentation checksum differs across allocators: ${fragmentation_output}")
+        endif()
+    endforeach()
+endforeach()
+if(NOT fragmentation_checksum_0 STREQUAL fragmentation_checksum_1)
+    message(FATAL_ERROR "fragmentation checksum varies across repeats: ${fragmentation_output}")
+endif()
+execute_process(
+    COMMAND "${MEMGUARD_CLI}" benchmark --iterations 128 --repeats 1 --threads 2 --workload fragmentation
+    RESULT_VARIABLE fragmentation_threads_result
+    OUTPUT_QUIET
+    ERROR_QUIET
+)
+if(fragmentation_threads_result EQUAL 0)
+    message(FATAL_ERROR "fragmentation workload accepted more than one worker")
+endif()
+
+execute_process(
     COMMAND "${MEMGUARD_CLI}" benchmark --iterations 64 --repeats 25 --threads 1 --workload request-cache
     RESULT_VARIABLE maximum_runs_result
     OUTPUT_VARIABLE maximum_runs_output
