@@ -1,6 +1,8 @@
 # memguard Rust bindings
 
-This crate provides safe ownership wrappers over the stable C ABI. Build and install the memguard shared library with CMake first, then point Cargo at the directory containing `memguard.dll` and its import library (Windows) or `libmemguard.so` (Linux):
+This crate provides safe ownership wrappers over Memguard's current C API. The API is pre-stable: binary compatibility is not guaranteed before v1.0. See the [ABI policy](../../docs/api/abi-policy.md).
+
+Build and install the memguard shared library with CMake first, then point Cargo at the directory containing `memguard.dll` and its import library (Windows) or `libmemguard.so` (Linux):
 
 ```powershell
 $env:RUSTFLAGS = "-L native=C:\path\to\memguard\lib"
