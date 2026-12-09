@@ -11,6 +11,13 @@ SPEC.loader.exec_module(benchmark_study)
 
 
 class BenchmarkStudyValidationTests(unittest.TestCase):
+    def test_metadata_tracks_the_packages_installed_by_the_workflow(self):
+        self.assertEqual(
+            benchmark_study.PACKAGE_NAMES,
+            ("cmake", "ninja-build", "pkg-config", "libdw-dev",
+             "libmimalloc-dev", "libjemalloc-dev", "libclang-rt-18-dev"),
+        )
+
     def test_accepts_matching_request_cache_logical_results(self):
         result = {
             "workload": {"operation": "request-cache-insert-lookup-update-evict",

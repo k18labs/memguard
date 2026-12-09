@@ -19,6 +19,10 @@ from typing import Any
 
 
 ALLOCATORS = ("system_malloc", "memguard", "mimalloc", "jemalloc")
+PACKAGE_NAMES = (
+    "cmake", "ninja-build", "pkg-config", "libdw-dev",
+    "libmimalloc-dev", "libjemalloc-dev", "libclang-rt-18-dev",
+)
 THREAD_COUNTS = (1, 4)
 REPEATS = 7
 COMMAND_TIMEOUT_SECONDS = 900
@@ -151,8 +155,7 @@ def collect_metadata(cli: Path, allocators: list[str], scudo_loaded: bool) -> di
             "glibc": _capture(["ldd", "--version"]),
         },
         "packages": {
-            name: _version(name) for name in
-            ("libmimalloc-dev", "libjemalloc-dev", "clang", "libclang-rt-dev")
+            name: _version(name) for name in PACKAGE_NAMES
         },
         "available_allocators": allocators,
         "scudo_runtime_loaded": scudo_loaded,
