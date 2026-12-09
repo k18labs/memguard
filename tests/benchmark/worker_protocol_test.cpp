@@ -33,7 +33,10 @@ int child_mode() {
     const char* const fixture = std::getenv("MEMGUARD_BENCH_TEST_MODE");
     if (fixture == nullptr) return 3;
     const std::string_view mode(fixture);
-    if (mode == "preload-check" && std::getenv("MEMGUARD_BENCH_PRELOAD_FIXTURE") == nullptr) return 4;
+    if (mode == "preload-check") {
+        const char* const preload_marker = std::getenv("MEMGUARD_BENCH_PRELOAD_FIXTURE");
+        if (preload_marker == nullptr || std::string_view(preload_marker) != "loaded") return 4;
+    }
     if (mode == "timeout") std::this_thread::sleep_for(15s);
     if (mode == "terminate") {
         // End the fixture without invoking a Debug CRT assertion dialog or writing a record.
