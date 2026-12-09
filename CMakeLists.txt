@@ -105,6 +105,23 @@ target_link_libraries(memguard_cli PRIVATE memguard::core)
 if(WIN32)
     target_link_libraries(memguard_cli PRIVATE Psapi)
 endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(MEMGUARD_LIBDW QUIET IMPORTED_TARGET libdw libelf)
+    endif()
+    if(TARGET PkgConfig::MEMGUARD_LIBDW)
+        add_library(memguard_linux_symbolizer OBJECT src/symbol/linux_symbolizer.cpp)
+        target_compile_features(memguard_linux_symbolizer PUBLIC cxx_std_20)
+        target_include_directories(memguard_linux_symbolizer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/symbol)
+        target_link_libraries(memguard_linux_symbolizer PUBLIC PkgConfig::MEMGUARD_LIBDW)
+        target_link_libraries(memguard_cli PRIVATE memguard_linux_symbolizer)
+        target_compile_definitions(memguard_cli PRIVATE MEMGUARD_HAS_LINUX_SYMBOLIZATION)
+        message(STATUS "Linux offline symbolization: available (libdwfl)")
+    else()
+        message(STATUS "Linux offline symbolization: unavailable (libdwfl not found)")
+    endif()
+endif()
 target_compile_definitions(memguard_cli PRIVATE MEMGUARD_VERSION="${PROJECT_VERSION}")
 install(TARGETS memguard_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
@@ -281,6 +298,31 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_test(NAME memguard.cli.benchmark_invalid_workload
         COMMAND memguard_cli benchmark --workload unsupported)
     set_tests_properties(memguard.cli.benchmark_invalid_workload PROPERTIES WILL_FAIL TRUE)
+    if(TARGET memguard_linux_symbolizer)
+        foreach(image_kind pie exec)
+            set(fixture memguard_linux_symbolizer_${image_kind}_test)
+            add_executable(${fixture} tests/symbol/linux_symbolizer_test.cpp)
+            target_link_libraries(${fixture} PRIVATE memguard_linux_symbolizer ${CMAKE_DL_LIBS})
+            target_compile_options(${fixture} PRIVATE -g -O0)
+            if(image_kind STREQUAL "pie")
+                target_compile_options(${fixture} PRIVATE -fPIE)
+                target_link_options(${fixture} PRIVATE -pie)
+            else()
+                target_compile_options(${fixture} PRIVATE -fno-pie)
+                target_link_options(${fixture} PRIVATE -no-pie)
+            endif()
+            add_custom_command(TARGET ${fixture} POST_BUILD
+                COMMAND ${CMAKE_OBJCOPY} --only-keep-debug
+                    "$<TARGET_FILE:${fixture}>" "$<TARGET_FILE:${fixture}>.debug"
+                COMMAND ${CMAKE_OBJCOPY} --strip-all
+                    "--add-gnu-debuglink=$<TARGET_FILE:${fixture}>.debug"
+                    "$<TARGET_FILE:${fixture}>" "$<TARGET_FILE:${fixture}>.stripped"
+                VERBATIM)
+            add_test(NAME memguard.symbol.linux_${image_kind}
+                COMMAND ${fixture} "$<TARGET_FILE:${fixture}>.stripped" "$<TARGET_FILE:${fixture}>.debug")
+        endforeach()
+    endif()
+
     add_executable(memguard_symbolization_report_test tests/cli/symbolization_report_test.cpp
         src/cli/symbolization_report.cpp)
     target_link_libraries(memguard_symbolization_report_test PRIVATE memguard::core)
