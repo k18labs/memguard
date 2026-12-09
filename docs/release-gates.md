@@ -1,0 +1,24 @@
+# Stable release gate checklist
+
+This checklist turns the gates in [`DESIGN.md`](../DESIGN.md) into reviewable evidence requirements. A checked box requires a committed evidence link. The current 0.1.0 release candidates do not imply that any stable-release gate is closed.
+
+| Gate | Exit evidence | Status |
+|---|---|---|
+| Stable ABI baseline | Public C ABI inventory; frozen symbol/layout/enum/error/ownership contract; versioning policy; ABI snapshot checks; compatibility tests against the declared prior baseline; published baseline version. | Open |
+| Allocator thresholds and fragmentation | Workload-derived size-class/span/cache/quarantine/guard policy; equivalent-setting allocator comparison; whole-process memory and allocator-wide fragmentation measures where available; raw repeated data and methodology. | Open |
+| Representative application performance | At least one representative Linux and one Windows application workload with allocator on/off, matched inputs and profiles, five paired repetitions per configuration, runtime or throughput, p50/p95/p99 latency where applicable, initial and peak RSS, failure behavior, and comparison to §14 provisional targets. | Open |
+| Independent security review | Independent qualified reviewer; full source, threat model, supported configurations and dependency inventory reviewed; findings dispositioned; scope and limitations summary published. Internal Codex scans and CodeQL are supporting evidence only. | Open |
+| Legal name clearance | Intended jurisdictions and goods/services identified; official-register search completed; documented qualified-counsel opinion addressing the name and relevant marks. Public search snippets are leads only. | Open |
+| Tagged release verification | Exact tag commit passes supported Linux and Windows native tests, compatibility and package-consumer checks, dependency audit, SBOM validation, provenance verification, and artifact digest verification. macOS is excluded per user direction. | Open |
+
+## Current supporting evidence
+
+- Native Linux and Windows x64/ARM64 CI, package checks, SBOMs and attestations are recorded in [`design-coverage.md`](design-coverage.md) and [`release-validation/`](release-validation/).
+- Allocator microbenchmarks and their limits are recorded in [`benchmark-results/`](benchmark-results/). They do not yet meet the representative application or allocator-wide fragmentation gates above.
+- Internal security scan snapshots and remediation records are in [`security-review/`](security-review/). They are not independent external assurance.
+- The current public name-screening leads and limits are recorded in [`DESIGN.md`](../DESIGN.md#23-open-decisions-and-limitations).
+
+## Deferred by user direction
+
+- macOS implementation, CI, benchmarks and release support remain deferred. Do not include macOS in acceptance criteria unless the user explicitly changes this direction.
+- Broader K18Labs integrations remain outside the current MVP; the optional vNET allocator integration is documented separately in `DESIGN.md`.
