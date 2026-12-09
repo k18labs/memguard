@@ -73,7 +73,7 @@ bool is_local_file(const std::filesystem::path& path) {
     return (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
-bool is_amd64_pe(const std::filesystem::path& path) {
+bool is_supported_pe(const std::filesystem::path& path) {
     std::ifstream image(path, std::ios::binary);
     IMAGE_DOS_HEADER dos{};
     if (!image.read(reinterpret_cast<char*>(&dos), sizeof(dos)) ||
@@ -88,7 +88,8 @@ bool is_amd64_pe(const std::filesystem::path& path) {
            image.read(reinterpret_cast<char*>(&signature), sizeof(signature)) &&
            signature == IMAGE_NT_SIGNATURE &&
            image.read(reinterpret_cast<char*>(&coff), sizeof(coff)) &&
-           coff.Machine == IMAGE_FILE_MACHINE_AMD64 && coff.SizeOfOptionalHeader >= sizeof(magic) &&
+           (coff.Machine == IMAGE_FILE_MACHINE_AMD64 || coff.Machine == IMAGE_FILE_MACHINE_ARM64) &&
+           coff.SizeOfOptionalHeader >= sizeof(magic) &&
            image.read(reinterpret_cast<char*>(&magic), sizeof(magic)) && magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC;
 }
 
@@ -136,7 +137,7 @@ SymbolizationResult symbolize_image(const std::filesystem::path& image,
         const bool mapped_pe = _wcsicmp(pdb.extension().c_str(), L".pdb") != 0;
         SYMSRV_INDEX_INFOW image_index{};
         if (mapped_pe) {
-            if (!is_amd64_pe(pdb)) return {};
+            if (!is_supported_pe(pdb)) return {};
             image_index.sizeofstruct = sizeof(image_index);
             if (!SymSrvGetFileIndexInfoW(pdb.c_str(), &image_index, 0)) return {};
             image_size = image_index.size;
@@ -160,7 +161,9 @@ SymbolizationResult symbolize_image(const std::filesystem::path& image,
         IMAGEHLP_MODULEW64 module{};
         module.SizeOfStruct = sizeof(module);
         if (!SymGetModuleInfoW64(session.handle(), kSymbolBase, &module) || module.SymType != SymPdb ||
-            (module.MachineType != IMAGE_FILE_MACHINE_UNKNOWN && module.MachineType != IMAGE_FILE_MACHINE_AMD64)) {
+            (module.MachineType != IMAGE_FILE_MACHINE_UNKNOWN &&
+             module.MachineType != IMAGE_FILE_MACHINE_AMD64 &&
+             module.MachineType != IMAGE_FILE_MACHINE_ARM64)) {
             return {};
         }
         // Compare the loaded PDB with the PE's recorded identity. A pathname

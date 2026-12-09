@@ -49,6 +49,11 @@ jobs:
         with:
           rust-src-dir: bindings/rust
           target: ${{ matrix.rust-target }}
+      - name: Install Linux symbolization dependency
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdw-dev
       - name: Configure
         if: runner.os == 'Linux'
         run: cmake -S . -B out/build/release -DCMAKE_BUILD_TYPE=Release -DMEMGUARD_BUILD_TESTS=ON -DMEMGUARD_BENCH_ENABLE_OPTIONAL_ALLOCATORS=OFF
