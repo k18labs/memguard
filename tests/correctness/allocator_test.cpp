@@ -660,6 +660,85 @@ void test_performance_allocator_sharded_concurrency() {
     }
     for (auto& worker : workers) worker.join();
 
+    constexpr std::size_t medium_count = 12;
+    std::array<std::array<void*, medium_count>, worker_count> medium_allocations{};
+    for (std::size_t worker = 0; worker < worker_count; ++worker) {
+        workers[worker] = std::thread([worker, &medium_allocations, &failures_seen] {
+            for (std::size_t index = 0; index < medium_count; ++index) {
+                Error local_error{};
+                const std::size_t size = 4096 + index * 257;
+                void* pointer = alloc::allocate(size, 64, false, &local_error);
+                if (pointer == nullptr || local_error != Error::none) ++failures_seen;
+                else {
+                    std::memset(pointer, static_cast<int>(worker + 1), size);
+                    medium_allocations[worker][index] = pointer;
+                }
+            }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+    expect(failures_seen.load() == 0, "parallel medium span allocations all succeed");
+    expect(alloc::get_statistics(&stats, &error) &&
+               stats.medium_span_leases == worker_count * medium_count &&
+               stats.reserved_virtual_bytes >= 1024 * 1024,
+           "medium span leases and reserved arenas aggregate across shards");
+    for (std::size_t worker = 0; worker < worker_count; ++worker) {
+        workers[worker] = std::thread([worker, &medium_allocations, &failures_seen] {
+            const std::size_t source = (worker + 3) % worker_count;
+            for (void* pointer : medium_allocations[source]) {
+                Error local_error{};
+                if (pointer != nullptr && !alloc::deallocate(pointer, &local_error)) ++failures_seen;
+            }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+    expect(failures_seen.load() == 0, "cross-thread medium span frees all succeed");
+    expect(alloc::get_statistics(&stats, &error) && stats.medium_span_leases == 0 &&
+               stats.span_free_bytes > 0 && stats.span_fragmented_free_bytes <= stats.span_free_bytes,
+           "medium span free-space and fragmentation statistics aggregate");
+
+    void* reusable_medium = alloc::allocate(65 * 1024, 64, false, &error);
+    alloc::Statistics before_reuse{};
+    expect(reusable_medium != nullptr && alloc::get_statistics(&before_reuse, &error),
+           "65 KiB request obtains a reusable medium span");
+    expect(reusable_medium != nullptr && alloc::deallocate(reusable_medium, &error),
+           "65 KiB medium span releases to its arena");
+    reusable_medium = alloc::allocate(65 * 1024, 64, false, &error);
+    alloc::Statistics after_reuse{};
+    expect(reusable_medium != nullptr && alloc::get_statistics(&after_reuse, &error) &&
+               after_reuse.reserved_virtual_bytes == before_reuse.reserved_virtual_bytes,
+           "repeated 65 KiB request reuses its bounded arena");
+    if (reusable_medium != nullptr) expect(alloc::deallocate(reusable_medium, &error),
+                                            "reused 65 KiB span frees cleanly");
+    expect(alloc::validate_heap(&error), "medium span heap validates after cross-thread frees");
+
+    constexpr std::size_t realloc_worker_count = 16;
+    std::array<std::thread, realloc_worker_count> realloc_workers;
+    for (std::size_t worker = 0; worker < realloc_worker_count; ++worker) {
+        realloc_workers[worker] = std::thread([&failures_seen] {
+            for (std::size_t index = 0; index < 64; ++index) {
+                Error local_error{};
+                void* pointer = alloc::allocate(4096 + (index % 8) * 128, 64, false,
+                                                &local_error);
+                if (pointer == nullptr || local_error != Error::none) {
+                    ++failures_seen;
+                    continue;
+                }
+                if (alloc::reallocate(pointer, 0, &local_error) != nullptr ||
+                    local_error != Error::none) {
+                    ++failures_seen;
+                    static_cast<void>(alloc::deallocate(pointer, &local_error));
+                }
+            }
+        });
+    }
+    for (auto& worker : realloc_workers) worker.join();
+    expect(failures_seen.load() == 0,
+           "concurrent medium realloc-to-zero releases use synchronized shard pools");
+    expect(alloc::get_statistics(&stats, &error) && stats.medium_span_leases == 0 &&
+               alloc::validate_heap(&error),
+           "medium realloc releases leave span leases and metadata consistent");
+
     for (std::size_t worker = 0; worker < worker_count; ++worker) {
         workers[worker] = std::thread([worker, &failures_seen] {
             for (std::size_t index = 0; index < 256; ++index) {
@@ -700,6 +779,37 @@ void test_performance_allocator_sharded_concurrency() {
            "sharded accounting returns to zero after concurrent frees");
     expect(alloc::validate_heap(&error), "sharded heap validates after concurrency");
     expect(alloc::shutdown(&error), "performance shards shut down cleanly");
+
+    config.max_tracked_bytes = 2 * 65 * 1024;
+    expect(alloc::initialize(config, &error),
+           "performance runtime initializes for concurrent medium-span budget enforcement");
+    std::array<std::array<void*, 4>, worker_count> medium_budget_allocations{};
+    std::atomic<std::size_t> medium_budget_successes{0};
+    std::atomic<std::size_t> medium_budget_unexpected_errors{0};
+    for (std::size_t worker = 0; worker < worker_count; ++worker) {
+        workers[worker] = std::thread([worker, &medium_budget_allocations,
+                                       &medium_budget_successes,
+                                       &medium_budget_unexpected_errors] {
+            for (void*& pointer : medium_budget_allocations[worker]) {
+                Error local_error{};
+                pointer = alloc::allocate(65 * 1024, 64, false, &local_error);
+                if (pointer != nullptr) ++medium_budget_successes;
+                else if (local_error != Error::limit_exceeded) ++medium_budget_unexpected_errors;
+            }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+    expect(medium_budget_unexpected_errors.load() == 0 && medium_budget_successes.load() <= 2,
+           "concurrent medium spans respect the exact tracked-byte budget");
+    expect(alloc::get_statistics(&stats, &error) && stats.live_bytes <= config.max_tracked_bytes,
+           "medium span live-byte statistics stay within budget");
+    for (auto& worker_allocations : medium_budget_allocations) {
+        for (void* pointer : worker_allocations) {
+            if (pointer != nullptr) expect(alloc::deallocate(pointer, &error),
+                                           "budgeted medium span can be freed");
+        }
+    }
+    expect(alloc::shutdown(&error), "medium span budget runtime shuts down cleanly");
 
     config.max_tracked_bytes = 256;
     expect(alloc::initialize(config, &error),

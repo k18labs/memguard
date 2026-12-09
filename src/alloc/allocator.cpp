@@ -34,6 +34,7 @@ constexpr unsigned char kRedzonePattern = 0xfa;
 constexpr std::size_t kFastShardCount = 8;
 constexpr std::size_t kFastSlotCount = meta::kMaximumRecords / 2;
 constexpr std::size_t kFastSlotsPerShard = kFastSlotCount / kFastShardCount;
+constexpr std::size_t kFastMaximumSpanRequestBytes = 128 * 1024;
 static_assert(platform::kFaultRegionRegistryCapacity == meta::kMaximumRecords);
 static_assert(kFastSlotCount % kFastShardCount == 0);
 
@@ -61,6 +62,7 @@ struct AllocationSlot {
 struct FastShard {
     std::mutex mutex;
     SlabPool slabs;
+    SpanPool spans;
     std::array<std::size_t, kFastSlotsPerShard> free_slots{};
     std::size_t free_slot_count{0};
 };
@@ -324,9 +326,15 @@ bool publish_slot_fault_region(const std::size_t owner_index,
 bool release_slot(AllocatorState& runtime,
                   const std::size_t owner_index,
                   const void* const expected_pointer,
-                  const platform::FaultRegionKind prior_fault_kind) noexcept {
+                  const platform::FaultRegionKind prior_fault_kind,
+                  const bool owning_shard_locked = false) noexcept {
     if (owner_index >= runtime.slots.size()) {
         return false;
+    }
+    std::unique_lock<std::mutex> shard_lock;
+    if (owner_index < kFastSlotCount && !owning_shard_locked) {
+        shard_lock = std::unique_lock<std::mutex>(
+            runtime.fast_shards[owner_index / kFastSlotsPerShard].mutex);
     }
     auto& slot = runtime.slots[owner_index];
     if (!slot.leased || slot.user_pointer != expected_pointer) {
@@ -341,7 +349,9 @@ bool release_slot(AllocatorState& runtime,
         ? (slot.fast_backed
             ? runtime.fast_shards[owner_index / kFastSlotsPerShard].slabs.release(slot.slab_token)
             : runtime.slabs.release(slot.slab_token))
-        : slot.span_backed ? runtime.spans.release(slot.span_token)
+        : slot.span_backed ? (slot.fast_backed
+            ? runtime.fast_shards[owner_index / kFastSlotsPerShard].spans.release(slot.span_token)
+            : runtime.spans.release(slot.span_token))
         : platform::release(&slot.region);
     if (!released) {
         if (registry_managed) {
@@ -360,7 +370,8 @@ bool release_slot(AllocatorState& runtime,
     return true;
 }
 
-bool evict_oldest(AllocatorState& runtime) noexcept {
+bool evict_oldest(AllocatorState& runtime,
+                  const bool owning_shard_locked = false) noexcept {
     if (runtime.quarantine_count == 0) {
         return false;
     }
@@ -370,7 +381,7 @@ bool evict_oldest(AllocatorState& runtime) noexcept {
     }
     const auto user_pointer = runtime.slots[entry.owner_index].user_pointer;
     if (!release_slot(runtime, entry.owner_index, user_pointer,
-                      platform::FaultRegionKind::quarantined)) {
+                      platform::FaultRegionKind::quarantined, owning_shard_locked)) {
         return false;
     }
     runtime.quarantine_start = (runtime.quarantine_start + 1) % runtime.quarantine.size();
@@ -379,9 +390,10 @@ bool evict_oldest(AllocatorState& runtime) noexcept {
     return true;
 }
 
-bool flush_quarantine_locked(AllocatorState& runtime) noexcept {
+bool flush_quarantine_locked(AllocatorState& runtime,
+                             const bool owning_shard_locked = false) noexcept {
     while (runtime.quarantine_count != 0) {
-        if (!evict_oldest(runtime)) {
+        if (!evict_oldest(runtime, owning_shard_locked)) {
             return false;
         }
     }
@@ -412,9 +424,15 @@ bool try_allocate_fast(AllocatorState& runtime,
         return false;
     }
     const std::size_t alignment = std::max(requested_alignment, alignof(std::max_align_t));
-    if (alignment > 64 || size > SlabPool::kClassStrides.back() - (alignment - 1)) {
-        return false;
-    }
+    if (alignment > 4096) return false;
+    std::size_t required_bytes = 0;
+    if (!core::checked_add(size, alignment - 1, &required_bytes)) return false;
+    const bool slab_backed = alignment <= 64 &&
+        required_bytes <= SlabPool::kClassStrides.back();
+    const bool span_backed = !slab_backed &&
+        required_bytes > SlabPool::kClassStrides.back() &&
+        required_bytes <= kFastMaximumSpanRequestBytes;
+    if (!slab_backed && !span_backed) return false;
 
     auto& shard = runtime.fast_shards[current_fast_shard()];
     std::lock_guard<std::mutex> shard_lock(shard.mutex);
@@ -430,18 +448,41 @@ bool try_allocate_fast(AllocatorState& runtime,
 
     const std::size_t owner_index = shard.free_slots[--shard.free_slot_count];
     auto& slot = runtime.slots[owner_index];
-    const std::size_t required_bytes = size + alignment - 1;
     AllocationToken token{};
-    void* const block = shard.slabs.allocate(required_bytes, &token);
+    SpanToken span_token{};
+    void* const block = slab_backed
+        ? shard.slabs.allocate(required_bytes, &token)
+        : shard.spans.allocate(required_bytes, &span_token);
     if (block == nullptr) {
         shard.free_slots[shard.free_slot_count++] = owner_index;
         return false;
     }
     const auto base_address = reinterpret_cast<std::uintptr_t>(block);
-    const auto payload_address = (base_address + alignment - 1) & ~(alignment - 1);
-    if (payload_address < base_address || payload_address - base_address > token.capacity ||
-        size > token.capacity - (payload_address - base_address)) {
-        static_cast<void>(shard.slabs.release(token));
+    std::size_t aligned_candidate = 0;
+    if (!core::checked_add(static_cast<std::size_t>(base_address), alignment - 1,
+                           &aligned_candidate)) {
+        if (slab_backed) static_cast<void>(shard.slabs.release(token));
+        else static_cast<void>(shard.spans.release(span_token));
+        shard.free_slots[shard.free_slot_count++] = owner_index;
+        count_failure(runtime);
+        set_error(error, Error::invalid_argument);
+        return true;
+    }
+    const auto payload_address = aligned_candidate & ~(alignment - 1);
+    if (payload_address < base_address) {
+        if (slab_backed) static_cast<void>(shard.slabs.release(token));
+        else static_cast<void>(shard.spans.release(span_token));
+        shard.free_slots[shard.free_slot_count++] = owner_index;
+        count_failure(runtime);
+        set_error(error, Error::invalid_argument);
+        return true;
+    }
+    const std::size_t capacity = slab_backed
+        ? token.capacity : span_token.reserved_length;
+    const auto payload_offset = payload_address - base_address;
+    if (payload_offset > capacity || size > capacity - payload_offset) {
+        if (slab_backed) static_cast<void>(shard.slabs.release(token));
+        else static_cast<void>(shard.spans.release(span_token));
         shard.free_slots[shard.free_slot_count++] = owner_index;
         count_failure(runtime);
         set_error(error, Error::invalid_argument);
@@ -449,17 +490,21 @@ bool try_allocate_fast(AllocatorState& runtime,
     }
 
     slot.slab_token = token;
-    slot.backing_base = block;
-    slot.mapping_base = static_cast<std::byte*>(block) - token.block_offset;
-    slot.mapping_size = SlabPool::kSlabBytes;
-    slot.slab_backed = true;
-    slot.span_backed = false;
+    slot.span_token = span_token;
+    slot.backing_base = slab_backed ? block
+        : static_cast<std::byte*>(block) - span_token.offset;
+    slot.mapping_base = slab_backed
+        ? static_cast<void*>(static_cast<std::byte*>(block) - token.block_offset)
+        : slot.backing_base;
+    slot.mapping_size = slab_backed ? SlabPool::kSlabBytes : SpanPool::kArenaBytes;
+    slot.slab_backed = slab_backed;
+    slot.span_backed = span_backed;
     slot.user_pointer = reinterpret_cast<void*>(payload_address);
     slot.requested_size = size;
     slot.alignment = alignment;
-    slot.payload_offset = payload_address - base_address;
+    slot.payload_offset = payload_offset;
     slot.accessible_offset = 0;
-    slot.accessible_size = token.capacity;
+    slot.accessible_size = capacity;
     slot.redzone_size = 0;
     slot.guarded = false;
     slot.leased = true;
@@ -474,7 +519,8 @@ bool try_allocate_fast(AllocatorState& runtime,
     record.owner_index = owner_index;
     record.lifecycle = meta::LifecycleState::allocated;
     if (!meta::global_metadata_store().insert(record)) {
-        static_cast<void>(shard.slabs.release(token));
+        if (slab_backed) static_cast<void>(shard.slabs.release(token));
+        else static_cast<void>(shard.spans.release(span_token));
         return_slot(runtime, owner_index);
         count_failure(runtime);
         set_error(error, Error::out_of_memory);
@@ -536,7 +582,7 @@ bool try_deallocate_fast(AllocatorState& runtime,
         return false;
     }
     if (!release_slot(runtime, record.owner_index, pointer,
-                      platform::FaultRegionKind::none)) {
+                      platform::FaultRegionKind::none, true)) {
         emit(runtime, trace::EventType::METADATA_CORRUPTION,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
              trace::EventAction::terminate, record.generation);
@@ -1147,7 +1193,7 @@ bool shutdown(Error* const error) noexcept {
         set_error(error, Error::busy);
         return false;
     }
-    if (!flush_quarantine_locked(runtime)) {
+    if (!flush_quarantine_locked(runtime, true)) {
         set_error(error, Error::resource_failure);
         return false;
     }
@@ -1156,7 +1202,7 @@ bool shutdown(Error* const error) noexcept {
         return false;
     }
     for (auto& shard : runtime.fast_shards) {
-        if (!shard.slabs.clear()) {
+        if (!shard.slabs.clear() || !shard.spans.clear()) {
             set_error(error, Error::resource_failure);
             return false;
         }
@@ -1339,19 +1385,38 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
     }
     std::size_t reserved_virtual_bytes = 0;
     std::size_t small_slab_count = runtime.slabs.slab_count();
+    std::size_t span_leases = runtime.spans.active_count();
+    std::size_t span_arena_count = runtime.spans.arena_count();
     for (const auto& shard : runtime.fast_shards) {
         if (!core::checked_add(small_slab_count, shard.slabs.slab_count(),
                                &small_slab_count)) {
             set_error(error, Error::metadata_corruption);
             return false;
         }
+        SpanPoolStatistics shard_span_statistics{};
+        if (!shard.spans.statistics(&shard_span_statistics) ||
+            shard_span_statistics.largest_free_range_bytes > shard_span_statistics.free_bytes ||
+            !core::checked_add(span_statistics.free_bytes, shard_span_statistics.free_bytes,
+                               &span_statistics.free_bytes) ||
+            !core::checked_add(span_leases, shard.spans.active_count(), &span_leases) ||
+            !core::checked_add(span_arena_count, shard.spans.arena_count(), &span_arena_count)) {
+            set_error(error, Error::metadata_corruption);
+            return false;
+        }
+        span_statistics.largest_free_range_bytes = std::max(
+            span_statistics.largest_free_range_bytes,
+            shard_span_statistics.largest_free_range_bytes);
     }
     std::size_t slab_bytes = 0;
     if (!core::checked_multiply(small_slab_count, SlabPool::kSlabBytes, &slab_bytes)) {
         set_error(error, Error::metadata_corruption);
         return false;
     }
-    const std::size_t span_bytes = runtime.spans.arena_count() * SpanPool::kArenaBytes;
+    std::size_t span_bytes = 0;
+    if (!core::checked_multiply(span_arena_count, SpanPool::kArenaBytes, &span_bytes)) {
+        set_error(error, Error::metadata_corruption);
+        return false;
+    }
     if (!core::checked_add(slab_bytes, span_bytes, &reserved_virtual_bytes)) {
         set_error(error, Error::metadata_corruption);
         return false;
@@ -1379,7 +1444,7 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
                          guarded_count,
                          runtime.events.dropped_count(),
                          small_slab_count,
-                         runtime.spans.active_count(),
+                         span_leases,
                          span_statistics.free_bytes,
                          span_statistics.largest_free_range_bytes,
                          span_statistics.free_bytes - span_statistics.largest_free_range_bytes,
