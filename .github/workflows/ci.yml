@@ -61,6 +61,13 @@ jobs:
           cmake --preset debug -B out/build/no-libdw -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON
           cmake --build out/build/no-libdw --target memguard_cli --parallel
           ctest --test-dir out/build/no-libdw -R '^memguard.cli.symbolize$' --output-on-failure
+      - name: Check 32-bit target disables symbol lookup
+        run: |
+          # Compile-only configure probes avoid requiring 32-bit system libraries.
+          cmake --preset debug -B out/build/cli-i386 -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
+          if grep -F 'MEMGUARD_HAS_LINUX_SYMBOLIZATION' out/build/cli-i386/build.ninja; then
+            exit 1
+          fi
       - name: Rust integration
         env:
           RUSTFLAGS: -L native=${{ github.workspace }}/out/build/debug
