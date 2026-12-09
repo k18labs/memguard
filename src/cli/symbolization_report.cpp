@@ -557,7 +557,9 @@ bool append_symbolized_frame(std::string& output, const SymbolizedFrame& result)
     if (result.status == SymbolizationStatus::resolved) {
         if (result.function.size() > limit || result.file.size() > limit) return false;
         const auto file = source_basename(result.file);
-        if (!result.function.empty() && valid_utf8(result.function) &&
+        // Demangled function names can embed source paths, for example in lambda locations.
+        if (!result.function.empty() && result.function.find_first_of("/\\") == std::string::npos &&
+            valid_utf8(result.function) &&
             (!append_limited(&output, ",\"function\":\"", limit) ||
              !append_escaped(&output, result.function, limit) ||
              !append_limited(&output, "\"", limit))) return false;

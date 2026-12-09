@@ -159,6 +159,26 @@ void test_source_paths_are_reduced_to_basenames() {
                != std::string::npos, "zero is a valid offset and the drive prefix is omitted");
 }
 
+void test_function_names_do_not_expose_paths() {
+    const std::array results{
+        SymbolizedFrame{{0, 0, 0x123, 0x100}, SymbolizationStatus::resolved,
+                       "worker(lambda at /private-posix/build/main.cpp:42)",
+                       "/private-posix/build/main.cpp", 42},
+        SymbolizedFrame{{0, 1, 0x456, 0x100}, SymbolizationStatus::resolved,
+                       R"(worker(lambda at C:\private-windows\build\worker.cpp:10))",
+                       R"(C:\private-windows\build\worker.cpp)", 10}
+    };
+    std::string output;
+    expect(build_symbolization_report("json", results, &output), "serializes frames with path-bearing symbols");
+    expect(output.find("private-posix") == std::string::npos,
+           "POSIX directories in function names are absent from the entire result");
+    expect(output.find("private-windows") == std::string::npos,
+           "Windows directories in function names are absent from the entire result");
+    expect(output.find(R"("status":"resolved","file":"main.cpp","line":42)") != std::string::npos &&
+               output.find(R"("status":"resolved","file":"worker.cpp","line":10)") != std::string::npos,
+           "both resolved frames retain their source basenames and line numbers");
+}
+
 void test_output_bounds_and_invalid_ordering() {
     std::string output = "unchanged";
     const std::array huge{
@@ -191,6 +211,7 @@ int main() {
     test_input_bounds();
     test_unresolved_frames_are_preserved();
     test_source_paths_are_reduced_to_basenames();
+    test_function_names_do_not_expose_paths();
     test_output_bounds_and_invalid_ordering();
     return failures == 0 ? 0 : 1;
 }
