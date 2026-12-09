@@ -111,13 +111,24 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
             "threads": 1,
             "result": {"results": [{
                 "allocator": "system_malloc",
+                "sample_count": 10,
+                "latency_ns": {"p50_ns": 20, "p95_ns": 30, "p99_ns": 40},
                 "runs": [{"allocation_free_pairs_per_second": 10.0,
                           "elapsed_ns": 100,
+                          "process_memory": {"peak_rss_bytes": 2 * 1024 * 1024},
                           "allocator_version": "unknown"}],
             }, {
                 "allocator": "memguard",
+                "sample_count": 10,
+                "latency_ns": {"p50_ns": 25, "p95_ns": 35, "p99_ns": 45},
                 "runs": [{"allocation_free_pairs_per_second": 12.0,
                           "elapsed_ns": 90,
+                          "process_memory": {"peak_rss_bytes": 3 * 1024 * 1024},
+                          "allocator_memory": {
+                              "reserved_virtual_bytes_after_run": 4 * 1024 * 1024,
+                              "span_fragmented_free_bytes_after_run": 5 * 1024 * 1024,
+                              "reserved_overhead_and_free_estimate_bytes_after_run": 6 * 1024 * 1024,
+                          },
                           "allocator_version": "1.0"}],
             }]},
         }
@@ -131,6 +142,11 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
         self.assertIn("do not establish DESIGN.md performance targets", summary)
         self.assertEqual(summary_json["rows"][1]["throughput_ratio_vs_system_malloc"], 1.2)
         self.assertAlmostEqual(summary_json["rows"][1]["throughput_change_percent_vs_system_malloc"], 20.0)
+        self.assertEqual(summary_json["rows"][1]["latency_p95_ns"], 35)
+        self.assertEqual(summary_json["rows"][1]["process_peak_rss_bytes_median"], 3 * 1024 * 1024)
+        self.assertEqual(summary_json["rows"][1]["allocator_reserved_virtual_bytes_median"], 4 * 1024 * 1024)
+        self.assertIn("25 / 35 / 45", summary)
+        self.assertIn("4.00", summary)
 
 
 if __name__ == "__main__":

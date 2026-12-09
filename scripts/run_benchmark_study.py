@@ -40,6 +40,12 @@ RATE_KEYS = {
 }
 
 
+def _median_run_metric(runs: list[dict[str, Any]], group: str, key: str) -> float | None:
+    values = [run[group][key] for run in runs
+              if isinstance(run.get(group), dict) and isinstance(run[group].get(key), (int, float))]
+    return statistics.median(values) if values else None
+
+
 def summarize_rates(rates: list[float]) -> dict[str, float]:
     if not rates or any(not math.isfinite(value) or value <= 0 for value in rates):
         raise ValueError("throughput samples must be finite and positive")
@@ -237,11 +243,24 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
         scenario_rows = []
         for allocator in scenario["result"]["results"]:
             rates = [float(run[RATE_KEYS[scenario["workload"]]]) for run in allocator["runs"]]
+            latency = allocator.get("latency_ns", {})
+            runs = allocator["runs"]
             row = {
                 "workload": scenario["workload"],
                 "threads": scenario["threads"],
                 "allocator": allocator["allocator"],
                 "allocator_version": allocator.get("allocator_version"),
+                "latency_sample_count": allocator.get("sample_count"),
+                "latency_p50_ns": latency.get("p50_ns"),
+                "latency_p95_ns": latency.get("p95_ns"),
+                "latency_p99_ns": latency.get("p99_ns"),
+                "process_peak_rss_bytes_median": _median_run_metric(runs, "process_memory", "peak_rss_bytes"),
+                "allocator_reserved_virtual_bytes_median": _median_run_metric(
+                    runs, "allocator_memory", "reserved_virtual_bytes_after_run"),
+                "allocator_fragmented_free_bytes_median": _median_run_metric(
+                    runs, "allocator_memory", "span_fragmented_free_bytes_after_run"),
+                "allocator_overhead_and_free_estimate_bytes_median": _median_run_metric(
+                    runs, "allocator_memory", "reserved_overhead_and_free_estimate_bytes_after_run"),
                 **summarize_rates(rates),
             }
             scenario_rows.append(row)
@@ -267,18 +286,20 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
         f"# Native {system} allocator benchmark study", "",
         "Repeated timings are informational. Dispersion is shown for each backend and is not a pass/fail threshold.",
         "All scenarios used the same iteration count and deterministic workload for every allocator.", "",
-        "| Workload | Workers | Allocator | Version | Median / s | vs system | Min / s | Max / s | Max/min | CV |",
-        "|---|---:|---|---|---:|---:|---:|---:|---:|---:|",
+        "| Workload | Workers | Allocator | Median ops/s | vs system | p50/p95/p99 ns | Peak RSS MiB | Reserved MiB | Fragmented MiB | Max/min | CV |",
+        "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for row in summary_rows:
         ratio = row["throughput_ratio_vs_system_malloc"]
         ratio_display = f"{ratio:.2f}x" if ratio is not None else "n/a"
+        latencies = [row[f"latency_p{percentile}_ns"] for percentile in (50, 95, 99)]
+        latency_display = " / ".join(str(value) if value is not None else "n/a" for value in latencies)
+        memory_display = lambda key: f"{row[key] / (1024 * 1024):.2f}" if row[key] is not None else "n/a"
         lines.append(
-            f"| {row['workload']} | {row['threads']} | {row['allocator']} | {row['allocator_version'] or 'unknown'} | "
-            f"{row['median_per_second']:.2f} | "
-            f"{ratio_display} | "
-            f"{row['minimum_per_second']:.2f} | "
-            f"{row['maximum_per_second']:.2f} | {row['max_over_min']:.2f}x | "
+            f"| {row['workload']} | {row['threads']} | {row['allocator']} | {row['median_per_second']:.2f} | "
+            f"{ratio_display} | {latency_display} | {memory_display('process_peak_rss_bytes_median')} | "
+            f"{memory_display('allocator_reserved_virtual_bytes_median')} | "
+            f"{memory_display('allocator_fragmented_free_bytes_median')} | {row['max_over_min']:.2f}x | "
             f"{row['coefficient_of_variation']:.3f} |"
         )
     lines.extend(["", "Raw per-scenario benchmark JSON is in `raw/`. Host, compiler, package and allocator metadata is in `metadata.json`.",
