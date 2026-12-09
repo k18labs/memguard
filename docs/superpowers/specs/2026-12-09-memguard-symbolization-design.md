@@ -35,7 +35,7 @@ When configured, memguard captures up to eight raw process addresses in `trace::
 
 ### Capture metadata
 
-Extend the fixed-size event with a module base for each captured address. Capture continues to preserve the raw address. The module base is obtained from the loaded image containing that frame (`dladdr`/ELF loader information on Linux; `VirtualQuery` allocation base on Windows). A zero base means the frame could not be associated with a module and remains unresolved.
+Extend the fixed-size event with a module base for each captured address. Event producers preserve raw addresses and queue the event while holding the allocator lock; they do not query loaded modules. When a report consumer removes an event from the bounded event buffer, it resolves each frame's module base outside the allocator lock (`dladdr`/ELF loader information on Linux; `VirtualQuery` allocation base on Windows) and fills its local event copy. A zero base means the frame could not be associated with a currently loaded module and remains unresolved. If a module unloads before the report consumer resolves it, the frame stays unresolved.
 
 Serialize module bases in an optional `stack_module_bases` array parallel to `stack_trace`. This is additive to the current schema-v1 report fields. Arrays must have the same length, remain capped at eight values, and be rejected by `inspect` when malformed. Reports continue to omit module paths. Absolute addresses are already part of configured stack traces; the new base field is emitted only when stack capture is enabled.
 
