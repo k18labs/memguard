@@ -246,12 +246,12 @@ mg_status_t mg_shutdown(void) {
     try { std::lock_guard<std::mutex> lock(lifecycle_mutex); memguard::alloc::Error e{}; if (!memguard::alloc::shutdown(&e)) return enforce_status(convert(e)); config_active = false; active_config = {}; return publish(MG_STATUS_OK); }
     catch (...) { return publish(MG_STATUS_RESOURCE_FAILURE); }
 }
-void *mg_malloc(size_t n) { try { memguard::alloc::Error e{}; return allocation_result(memguard::alloc::allocate(n, alignof(std::max_align_t), false, &e), e); } catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); return nullptr; } }
+void *mg_malloc(size_t n) { try { memguard::alloc::Error e{}; void* const pointer = memguard::alloc::allocate(n, alignof(std::max_align_t), false, &e); return allocation_result(pointer, e); } catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); return nullptr; } }
 void *mg_calloc(size_t n, size_t s) {
-    try { if (s && n > std::numeric_limits<size_t>::max() / s) { publish(MG_STATUS_INVALID_ARGUMENT); return nullptr; } memguard::alloc::Error e{}; return allocation_result(memguard::alloc::allocate(n*s, alignof(std::max_align_t), true, &e), e); }
+    try { if (s && n > std::numeric_limits<size_t>::max() / s) { publish(MG_STATUS_INVALID_ARGUMENT); return nullptr; } memguard::alloc::Error e{}; void* const pointer = memguard::alloc::allocate(n*s, alignof(std::max_align_t), true, &e); return allocation_result(pointer, e); }
     catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); return nullptr; }
 }
-void *mg_realloc(void *p, size_t n) { try { memguard::alloc::Error e{}; return allocation_result(memguard::alloc::reallocate(p, n, &e), e); } catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); return nullptr; } }
+void *mg_realloc(void *p, size_t n) { try { memguard::alloc::Error e{}; void* const pointer = memguard::alloc::reallocate(p, n, &e); return allocation_result(pointer, e); } catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); return nullptr; } }
 void mg_free(void *p) {
     try {
         if (!p) { publish(MG_STATUS_OK); return; }
@@ -261,7 +261,7 @@ void mg_free(void *p) {
     } catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); std::terminate(); }
 }
 void *mg_aligned_alloc(size_t alignment, size_t n) {
-    try { if (alignment < sizeof(void*) || (alignment & (alignment-1)) != 0 || n % alignment != 0) { publish(MG_STATUS_INVALID_ARGUMENT); return nullptr; } memguard::alloc::Error e{}; return allocation_result(memguard::alloc::allocate(n, alignment, false, &e), e); }
+    try { if (alignment < sizeof(void*) || (alignment & (alignment-1)) != 0 || n % alignment != 0) { publish(MG_STATUS_INVALID_ARGUMENT); return nullptr; } memguard::alloc::Error e{}; void* const pointer = memguard::alloc::allocate(n, alignment, false, &e); return allocation_result(pointer, e); }
     catch (...) { publish(MG_STATUS_RESOURCE_FAILURE); return nullptr; }
 }
 mg_status_t mg_last_error(void) { return last_status; }

@@ -37,6 +37,10 @@ int main(void) {
     mg_config_t *config = mg_config_create();
     mg_stats_t *stats = mg_stats_create();
     assert(config != NULL && stats != NULL);
+    assert(mg_malloc(32) == NULL && mg_last_error() == MG_STATUS_NOT_INITIALIZED);
+    assert(mg_calloc(2, 16) == NULL && mg_last_error() == MG_STATUS_NOT_INITIALIZED);
+    assert(mg_realloc(NULL, 32) == NULL && mg_last_error() == MG_STATUS_NOT_INITIALIZED);
+    assert(mg_aligned_alloc(64, 64) == NULL && mg_last_error() == MG_STATUS_NOT_INITIALIZED);
     assert(mg_config_set_profile(config, MG_PROFILE_BALANCED) == MG_STATUS_OK);
     assert(mg_config_load_toml(config,
         "schema_version = 1\n[runtime]\nprofile = \"balanced\"\n"
