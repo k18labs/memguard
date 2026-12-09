@@ -16,6 +16,7 @@ Changes are tracked here as the project develops. The 0.1.0 release candidates a
 
 ## Unreleased
 
+- Sharded metadata requested-byte accounting to avoid a global atomic on allocation insert/release, with checked overflow-safe statistics aggregation; documented the paired local benchmark and current four-platform CI validation.
 - Added Windows and Linux x86-64 virtual-memory primitives and bounded allocation metadata.
 - Added schema-v1 configuration parsing, a guarded one-mapping-per-allocation runtime, and bounded event storage.
 - Added C ABI, C++ RAII and allocator adapters, and Rust ownership wrappers.

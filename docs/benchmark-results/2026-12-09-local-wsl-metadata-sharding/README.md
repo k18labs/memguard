@@ -1,6 +1,6 @@
 # Metadata accounting paired performance pilot — 2026-12-09
 
-This seven-repeat same-host comparison isolates the metadata requested-byte accounting change. The baseline source is commit `516b380`; the candidate is the source change documented in the current work. Both were built with GCC 15.2.0 and CMake `RelWithDebInfo` under WSL2 on an AMD Ryzen 7 7800X3D (8 logical processors). Each fresh CLI process ran a 200,000 allocate/write/free pair workload with either one or four workers, for Memguard Performance and `system_malloc`. Revisions alternated by repeat to reduce order bias. The raw JSON files preserve each individual run and host metadata.
+This seven-repeat same-host comparison isolates the metadata requested-byte accounting change. The baseline source is commit `516b380`; the candidate is commit `db9796c`. Both were built with GCC 15.2.0 and CMake `RelWithDebInfo` under WSL2 on an AMD Ryzen 7 7800X3D (8 logical processors). Each fresh CLI process ran a 200,000 allocate/write/free pair workload with either one or four workers, for Memguard Performance and `system_malloc`. Revisions alternated by repeat to reduce order bias. The raw JSON files preserve each individual run and host metadata.
 
 | Workers | Revision | Memguard median pairs/s (range) | System median pairs/s (range) | Median paired Memguard/system ratio (range) |
 |---:|---|---:|---:|---:|
@@ -13,7 +13,7 @@ The single-worker median is effectively unchanged within run variation. Four-wor
 
 ## Reproduction
 
-The baseline was built from `516b380`; the candidate was built from the local source change before its commit. Both builds used the same GCC, CMake build type, workload, and benchmark CLI. Each of the 56 raw runs is in `raw/`, named `{before|after}-{workers}-{memguard|system_malloc}-{repeat}.json`. Each process executed:
+The baseline was built from `516b380`; the candidate was built from `db9796c`. Both builds used the same GCC, CMake build type, workload, and benchmark CLI. Each of the 56 raw runs is in `raw/`, named `{before|after}-{workers}-{memguard|system_malloc}-{repeat}.json`. Each process executed:
 
 ```text
 memguard benchmark --workload pair --allocator <memguard|system_malloc> --iterations 200000 --threads <1|4> --repeats 1
