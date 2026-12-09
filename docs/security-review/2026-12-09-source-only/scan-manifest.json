@@ -1,0 +1,125 @@
+{
+  "documentType": "codex-security.scan-manifest",
+  "scan": {
+    "artifacts": [
+      {
+        "mediaType": "application/json",
+        "path": "findings.json",
+        "sha256": "4e255f026b17693c5a2b1d49bcf9b912347a5675a2f013cf46a4263400df9795"
+      }
+    ],
+    "completedAt": "2026-12-09T17:18:06.713957Z",
+    "findingsRef": "findings.json",
+    "id": "a019310f-4fc0-46ad-83b2-a784b632433c",
+    "mode": "repository",
+    "preservedCheckpointHeads": {
+      ".": "checkpoint-heads/21fb6bc675fbb44db9dec9c176c9c5b542abdadb9e61d2f23569ba4e91acc7ee.json"
+    },
+    "preservedSources": {
+      "checkpoint-heads/21fb6bc675fbb44db9dec9c176c9c5b542abdadb9e61d2f23569ba4e91acc7ee.json": "21fb6bc675fbb44db9dec9c176c9c5b542abdadb9e61d2f23569ba4e91acc7ee",
+      "checkpoints/0e8b05407dcd426d716dc77a2127839c0c728eac3e38236918e9621454ad6fcc.json": "d57f9d3db90faf77726e8becb7f516c9c6ce2606077657919310a3789a5cb852",
+      "checkpoints/1bef329670ceb3a777c0cbe1ba87d074d32ab3a9777c46351577051a29c60b25.json": "1bef329670ceb3a777c0cbe1ba87d074d32ab3a9777c46351577051a29c60b25",
+      "checkpoints/749070ae4763472a7c0ac4d721ab6c95f2cdcbc7d05a8248dc44adf84045ed9d.json": "6600335259febc618e2dd1643fad99334103f9c0c6b0d310ee12921566fcff83",
+      "checkpoints/90a0b5217beca1a4f3d7a6553f0b38c3670c983198eb11da41fab71c94e9d3ce.json": "90a0b5217beca1a4f3d7a6553f0b38c3670c983198eb11da41fab71c94e9d3ce",
+      "checkpoints/cee1bb024ff31c8699e9f9c0e5a184c7f5ea8953a2b8325473f58186b202f087.json": "90497566994ee0e5361dd259b7551c23748f29fb9c663bee3b201b49c45fb153",
+      "checkpoints/cf92cf56775111102f51ed5d2d84ffa7a55eb0327ad95a874d6da0bd2fd76c00.json": "cf92cf56775111102f51ed5d2d84ffa7a55eb0327ad95a874d6da0bd2fd76c00",
+      "checkpoints/ec6e1689149ae41469d24a0153fabb6fe1120c007fc07a6a088eb13d2b20e47f.json": "ec6e1689149ae41469d24a0153fabb6fe1120c007fc07a6a088eb13d2b20e47f",
+      "source-order/ecf1816927884af20b8b14edc17d77230016218eca7121652ac4f38166f3adf8.json": "ecf1816927884af20b8b14edc17d77230016218eca7121652ac4f38166f3adf8"
+    },
+    "producer": {
+      "name": "codex-security-plugin",
+      "version": "0.1.34"
+    },
+    "review": {
+      "excludedPaths": [
+        "macOS implementation and validation",
+        "out/**, build/**, target/**, .git/**",
+        "Linked K18Labs organization SECURITY.md"
+      ]
+    },
+    "scope": {
+      "artifactsReviewed": [
+        "SECURITY.md",
+        "README.md",
+        "include/memguard/memguard.h",
+        "include/memguard/alloc/allocator.hpp",
+        "include/memguard/meta/metadata_store.hpp",
+        "src/abi/c_api.cpp",
+        "src/alloc/allocator.cpp",
+        "src/alloc/slab_pool.cpp",
+        "src/alloc/span_pool.cpp",
+        "src/meta/metadata_store.cpp",
+        "src/policy/config.cpp",
+        "src/platform/fault_region_registry.cpp",
+        "src/platform/emergency_report.cpp",
+        "src/platform/virtual_memory.cpp",
+        "src/platform/stack_trace.cpp",
+        "src/report/atomic_report.cpp",
+        "src/report/json_report.cpp",
+        "src/cli/main.cpp",
+        "src/cli/launcher.cpp",
+        "src/cli/symbolization_report.cpp",
+        "src/symbol/linux_symbolizer.cpp",
+        "src/symbol/windows_symbolizer.cpp",
+        "bindings/rust/src/lib.rs",
+        "bindings/rust/src/global_allocator.rs",
+        ".github/workflows/ci.yml",
+        ".github/workflows/release.yml",
+        "scripts/run_benchmark_study.py",
+        "Cargo.lock",
+        "bindings/rust/Cargo.lock",
+        "tests/fuzz"
+      ],
+      "excludePaths": [],
+      "includePaths": [
+        "."
+      ],
+      "limitations": [
+        "No independent reviewer or external security service was used.",
+        "Linked organization security policy and current upstream dependency advisories were not fetched.",
+        "Fuzz harnesses and malformed ELF/PE/PDB fixtures were not executed in this scan.",
+        "Credential searches covered common private-key and provider token patterns and are not a guarantee that all secret forms are absent."
+      ],
+      "summary": "Whole repository current-source Standard scan focused on Linux and Windows allocator/API/configuration, reporting, CLI, language adapters, and release automation. macOS excluded by explicit user direction.",
+      "validationMode": "read-only offline source review; no binaries or tests executed"
+    },
+    "startedAt": "2026-12-09T17:08:53.616334Z",
+    "status": "completed",
+    "target": {
+      "displayName": "memguard",
+      "kind": "directory_snapshot",
+      "snapshotDigest": "codex-security-snapshot/v1:sha256:5b8abe9217d3953138321c1219c8b1b24cb81287bfcbdc24d9db1b19b6580142",
+      "targetId": "target_sha256_221d4f140f7d40828c91b4a92faf53af7747929e36237cbdb5f03444ad944ef1"
+    },
+    "threatModel": {
+      "assets": [
+        "Allocator metadata, allocation ownership and lifecycle state",
+        "Process availability and bounded memory/resource use",
+        "Protection configuration and enforcement state",
+        "Diagnostic report integrity, completeness and confidentiality",
+        "Host process integrity at the library boundary"
+      ],
+      "attackerCapabilities": [
+        "Control application data that reaches allocation sizes, alignments, pointers, and configuration content",
+        "Invoke public C ABI operations with invalid or stale pointers and boundary values",
+        "Supply malformed local report and symbol files to the CLI",
+        "Cause ordinary resource pressure within configured and host limits"
+      ],
+      "outOfScope": [
+        "Arbitrary code already executing in the host process",
+        "Kernel compromise or hostile operating system",
+        "Process isolation, universal memory safety, and macOS implementation"
+      ],
+      "summary": "Memguard is an in-process Linux/Windows allocator and diagnostics library exposed through a public C ABI, C++/Rust wrappers, configuration parsing, and local CLI report/symbolization commands. Main assets are allocator lifecycle and metadata integrity, process availability under malformed or exhausted inputs, protection state and honest fault classification, and confidentiality of reports and local files. Trust boundaries include untrusted API arguments and allocation pointers, TOML bytes, diagnostic event producers and bounded queues, local report/symbol files, OS virtual-memory/fault APIs, and Rust global-allocator ownership transitions. Attackers may control application data that drives allocation/configuration/report content and may call public APIs with malformed values. Arbitrary code execution in the host process, a hostile kernel, and out-of-process containment are outside the product's stated security boundary. Review focused on validation-before-use, ownership/generation checks, bounds and arithmetic, concurrency/lifecycle transitions, filesystem access, fault-handler safety, and release workflow permissions.",
+      "trustBoundaries": [
+        "Public C ABI and C++/Rust adapters into native allocator state",
+        "TOML configuration input into validated runtime policy",
+        "Allocator and metadata pools across concurrent callers",
+        "Fault notification registry between normal code and OS exception/signal handling",
+        "Bounded diagnostic event queue into JSON/SARIF report serialization",
+        "CLI report and explicit local symbol-image inputs"
+      ]
+    }
+  },
+  "schemaVersion": "1.0"
+}
