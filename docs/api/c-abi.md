@@ -1,6 +1,6 @@
 # C ABI contract (development)
 
-The public C header is [`include/memguard/memguard.h`](../../include/memguard/memguard.h). ABI stability begins at v1.0; the current 0.1 API may change.
+The public C header is [`include/memguard/memguard.h`](../../include/memguard/memguard.h). ABI stability begins at v1.0; the current 0.1 API may change. See the [ABI and API versioning policy](abi-policy.md) for the stable C binary boundary and release checks.
 
 The shared library exports only the `MG_API`-annotated C functions. C++ implementation symbols are hidden on ELF platforms, and Windows exports are explicit rather than generated from every object symbol. Header-only C++ adapters use this C surface.
 
