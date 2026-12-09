@@ -80,7 +80,7 @@ Files: `src/alloc/`, `src/guard/`, `src/quarantine/`, `src/policy/`, public core
 - [x] Cover failed oversized realloc preservation, double free detection while quarantined, and retryable busy shutdown when allocations remain live.
 - [x] Classify `realloc` on a retained released pointer as a double free and emit the matching diagnostic event.
 - [x] Verify all-guard mode routes small requests to dedicated guarded mappings and updates live guard utilization.
-- [x] Add a deterministic mixed allocation/free/realloc sequence that checks content preservation and heap invariants.
+- [x] Add seeded property-style allocation/free/realloc sequences that check alignment, content preservation, live statistics, and heap invariants.
 - [x] Cover lifecycle, invalid/double free while tracked, checked overflow, failed realloc preservation, concurrency, guards, redzones, and bounded capacity exhaustion.
 - [x] Add OS virtual-memory failure injection for allocator reservation/commit fallback paths.
 - [x] Commit and push the verified allocator increments.
