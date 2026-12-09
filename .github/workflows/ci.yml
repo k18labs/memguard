@@ -71,7 +71,9 @@ jobs:
           cmake --build --preset fuzz --target memguard_config_parser_fuzzer memguard_allocation_request_fuzzer memguard_report_reader_fuzzer --parallel
           out/build/fuzz/memguard_config_parser_fuzzer -max_len=4096 -max_total_time=10
           out/build/fuzz/memguard_allocation_request_fuzzer -max_len=16 -max_total_time=10
-          out/build/fuzz/memguard_report_reader_fuzzer -max_len=1048576 -max_total_time=10
+          mkdir -p out/fuzz-corpus/report-reader
+          cp tests/fixtures/reports/*.json out/fuzz-corpus/report-reader/
+          out/build/fuzz/memguard_report_reader_fuzzer out/fuzz-corpus/report-reader -max_len=1048576 -max_total_time=10
       - name: Test with symbol lookup unavailable
         run: |
           cmake --preset debug -B out/build/no-libdw -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON
