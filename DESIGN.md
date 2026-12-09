@@ -48,7 +48,7 @@ flowchart TD
     Q --> O
     O --> L[Linux]
     O --> W[Windows]
-    O --> X[macOS]
+    O --> X[macOS deferred]
     D --> E[Offline reporting and symbolization]
 ```
 
@@ -116,14 +116,14 @@ Balanced is the proposed default. Custom profiles must specify bounded resource 
 
 ## 9. Platform abstraction
 
-| Capability | Linux | Windows | macOS |
+| Capability | Linux | Windows | macOS (deferred) |
 |---|---|---|---|
-| Virtual memory | mmap | VirtualAlloc | mmap / Mach VM |
-| Page protection | mprotect | VirtualProtect | mprotect / Mach VM |
-| Release | munmap | VirtualFree | munmap |
-| Fault notification | POSIX signals | Windows exceptions | POSIX signals / Mach exceptions |
-| Symbols | DWARF | PDB | DWARF / dSYM |
-| Integration | ELF linking | Explicit linking | Mach-O linking |
+| Virtual memory | mmap | VirtualAlloc | Deferred |
+| Page protection | mprotect | VirtualProtect | Deferred |
+| Release | munmap | VirtualFree | Deferred |
+| Fault notification | POSIX signals | Windows exceptions | Deferred |
+| Symbols | DWARF | PDB | Deferred |
+| Integration | ELF linking | Explicit linking | Deferred |
 
 Expose page size, allocation granularity, supported protection flags and diagnostic capabilities. Linux and Windows x86-64 were the initial implementation targets. Linux and Windows ARM64 have completed native validation; release support floors are listed in `docs/platform/support-matrix.md`. macOS remains deferred at the user's direction and has no support claim. Windows CRT and DLL ownership rules are documented. Never claim parity based solely on successful compilation.
 
@@ -241,31 +241,18 @@ memguard/
   CMakeLists.txt
   CMakePresets.json
   cmake/
-  include/memguard/
-  src/
-    core/ alloc/ meta/ guard/ quarantine/
-    runtime/ policy/ trace/ report/ symbol/
+  include/memguard/{abi,alloc,core,meta,platform,policy,report,trace}/
+  src/{abi,alloc,benchmark,cli,core,meta,platform,policy,report,symbol,trace}/
     platform/linux/
     platform/windows/
-    platform/macos/
-    abi/ cli/
-  bindings/c/
-  bindings/cpp/
-  bindings/rust/
+    # macOS adapter deferred; directory is not present.
+  bindings/{c,cpp,rust}/
   configs/
-  schemas/
-  tests/
-    unit/ correctness/ concurrency/ protection/
-    diagnostics/ compatibility/ regression/ abi/
-  benchmarks/
-  fuzz/
+  tests/{abi,benchmark,cli,compatibility,correctness,diagnostics,fixtures,fuzz,package_consumer,scripts,symbol,unit}/
   examples/
   packaging/
-  docs/architecture/
-  docs/security/
-  docs/api/
-  docs/platform/
-  docs/adr/
+  scripts/
+  docs/{api,benchmark-results,platform,release-validation,superpowers}/
   assets/branding/memguard-icon.svg
   .github/workflows/
   DESIGN.md
@@ -275,6 +262,8 @@ memguard/
   CHANGELOG.md
   LICENSE
 ```
+
+This is the current repository layout. Allocator guards, quarantine, and runtime coordination live within `src/alloc/`, `src/core/`, and `src/platform/`; they are not separate top-level source directories. macOS code and CI are deferred and absent.
 
 ## 16. Testing and release gates
 
