@@ -384,9 +384,16 @@ if(MEMGUARD_BUILD_TESTS AND BUILD_TESTING)
     add_test(NAME memguard.allocation_request_fuzz_smoke COMMAND memguard_allocation_request_smoke_test)
 
     if(MEMGUARD_BUILD_FUZZERS)
-        foreach(fuzz_target IN ITEMS config_parser allocation_request)
-            add_executable(memguard_${fuzz_target}_fuzzer tests/fuzz/${fuzz_target}_fuzzer.cpp)
-            target_link_libraries(memguard_${fuzz_target}_fuzzer PRIVATE memguard::core)
+        foreach(fuzz_target IN ITEMS config_parser allocation_request report_reader)
+            if(fuzz_target STREQUAL "report_reader")
+                add_executable(memguard_${fuzz_target}_fuzzer
+                    tests/fuzz/${fuzz_target}_fuzzer.cpp
+                    src/cli/symbolization_report.cpp)
+                target_link_libraries(memguard_${fuzz_target}_fuzzer PRIVATE memguard::core)
+            else()
+                add_executable(memguard_${fuzz_target}_fuzzer tests/fuzz/${fuzz_target}_fuzzer.cpp)
+                target_link_libraries(memguard_${fuzz_target}_fuzzer PRIVATE memguard::core)
+            endif()
             target_compile_options(memguard_${fuzz_target}_fuzzer PRIVATE
                 -fsanitize=fuzzer-no-link,address,undefined -fno-omit-frame-pointer)
             target_link_options(memguard_${fuzz_target}_fuzzer PRIVATE -fsanitize=fuzzer,address,undefined)
