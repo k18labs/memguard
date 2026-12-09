@@ -1,0 +1,751 @@
+{
+  "schema_version": 1,
+  "measurement": "microbenchmark",
+  "profile": "performance",
+  "platform": "Linux",
+  "architecture": "x86-64",
+  "compiler": "GCC 13.3.0",
+  "build_type": "release",
+  "host": {
+    "os_version": "Linux 7.0.0-1020-azure",
+    "cpu_model": "AMD EPYC 9V74 80-Core Processor"
+  },
+  "hardware": {
+    "logical_processors": 4
+  },
+  "process_memory": {
+    "rss_before_bytes": 4136960,
+    "rss_after_bytes": 4911104,
+    "peak_rss_bytes": 18087936
+  },
+  "workload": {
+    "operation": "request-cache-insert-lookup-update-evict",
+    "live_set_allocations_per_thread": 0,
+    "iterations": 50000,
+    "iterations_per_thread": 50000,
+    "threads": 1,
+    "total_operations_per_run": 50000,
+    "repeats": 7,
+    "key_size_bytes_range": [
+      3,
+      42
+    ],
+    "value_size_bytes_range": [
+      24,
+      128
+    ],
+    "cache_capacity": 32
+  },
+  "results": [
+    {
+      "allocator": "system_malloc",
+      "allocator_version": null,
+      "threads": 1,
+      "elapsed_ns": 21246968,
+      "requests_per_second": 2353276.95,
+      "sample_count": 7147,
+      "latency_ns": {
+        "p50_ns": 321,
+        "p95_ns": 911,
+        "p99_ns": 981
+      },
+      "request_count": 50000,
+      "allocation_count": 87982,
+      "eviction_count": 12480,
+      "update_count": 12496,
+      "checksum": 13096896338900851141,
+      "allocator_memory": null,
+      "runs": [
+        {
+          "elapsed_ns": 20938329,
+          "requests_per_second": 2387965.15,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4063232,
+            "rss_after_bytes": 4694016,
+            "peak_rss_bytes": 4620288
+          }
+        },
+        {
+          "elapsed_ns": 20963817,
+          "requests_per_second": 2385061.84,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4050944,
+            "rss_after_bytes": 4677632,
+            "peak_rss_bytes": 4755456
+          }
+        },
+        {
+          "elapsed_ns": 21246968,
+          "requests_per_second": 2353276.95,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4096000,
+            "rss_after_bytes": 4726784,
+            "peak_rss_bytes": 4755456
+          }
+        },
+        {
+          "elapsed_ns": 21743781,
+          "requests_per_second": 2299508.08,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4055040,
+            "rss_after_bytes": 4681728,
+            "peak_rss_bytes": 4755456
+          }
+        },
+        {
+          "elapsed_ns": 21735338,
+          "requests_per_second": 2300401.31,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4063232,
+            "rss_after_bytes": 4694016,
+            "peak_rss_bytes": 4755456
+          }
+        },
+        {
+          "elapsed_ns": 20855073,
+          "requests_per_second": 2397498.2,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4075520,
+            "rss_after_bytes": 4706304,
+            "peak_rss_bytes": 4755456
+          }
+        },
+        {
+          "elapsed_ns": 21466685,
+          "requests_per_second": 2329190.56,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4087808,
+            "rss_after_bytes": 4714496,
+            "peak_rss_bytes": 4755456
+          }
+        }
+      ]
+    },
+    {
+      "allocator": "memguard",
+      "allocator_version": "0.1.0",
+      "threads": 1,
+      "elapsed_ns": 35619899,
+      "requests_per_second": 1403709.76,
+      "sample_count": 7147,
+      "latency_ns": {
+        "p50_ns": 551,
+        "p95_ns": 1272,
+        "p99_ns": 1422
+      },
+      "request_count": 50000,
+      "allocation_count": 87982,
+      "eviction_count": 12480,
+      "update_count": 12496,
+      "checksum": 13096896338900851141,
+      "allocator_memory": {
+        "peak_live_requested_bytes": 11266,
+        "live_allocations_after_run": 0,
+        "live_bytes_after_run": 0,
+        "quarantined_bytes_after_run": 0,
+        "span_free_bytes_after_run": 1048576,
+        "span_largest_free_range_bytes_after_run": 1048576,
+        "span_fragmented_free_bytes_after_run": 0,
+        "reserved_virtual_bytes_after_run": 1310720,
+        "reserved_overhead_and_free_estimate_bytes_after_run": 1310720
+      },
+      "runs": [
+        {
+          "elapsed_ns": 35218925,
+          "requests_per_second": 1419691.26,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 11266,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 1048576,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 0,
+            "reserved_virtual_bytes_after_run": 1310720,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 1310720
+          },
+          "process_memory": {
+            "rss_before_bytes": 4124672,
+            "rss_after_bytes": 12156928,
+            "peak_rss_bytes": 12017664
+          }
+        },
+        {
+          "elapsed_ns": 34888077,
+          "requests_per_second": 1433154.37,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 11266,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 1048576,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 0,
+            "reserved_virtual_bytes_after_run": 1310720,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 1310720
+          },
+          "process_memory": {
+            "rss_before_bytes": 4018176,
+            "rss_after_bytes": 12021760,
+            "peak_rss_bytes": 11915264
+          }
+        },
+        {
+          "elapsed_ns": 36539203,
+          "requests_per_second": 1368393.28,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 11266,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 1048576,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 0,
+            "reserved_virtual_bytes_after_run": 1310720,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 1310720
+          },
+          "process_memory": {
+            "rss_before_bytes": 4046848,
+            "rss_after_bytes": 12075008,
+            "peak_rss_bytes": 11980800
+          }
+        },
+        {
+          "elapsed_ns": 35619899,
+          "requests_per_second": 1403709.76,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 11266,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 1048576,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 0,
+            "reserved_virtual_bytes_after_run": 1310720,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 1310720
+          },
+          "process_memory": {
+            "rss_before_bytes": 4022272,
+            "rss_after_bytes": 12025856,
+            "peak_rss_bytes": 11968512
+          }
+        },
+        {
+          "elapsed_ns": 34830731,
+          "requests_per_second": 1435513.94,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 11266,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 1048576,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 0,
+            "reserved_virtual_bytes_after_run": 1310720,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 1310720
+          },
+          "process_memory": {
+            "rss_before_bytes": 4001792,
+            "rss_after_bytes": 12005376,
+            "peak_rss_bytes": 11927552
+          }
+        },
+        {
+          "elapsed_ns": 37440940,
+          "requests_per_second": 1335436.56,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 11266,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 1048576,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 0,
+            "reserved_virtual_bytes_after_run": 1310720,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 1310720
+          },
+          "process_memory": {
+            "rss_before_bytes": 4018176,
+            "rss_after_bytes": 12029952,
+            "peak_rss_bytes": 11911168
+          }
+        },
+        {
+          "elapsed_ns": 36653985,
+          "requests_per_second": 1364108.16,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": {
+            "peak_live_requested_bytes": 11266,
+            "live_allocations_after_run": 0,
+            "live_bytes_after_run": 0,
+            "quarantined_bytes_after_run": 0,
+            "span_free_bytes_after_run": 1048576,
+            "span_largest_free_range_bytes_after_run": 1048576,
+            "span_fragmented_free_bytes_after_run": 0,
+            "reserved_virtual_bytes_after_run": 1310720,
+            "reserved_overhead_and_free_estimate_bytes_after_run": 1310720
+          },
+          "process_memory": {
+            "rss_before_bytes": 4079616,
+            "rss_after_bytes": 12079104,
+            "peak_rss_bytes": 11976704
+          }
+        }
+      ]
+    },
+    {
+      "allocator": "mimalloc",
+      "allocator_version": "0.2.12",
+      "threads": 1,
+      "elapsed_ns": 22047689,
+      "requests_per_second": 2267811.38,
+      "sample_count": 7147,
+      "latency_ns": {
+        "p50_ns": 371,
+        "p95_ns": 982,
+        "p99_ns": 1162
+      },
+      "request_count": 50000,
+      "allocation_count": 87982,
+      "eviction_count": 12480,
+      "update_count": 12496,
+      "checksum": 13096896338900851141,
+      "allocator_memory": null,
+      "runs": [
+        {
+          "elapsed_ns": 27521909,
+          "requests_per_second": 1816734.44,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4120576,
+            "rss_after_bytes": 5005312,
+            "peak_rss_bytes": 4825088
+          }
+        },
+        {
+          "elapsed_ns": 27633637,
+          "requests_per_second": 1809389.04,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4050944,
+            "rss_after_bytes": 4972544,
+            "peak_rss_bytes": 4755456
+          }
+        },
+        {
+          "elapsed_ns": 21902416,
+          "requests_per_second": 2282853.18,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4059136,
+            "rss_after_bytes": 5009408,
+            "peak_rss_bytes": 4759552
+          }
+        },
+        {
+          "elapsed_ns": 22032776,
+          "requests_per_second": 2269346.36,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4046848,
+            "rss_after_bytes": 4964352,
+            "peak_rss_bytes": 4755456
+          }
+        },
+        {
+          "elapsed_ns": 22369663,
+          "requests_per_second": 2235170.02,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4079616,
+            "rss_after_bytes": 5005312,
+            "peak_rss_bytes": 4784128
+          }
+        },
+        {
+          "elapsed_ns": 22047689,
+          "requests_per_second": 2267811.38,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4055040,
+            "rss_after_bytes": 5005312,
+            "peak_rss_bytes": 4759552
+          }
+        },
+        {
+          "elapsed_ns": 21791654,
+          "requests_per_second": 2294456.4,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4083712,
+            "rss_after_bytes": 5005312,
+            "peak_rss_bytes": 4788224
+          }
+        }
+      ]
+    },
+    {
+      "allocator": "jemalloc",
+      "allocator_version": "5.3.0-0-g54eaed1d8b56b1aa528be3bdd1877e59c56fa90c",
+      "threads": 1,
+      "elapsed_ns": 21316728,
+      "requests_per_second": 2345575.74,
+      "sample_count": 7147,
+      "latency_ns": {
+        "p50_ns": 330,
+        "p95_ns": 912,
+        "p99_ns": 982
+      },
+      "request_count": 50000,
+      "allocation_count": 87982,
+      "eviction_count": 12480,
+      "update_count": 12496,
+      "checksum": 13096896338900851141,
+      "allocator_memory": null,
+      "runs": [
+        {
+          "elapsed_ns": 21273694,
+          "requests_per_second": 2350320.54,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 5103616,
+            "rss_after_bytes": 5685248,
+            "peak_rss_bytes": 5640192
+          }
+        },
+        {
+          "elapsed_ns": 21380675,
+          "requests_per_second": 2338560.41,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 5140480,
+            "rss_after_bytes": 5722112,
+            "peak_rss_bytes": 5689344
+          }
+        },
+        {
+          "elapsed_ns": 21430830,
+          "requests_per_second": 2333087.43,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 5062656,
+            "rss_after_bytes": 5644288,
+            "peak_rss_bytes": 5595136
+          }
+        },
+        {
+          "elapsed_ns": 21301756,
+          "requests_per_second": 2347224.33,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 5087232,
+            "rss_after_bytes": 5668864,
+            "peak_rss_bytes": 5660672
+          }
+        },
+        {
+          "elapsed_ns": 21316728,
+          "requests_per_second": 2345575.74,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 5095424,
+            "rss_after_bytes": 5672960,
+            "peak_rss_bytes": 5632000
+          }
+        },
+        {
+          "elapsed_ns": 21264770,
+          "requests_per_second": 2351306.88,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 5152768,
+            "rss_after_bytes": 5734400,
+            "peak_rss_bytes": 5689344
+          }
+        },
+        {
+          "elapsed_ns": 21515046,
+          "requests_per_second": 2323955.06,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 5111808,
+            "rss_after_bytes": 5689344,
+            "peak_rss_bytes": 5681152
+          }
+        }
+      ]
+    },
+    {
+      "allocator": "scudo",
+      "allocator_version": null,
+      "threads": 1,
+      "elapsed_ns": 26893013,
+      "requests_per_second": 1859218.97,
+      "sample_count": 7147,
+      "latency_ns": {
+        "p50_ns": 441,
+        "p95_ns": 1072,
+        "p99_ns": 1302
+      },
+      "request_count": 50000,
+      "allocation_count": 87982,
+      "eviction_count": 12480,
+      "update_count": 12496,
+      "checksum": 13096896338900851141,
+      "allocator_memory": null,
+      "runs": [
+        {
+          "elapsed_ns": 30548576,
+          "requests_per_second": 1636737.5,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4554752,
+            "rss_after_bytes": 5554176,
+            "peak_rss_bytes": 5304320
+          }
+        },
+        {
+          "elapsed_ns": 29545771,
+          "requests_per_second": 1692289.57,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4513792,
+            "rss_after_bytes": 6537216,
+            "peak_rss_bytes": 6275072
+          }
+        },
+        {
+          "elapsed_ns": 26109724,
+          "requests_per_second": 1914995.35,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4485120,
+            "rss_after_bytes": 5521408,
+            "peak_rss_bytes": 5324800
+          }
+        },
+        {
+          "elapsed_ns": 26059288,
+          "requests_per_second": 1918701.69,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4481024,
+            "rss_after_bytes": 5517312,
+            "peak_rss_bytes": 5328896
+          }
+        },
+        {
+          "elapsed_ns": 25960970,
+          "requests_per_second": 1925968.1,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4456448,
+            "rss_after_bytes": 5525504,
+            "peak_rss_bytes": 5263360
+          }
+        },
+        {
+          "elapsed_ns": 31130081,
+          "requests_per_second": 1606163.5,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4493312,
+            "rss_after_bytes": 5902336,
+            "peak_rss_bytes": 5505024
+          }
+        },
+        {
+          "elapsed_ns": 26893013,
+          "requests_per_second": 1859218.97,
+          "request_count": 50000,
+          "allocation_count": 87982,
+          "eviction_count": 12480,
+          "update_count": 12496,
+          "checksum": 13096896338900851141,
+          "allocator_memory": null,
+          "process_memory": {
+            "rss_before_bytes": 4530176,
+            "rss_after_bytes": 6172672,
+            "peak_rss_bytes": 5693440
+          }
+        }
+      ]
+    }
+  ]
+}
