@@ -56,6 +56,9 @@ public:
                                      std::uint64_t expected_generation,
                                      std::size_t expected_owner_index) noexcept;
     [[nodiscard]] bool mark_quarantined(void* user_pointer) noexcept;
+    [[nodiscard]] bool mark_quarantined(void* user_pointer,
+                                        std::uint64_t expected_generation,
+                                        std::size_t expected_owner_index) noexcept;
     // Call only after the allocation's OS mapping has been released or its backing slot is safe
     // to reuse. This transition permits the fixed table entry to be overwritten.
     [[nodiscard]] bool mark_reusable(void* user_pointer) noexcept;

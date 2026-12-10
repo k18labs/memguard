@@ -849,6 +849,208 @@ void test_performance_allocator_sharded_concurrency() {
     expect(alloc::shutdown(&error), "budget test shards shut down cleanly");
 }
 
+void test_balanced_guard_sampling_and_cross_thread_release_contract() {
+    using namespace memguard;
+    policy::RuntimeConfig config{};
+    config.profile = policy::Profile::balanced;
+    config.guard_pages = policy::GuardPageMode::sampled;
+    config.redzones = true;
+    config.quarantine = true;
+    config.quarantine_max_bytes = 16 * 1024 * 1024;
+    config.stack_traces = policy::StackTraceMode::off;
+    config.diagnostics_enabled = false;
+    config.allocation_tracking = false;
+    alloc::Error error{};
+    expect(alloc::initialize(config, &error), "balanced mixed runtime initializes");
+
+    constexpr std::size_t worker_count = 8;
+    constexpr std::size_t per_worker = 32;
+    std::array<std::array<void*, per_worker>, worker_count> pointers{};
+    std::atomic<std::size_t> failures_seen{0};
+    std::array<std::thread, worker_count> workers;
+    for (std::size_t worker = 0; worker < worker_count; ++worker) {
+        workers[worker] = std::thread([worker, &pointers, &failures_seen] {
+            for (std::size_t index = 0; index < per_worker; ++index) {
+                alloc::Error local{};
+                const std::size_t size = index % 2 == 0 ? 48 : 4096 + (index % 7) * 128;
+                void* pointer = alloc::allocate(size, 64, false, &local);
+                if (pointer == nullptr || local != alloc::Error::none) {
+                    ++failures_seen;
+                    continue;
+                }
+                std::memset(pointer, static_cast<int>(worker + 1), size);
+                pointers[worker][index] = pointer;
+            }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+    alloc::Statistics stats{};
+    expect(failures_seen.load() == 0, "balanced concurrent small and medium allocations succeed");
+    expect(alloc::get_statistics(&stats, &error) &&
+           stats.live_allocations == worker_count * per_worker &&
+           stats.guarded_allocations == worker_count * per_worker / 16,
+           "balanced concurrent requests preserve one in sixteen guard sampling");
+    expect(alloc::validate_heap(&error), "balanced redzones validate after mixed writes");
+
+    void* competing_pointer = alloc::allocate(96, 16, false, &error);
+    std::atomic<std::size_t> successful_competing_frees{0};
+    std::atomic<std::size_t> competing_double_frees{0};
+    std::array<std::thread, 2> competing_frees;
+    for (auto& worker : competing_frees) {
+        worker = std::thread([competing_pointer, &successful_competing_frees,
+                              &competing_double_frees] {
+            alloc::Error local_error{};
+            if (alloc::deallocate(competing_pointer, &local_error)) {
+                ++successful_competing_frees;
+            } else if (local_error == alloc::Error::double_free) {
+                ++competing_double_frees;
+            }
+        });
+    }
+    for (auto& worker : competing_frees) worker.join();
+    expect(competing_pointer != nullptr && successful_competing_frees.load() == 1 &&
+           competing_double_frees.load() == 1,
+           "competing balanced frees commit one generation exactly once");
+
+    for (std::size_t worker = 0; worker < worker_count; ++worker) {
+        workers[worker] = std::thread([worker, &pointers, &failures_seen] {
+            for (void* pointer : pointers[(worker + 1) % worker_count]) {
+                alloc::Error local{};
+                if (pointer != nullptr && !alloc::deallocate(pointer, &local)) ++failures_seen;
+            }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+    expect(failures_seen.load() == 0, "balanced cross-thread releases all succeed");
+    expect(alloc::get_statistics(&stats, &error) && stats.live_allocations == 0 &&
+           stats.live_bytes == 0 && stats.guarded_allocations == 0 &&
+           stats.quarantined_bytes != 0,
+           "balanced quarantine accounts for released guarded and pooled slots");
+    expect(alloc::validate_heap(&error), "balanced heap validates after concurrent releases");
+    expect(alloc::shutdown(&error), "balanced runtime shuts down after mixed releases");
+}
+
+void test_balanced_mixed_allocations_keep_guard_cadence_and_quarantine_bound() {
+    using namespace memguard;
+    policy::RuntimeConfig config{};
+    config.profile = policy::Profile::balanced;
+    config.guard_pages = policy::GuardPageMode::sampled;
+    config.redzones = true;
+    config.quarantine = true;
+    config.quarantine_max_bytes = 1024 * 1024;
+    config.stack_traces = policy::StackTraceMode::off;
+    config.allocation_tracking = false;
+    config.diagnostics_enabled = false;
+    alloc::Error error{};
+    expect(alloc::initialize(config, &error), "balanced slab runtime initializes");
+    constexpr std::size_t worker_count = 8;
+    constexpr std::size_t per_worker = 640;
+    std::array<std::array<void*, per_worker>, worker_count> allocations{};
+    std::array<std::thread, worker_count> workers;
+    std::atomic<std::size_t> failures_seen{0};
+    for (std::size_t worker = 0; worker < worker_count; ++worker) {
+        workers[worker] = std::thread([worker, &allocations, &failures_seen] {
+            for (std::size_t index = 0; index < per_worker; ++index) {
+                alloc::Error local{};
+                const auto size = index % 2 == 0 ? 24 : 4096 + (worker % 4) * 128;
+                auto* pointer = alloc::allocate(size, 16, false, &local);
+                if (pointer == nullptr || local != alloc::Error::none) ++failures_seen;
+                else allocations[worker][index] = pointer;
+            }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+    alloc::Statistics stats{};
+    expect(failures_seen.load() == 0, "balanced mixed allocations succeed under concurrency");
+    expect(alloc::get_statistics(&stats, &error) &&
+           stats.live_allocations == worker_count * per_worker &&
+           stats.guarded_allocations == worker_count * per_worker / 16,
+           "balanced mixed requests preserve sampled guard cadence");
+    for (std::size_t worker = 0; worker < worker_count; ++worker) {
+        workers[worker] = std::thread([worker, &allocations, &failures_seen] {
+            for (void* pointer : allocations[(worker + 1) % worker_count]) {
+                alloc::Error local{};
+                if (pointer != nullptr && !alloc::deallocate(pointer, &local)) ++failures_seen;
+            }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+    expect(failures_seen.load() == 0, "balanced mixed cross-thread frees succeed under queue pressure");
+    expect(alloc::get_statistics(&stats, &error) && stats.live_allocations == 0 &&
+           stats.live_bytes == 0 && stats.quarantined_bytes <= config.quarantine_max_bytes &&
+           alloc::testing::quarantine_entry_count() <= 4096,
+           "balanced concurrent quarantine remains within both configured bounds");
+    expect(alloc::validate_heap(&error), "balanced heap validates after queue pressure");
+    expect(alloc::shutdown(&error), "balanced queue-pressure runtime shuts down");
+
+    config.quarantine_max_bytes = 64 * 1024;
+    expect(alloc::initialize(config, &error), "balanced runtime reinitializes for repeated shard recycling");
+    constexpr std::size_t cycles = 40;
+    std::array<std::thread, worker_count> recycling_workers;
+    std::atomic<std::size_t> recycling_failures{0};
+    for (std::size_t worker = 0; worker < worker_count; ++worker) {
+        recycling_workers[worker] = std::thread([worker, &recycling_failures] {
+            for (std::size_t cycle = 0; cycle < cycles; ++cycle) {
+                alloc::Error local{};
+                const auto size = (worker + cycle) % 2 == 0 ? 64u : 8192u;
+                void* pointer = alloc::allocate(size, 16, false, &local);
+                if (pointer == nullptr || local != alloc::Error::none ||
+                    !alloc::deallocate(pointer, &local)) {
+                    ++recycling_failures;
+                }
+            }
+        });
+    }
+    for (auto& worker : recycling_workers) worker.join();
+    expect(recycling_failures.load() == 0,
+           "balanced concurrent frees recycle shard slots through quarantine eviction");
+    expect(alloc::validate_heap(&error),
+           "balanced heap validates after concurrent quarantine eviction and slot recycling");
+    expect(alloc::shutdown(&error), "balanced recycling runtime shuts down");
+
+    expect(alloc::initialize(config, &error), "balanced runtime reinitializes for observer stress");
+    std::atomic<bool> stop_observers{false};
+    std::atomic<std::size_t> statistics_failures{0};
+    std::atomic<std::size_t> validation_failures{0};
+    std::atomic<std::size_t> churn_failures{0};
+    std::thread statistics_observer([&] {
+        while (!stop_observers.load(std::memory_order_relaxed)) {
+            alloc::Statistics snapshot{};
+            alloc::Error local{};
+            if (!alloc::get_statistics(&snapshot, &local) ||
+                snapshot.quarantined_bytes > config.quarantine_max_bytes) {
+                ++statistics_failures;
+            }
+        }
+    });
+    std::thread heap_observer([&] {
+        while (!stop_observers.load(std::memory_order_relaxed)) {
+            alloc::Error local{};
+            if (!alloc::validate_heap(&local)) ++validation_failures;
+        }
+    });
+    std::array<std::thread, 2> churn_workers;
+    for (std::size_t worker = 0; worker < churn_workers.size(); ++worker) {
+        churn_workers[worker] = std::thread([worker, &churn_failures] {
+            for (std::size_t cycle = 0; cycle < 120; ++cycle) {
+                alloc::Error local{};
+                void* pointer = alloc::allocate(64 + worker * 4096, 16, false, &local);
+                if (pointer == nullptr || !alloc::deallocate(pointer, &local)) {
+                    ++churn_failures;
+                }
+            }
+        });
+    }
+    for (auto& worker : churn_workers) worker.join();
+    stop_observers.store(true, std::memory_order_relaxed);
+    statistics_observer.join();
+    heap_observer.join();
+    expect(statistics_failures.load() == 0 && validation_failures.load() == 0 &&
+           churn_failures.load() == 0,
+           "balanced allocation, quarantine eviction, statistics, and validation run concurrently");
+    expect(alloc::shutdown(&error), "balanced observer-stress runtime shuts down");
+}
+
 void test_virtual_memory_failure_fallbacks() {
     using memguard::alloc::Error;
     using memguard::policy::RuntimeConfig;
@@ -1333,6 +1535,8 @@ int main(int argc, char** argv) {
     test_disabled_allocation_tracking_suppresses_routine_events();
     test_concurrent_allocation_lifecycle();
     test_performance_allocator_sharded_concurrency();
+    test_balanced_guard_sampling_and_cross_thread_release_contract();
+    test_balanced_mixed_allocations_keep_guard_cadence_and_quarantine_bound();
     test_virtual_memory_failure_fallbacks();
     test_initialization_failure_and_protection_degradation();
     test_stack_capture_strictness_and_degradation();

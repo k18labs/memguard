@@ -214,6 +214,22 @@ bool MetadataStore::mark_quarantined(void* const user_pointer) noexcept {
     return true;
 }
 
+bool MetadataStore::mark_quarantined(void* const user_pointer,
+                                    const std::uint64_t expected_generation,
+                                    const std::size_t expected_owner_index) noexcept {
+    if (user_pointer == nullptr) return false;
+    auto& shard = shards_[shard_index(user_pointer)];
+    std::lock_guard<std::mutex> lock(shard.mutex);
+    const std::size_t index = find_slot(shard, user_pointer);
+    if (index == kRecordsPerMetadataShard) return false;
+    auto& record = shard.records[index];
+    if (record.lifecycle != LifecycleState::released ||
+        record.generation != expected_generation ||
+        record.owner_index != expected_owner_index) return false;
+    record.lifecycle = LifecycleState::quarantined;
+    return true;
+}
+
 bool MetadataStore::mark_reusable(void* const user_pointer) noexcept {
     if (user_pointer == nullptr) return false;
     auto& shard = shards_[shard_index(user_pointer)];

@@ -105,6 +105,25 @@ void test_lifecycle_transitions() {
     expect(!store.find(pointer, nullptr), "find rejects a null output pointer");
 }
 
+void test_quarantine_transition_checks_record_identity() {
+    using namespace memguard::meta;
+    static MetadataStore store;
+    auto* const pointer = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x160000));
+    AllocationRecord inserted{};
+    expect(store.insert(record_for(pointer), &inserted), "quarantine identity record is inserted");
+    expect(store.mark_released(pointer, inserted.generation, inserted.owner_index),
+           "quarantine identity record is released with its identity");
+    expect(!store.mark_quarantined(pointer, inserted.generation + 1, inserted.owner_index),
+           "quarantine rejects a stale generation");
+    expect(!store.mark_quarantined(pointer, inserted.generation, inserted.owner_index + 1),
+           "quarantine rejects a mismatched owner");
+    AllocationRecord found{};
+    expect(store.find(pointer, &found) && found.lifecycle == LifecycleState::released,
+           "rejected quarantine transitions leave lifecycle unchanged");
+    expect(store.mark_quarantined(pointer, inserted.generation, inserted.owner_index),
+           "quarantine accepts the current generation and owner");
+}
+
 void test_invalid_records() {
     auto& store = transition_store();
     auto valid = record_for(reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x200000)));
@@ -315,6 +334,7 @@ void test_concurrent_lifecycle() {
 
 int main() {
     test_lifecycle_transitions();
+    test_quarantine_transition_checks_record_identity();
     test_invalid_records();
     test_fast_release_to_reusable_transition();
     test_active_byte_totals_are_shard_local();
