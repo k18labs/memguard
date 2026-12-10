@@ -6,6 +6,8 @@
 - [vNET profile comparison](2026-12-09-vnetd-profile-isolation/README.md) — diagnostic Performance-profile controls on Windows and WSL2. Throughput is near system allocator, but the initial-RSS target is still missed. This does not establish which individual protection or allocator mechanism causes the difference.
 - [vNET configuration-validation CLI](2026-12-09-vnet-validation-win-x64/README.md) — paired Windows process-startup/config-parsing measurements; not a network workload.
 
+- [vNET authenticated stateful control-plane reads](2026-12-10-vnetd-stateful/README.md) — five paired native Linux and Windows measurements over 16 networks and 48 endpoints; severe Balanced-profile throughput and RSS overhead. This is still control-plane evidence, not dataplane evidence.
+
 ## Allocator studies
 
 - [Latest native Linux and Windows x86-64 study](2026-12-09-ci-483828/README.md)

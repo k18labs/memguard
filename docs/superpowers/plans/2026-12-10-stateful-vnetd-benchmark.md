@@ -44,11 +44,11 @@
 
 **Files:** `.github/workflows/vnetd-application-benchmark.yml`, evidence README and benchmark index.
 
-- [ ] Add native Windows x64 job mirroring the pinned Linux build, installing the Memguard DLL and invoking Cargo with the Windows native library path.
-- [ ] Run both benchmark workload modes in CI artifacts, with workload-specific separate result files.
-- [ ] Exercise script unit tests on the supported Python version in both jobs.
-- [ ] Dispatch workflow, inspect each artifact, calculate paired medians/dispersion, and verify database counts/checksums and binary/library/source hashes.
-- [ ] Publish raw results and methodology; report whether targets are met without changing thresholds or calling this dataplane evidence.
+- [x] Add native Windows x64 job mirroring the pinned Linux build, installing the Memguard DLL and invoking Cargo with the Windows native library path.
+- [x] Run both benchmark workload modes in CI artifacts, with workload-specific separate result files.
+- [x] Exercise script unit tests on the supported Python version in both jobs.
+- [x] Dispatch workflow, inspect both artifacts, calculate paired medians/dispersion, and verify database counts/checksums and binary/library/source hashes. Linux and Windows jobs passed in [run 48629820206](https://github.com/k18labs/memguard/actions/runs/48629820206).
+- [x] Publish both-platform raw results and methodology; report whether targets are met without changing thresholds or calling this dataplane evidence. See [the report](../../benchmark-results/2026-12-10-vnetd-stateful/README.md); both platform results miss provisional goals.
 
 ## Acceptance
 
