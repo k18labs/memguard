@@ -15,6 +15,10 @@
 
 #if defined(MEMGUARD_BENCH_HAS_MIMALLOC)
 #include <mimalloc.h>
+#if MI_MALLOC_VERSION >= 300
+#include <mimalloc-stats.h>
+#define MEMGUARD_BENCH_MIMALLOC_STATS_V3 1
+#endif
 #endif
 
 #if defined(MEMGUARD_BENCH_HAS_JEMALLOC)
@@ -56,12 +60,22 @@ using MiMallocAligned = void* (*)(std::size_t, std::size_t);
 using MiReallocAligned = void* (*)(void*, std::size_t, std::size_t);
 using MiFree = void (*)(void*);
 using MiUsableSize = std::size_t (*)(const void*);
+#if defined(MEMGUARD_BENCH_MIMALLOC_STATS_V3)
+using MiStatsGet = bool (*)(mi_stats_t*);
+using MiTheapGetDefault = mi_theap_t* (*)();
+using MiTheapStatsGet = bool (*)(mi_theap_t*, mi_stats_t*);
+#endif
 struct MimallocApi {
     void* library{};
     MiMallocAligned malloc_aligned{};
     MiReallocAligned realloc_aligned{};
     MiFree free{};
     MiUsableSize usable_size{};
+#if defined(MEMGUARD_BENCH_MIMALLOC_STATS_V3)
+    MiStatsGet stats_get{};
+    MiTheapGetDefault theap_get_default{};
+    MiTheapStatsGet theap_stats_get{};
+#endif
 };
 MimallocApi g_mimalloc;
 
@@ -83,6 +97,11 @@ bool mimalloc_initialize() noexcept {
     g_mimalloc.realloc_aligned = reinterpret_cast<MiReallocAligned>(find_symbol(g_mimalloc.library, "mi_realloc_aligned"));
     g_mimalloc.free = reinterpret_cast<MiFree>(find_symbol(g_mimalloc.library, "mi_free"));
     g_mimalloc.usable_size = reinterpret_cast<MiUsableSize>(find_symbol(g_mimalloc.library, "mi_usable_size"));
+#if defined(MEMGUARD_BENCH_MIMALLOC_STATS_V3)
+    g_mimalloc.stats_get = reinterpret_cast<MiStatsGet>(find_symbol(g_mimalloc.library, "mi_stats_get"));
+    g_mimalloc.theap_get_default = reinterpret_cast<MiTheapGetDefault>(find_symbol(g_mimalloc.library, "mi_theap_get_default"));
+    g_mimalloc.theap_stats_get = reinterpret_cast<MiTheapStatsGet>(find_symbol(g_mimalloc.library, "mi_theap_stats_get"));
+#endif
     if (g_mimalloc.malloc_aligned != nullptr && g_mimalloc.realloc_aligned != nullptr &&
         g_mimalloc.free != nullptr) return true;
     close_library(g_mimalloc.library);
@@ -119,6 +138,46 @@ bool mimalloc_shutdown(AllocatorMemoryStats* const statistics) noexcept {
     return true;
 }
 
+bool mimalloc_native_snapshot(AllocatorNativeStats* const output) noexcept {
+#if defined(MEMGUARD_BENCH_MIMALLOC_STATS_V3)
+    if (output == nullptr) return false;
+    AllocatorNativeStats unavailable{};
+    unavailable.backend = AllocatorNativeBackend::mimalloc;
+    *output = unavailable;
+    // v3 keeps allocation counters in a per-thread heap. Prefer that query so
+    // the worker's live allocations are measured without merging global state.
+    // If the required v3 symbols are unavailable, leave the snapshot null.
+    if (g_mimalloc.theap_get_default == nullptr || g_mimalloc.theap_stats_get == nullptr) return true;
+    mi_theap_t* const theap = g_mimalloc.theap_get_default();
+    if (theap == nullptr) return true;
+    mi_stats_t stats{};
+    mi_stats_init(&stats);
+    if (!g_mimalloc.theap_stats_get(theap, &stats) || stats.version != MI_STAT_VERSION || stats.size != sizeof(stats)) return true;
+    AllocatorNativeStats result{};
+    result.backend = AllocatorNativeBackend::mimalloc;
+    if (stats.malloc_normal.current >= 0 && stats.malloc_normal.count >= 0) {
+        result.available_fields |= AllocatorNativeStats::malloc_normal_available;
+        result.value0 = static_cast<std::uint64_t>(stats.malloc_normal.current);
+    }
+    if (stats.malloc_huge.current >= 0 && stats.malloc_huge.count >= 0) {
+        result.available_fields |= AllocatorNativeStats::malloc_huge_available;
+        result.value1 = static_cast<std::uint64_t>(stats.malloc_huge.current);
+    }
+    if (stats.reserved.current >= 0 && stats.reserved.count >= 0) {
+        result.available_fields |= AllocatorNativeStats::reserved_available;
+        result.value2 = static_cast<std::uint64_t>(stats.reserved.current);
+    }
+    if (stats.committed.current >= 0 && stats.committed.count >= 0) {
+        result.available_fields |= AllocatorNativeStats::committed_available;
+        result.value3 = static_cast<std::uint64_t>(stats.committed.current);
+    }
+    *output = result;
+    return true;
+#else
+    if (output != nullptr) *output = {};
+    return true;
+#endif
+}
 bool mimalloc_usable_payload_capacity(void* const pointer, std::size_t,
                                       std::size_t* const capacity) noexcept {
     if (pointer == nullptr || capacity == nullptr || g_mimalloc.usable_size == nullptr) return false;
@@ -222,6 +281,35 @@ bool jemalloc_shutdown(AllocatorMemoryStats* const statistics) noexcept {
     return true;
 }
 
+bool jemalloc_native_snapshot(AllocatorNativeStats* const output) noexcept {
+    if (output == nullptr) return false;
+    using Mallctl = int (*)(const char*, void*, std::size_t*, void*, std::size_t);
+    const auto mallctl = reinterpret_cast<Mallctl>(find_symbol(g_jemalloc.library, "mallctl"));
+    if (mallctl == nullptr) return true;
+    std::uint64_t epoch = 1;
+    std::size_t epoch_size = sizeof(epoch);
+    const bool epoch_available = mallctl("epoch", &epoch, &epoch_size, &epoch, sizeof(epoch)) == 0 &&
+        epoch_size == sizeof(epoch);
+    if (!epoch_available) return true;
+    AllocatorNativeStats result{};
+    result.backend = AllocatorNativeBackend::jemalloc;
+    struct Query { const char* name; std::uint32_t bit; std::uint64_t* value; };
+    const Query queries[]{{"stats.allocated", AllocatorNativeStats::allocated_available, &result.value0},
+                          {"stats.active", AllocatorNativeStats::active_available, &result.value1},
+                          {"stats.resident", AllocatorNativeStats::resident_available, &result.value2},
+                          {"stats.mapped", AllocatorNativeStats::mapped_available, &result.value3},
+                          {"stats.retained", AllocatorNativeStats::retained_available, &result.value4}};
+    for (const auto& query : queries) {
+        std::size_t value = 0;
+        std::size_t value_size = sizeof(value);
+        if (mallctl(query.name, &value, &value_size, nullptr, 0) == 0 && value_size == sizeof(value)) {
+            *query.value = static_cast<std::uint64_t>(value);
+            result.available_fields |= query.bit;
+        }
+    }
+    *output = result;
+    return true;
+}
 bool jemalloc_usable_payload_capacity(void* const pointer, std::size_t,
                                       std::size_t* const capacity) noexcept {
     if (pointer == nullptr || capacity == nullptr || g_jemalloc.sallocx == nullptr) return false;
@@ -233,19 +321,19 @@ bool jemalloc_usable_payload_capacity(void* const pointer, std::size_t,
 #if defined(MEMGUARD_BENCH_HAS_MIMALLOC) && defined(MEMGUARD_BENCH_HAS_JEMALLOC)
 constexpr AllocatorAdapter kOptionalAdapters[]{
     {"mimalloc", mimalloc_version, mimalloc_initialize, mimalloc_allocate, mimalloc_deallocate, mimalloc_shutdown,
-     nullptr, mimalloc_reallocate, {}, mimalloc_usable_payload_capacity},
+     nullptr, mimalloc_reallocate, {}, mimalloc_usable_payload_capacity, mimalloc_native_snapshot},
     {"jemalloc", jemalloc_version, jemalloc_initialize, jemalloc_allocate, jemalloc_deallocate, jemalloc_shutdown,
-     nullptr, jemalloc_reallocate, {}, jemalloc_usable_payload_capacity},
+     nullptr, jemalloc_reallocate, {}, jemalloc_usable_payload_capacity, jemalloc_native_snapshot},
 };
 #elif defined(MEMGUARD_BENCH_HAS_MIMALLOC)
 constexpr AllocatorAdapter kOptionalAdapters[]{
     {"mimalloc", mimalloc_version, mimalloc_initialize, mimalloc_allocate, mimalloc_deallocate, mimalloc_shutdown,
-     nullptr, mimalloc_reallocate, {}, mimalloc_usable_payload_capacity},
+     nullptr, mimalloc_reallocate, {}, mimalloc_usable_payload_capacity, mimalloc_native_snapshot},
 };
 #elif defined(MEMGUARD_BENCH_HAS_JEMALLOC)
 constexpr AllocatorAdapter kOptionalAdapters[]{
     {"jemalloc", jemalloc_version, jemalloc_initialize, jemalloc_allocate, jemalloc_deallocate, jemalloc_shutdown,
-     nullptr, jemalloc_reallocate, {}, jemalloc_usable_payload_capacity},
+     nullptr, jemalloc_reallocate, {}, jemalloc_usable_payload_capacity, jemalloc_native_snapshot},
 };
 #endif
 

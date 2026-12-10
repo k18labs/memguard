@@ -211,6 +211,68 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
             benchmark_study.validate_result(result, "fragmentation", ["system_malloc", "memguard"],
                                             iterations=10, threads=1, repeats=1)
 
+    def test_accepts_backend_native_counters_without_cross_backend_aggregation(self):
+        result = {
+            "workload": {"operation": "alternating-medium-span-holes", "iterations": 10,
+                         "threads": 1, "total_operations_per_run": 10, "repeats": 2},
+            "results": [{"allocator": "mimalloc", "runs": [
+                {"elapsed_ns": 100, "fragmentation_probes_per_second": 100000,
+                 "request_count": 10, "allocation_count": 522, "eviction_count": 0,
+                 "update_count": 0, "checksum": 1,
+                 "allocator_fragmentation_at_staged_holes": None,
+                 "allocator_native_stats_at_staged_holes": {
+                     "backend": "mimalloc", "malloc_normal_current_bytes": 4096,
+                     "malloc_huge_current_bytes": 0,
+                     "reserved_current_bytes": None, "committed_current_bytes": 8192}},
+                {"elapsed_ns": 100, "fragmentation_probes_per_second": 100000,
+                 "request_count": 10, "allocation_count": 522, "eviction_count": 0,
+                 "update_count": 0, "checksum": 1,
+                 "allocator_fragmentation_at_staged_holes": None,
+                 "allocator_native_stats_at_staged_holes": {
+                     "backend": "mimalloc", "malloc_normal_current_bytes": 6144,
+                     "malloc_huge_current_bytes": 0,
+                     "reserved_current_bytes": None, "committed_current_bytes": 9216}},
+            ]}],
+        }
+        benchmark_study.validate_result(result, "fragmentation", ["mimalloc"],
+                                        iterations=10, threads=1, repeats=2)
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            benchmark_study._write_summary(Path(temporary_directory), [{
+                "workload": "fragmentation", "threads": 1,
+                "result": {"results": result["results"]},
+            }], "Linux")
+            summary = json.loads((Path(temporary_directory) / "summary.json").read_text())
+        self.assertEqual(summary["rows"][0]["native_allocator_stats_available_repeats"], 2)
+        self.assertEqual(summary["rows"][0]["mimalloc_malloc_normal_current_bytes_median"], 5120)
+        self.assertIsNone(summary["rows"][0]["jemalloc_stats_allocated_bytes_median"])
+
+    def test_rejects_native_stats_for_non_fragmentation_workload(self):
+        result = {
+            "workload": {"operation": "allocate-write-free", "iterations": 10,
+                         "threads": 1, "total_operations_per_run": 10, "repeats": 1},
+            "results": [{"allocator": "mimalloc", "runs": [{
+                "elapsed_ns": 100, "allocation_free_pairs_per_second": 100000,
+                "allocator_native_stats_at_staged_holes": None}]}],
+        }
+        with self.assertRaisesRegex(ValueError, "outside fragmentation"):
+            benchmark_study.validate_result(result, "pair", ["mimalloc"],
+                                            iterations=10, threads=1, repeats=1)
+    def test_rejects_mislabelled_or_negative_backend_native_counters(self):
+        result = {
+            "workload": {"operation": "alternating-medium-span-holes", "iterations": 10,
+                         "threads": 1, "total_operations_per_run": 10, "repeats": 1},
+            "results": [{"allocator": "mimalloc", "runs": [{
+                "elapsed_ns": 100, "fragmentation_probes_per_second": 100000,
+                "request_count": 10, "allocation_count": 522, "eviction_count": 0,
+                "update_count": 0, "checksum": 1,
+                "allocator_fragmentation_at_staged_holes": None,
+                "allocator_native_stats_at_staged_holes": {
+                "backend": "jemalloc", "stats_allocated_bytes": -1}}]}],
+        }
+        with self.assertRaisesRegex(ValueError, "native allocator stats"):
+            benchmark_study.validate_result(result, "fragmentation", ["mimalloc"],
+                                            iterations=10, threads=1, repeats=1)
     def test_summary_reports_repeat_spread_without_a_threshold(self):
         summary = benchmark_study.summarize_rates([10.0, 20.0, 30.0])
         self.assertEqual(summary["median_per_second"], 20.0)

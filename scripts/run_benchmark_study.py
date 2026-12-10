@@ -112,6 +112,8 @@ def validate_result(result: dict[str, Any], workload: str, allocators: list[str]
         for run in runs:
             if run.get("elapsed_ns", 0) <= 0 or run.get(RATE_KEYS[workload], 0) <= 0:
                 raise ValueError(f"{workload}: missing positive elapsed time or throughput")
+            if workload != "fragmentation" and "allocator_native_stats_at_staged_holes" in run:
+                raise ValueError("native allocator stats present outside fragmentation workload")
             if workload in ("request-cache", "route-index", "sqlite", "fragmentation"):
                 signature = (
                     run.get("request_count", -1), run.get("allocation_count", -1),
@@ -132,6 +134,27 @@ def validate_result(result: dict[str, Any], workload: str, allocators: list[str]
                         raise ValueError("fragmentation: memguard staged span counters are missing or empty")
                 elif stats is not None:
                     raise ValueError("fragmentation: backend without allocator counters must report null")
+                native = run.get("allocator_native_stats_at_staged_holes")
+                allocator_name = allocator_result["allocator"]
+                if native is not None:
+                    expected_backend = allocator_name if allocator_name in ("mimalloc", "jemalloc") else None
+                    if (workload != "fragmentation" or not isinstance(native, dict) or
+                            expected_backend is None or native.get("backend") != expected_backend):
+                        raise ValueError("fragmentation: invalid native allocator stats backend")
+                    fields = {
+                        "mimalloc": ("malloc_normal_current_bytes", "malloc_huge_current_bytes",
+                                     "reserved_current_bytes", "committed_current_bytes"),
+                        "jemalloc": ("stats_allocated_bytes", "stats_active_bytes", "stats_resident_bytes",
+                                     "stats_mapped_bytes", "stats_retained_bytes"),
+                    }[expected_backend]
+                    if set(native) - (set(fields) | {"backend"}):
+                        raise ValueError("fragmentation: unexpected native allocator stats field")
+                    for field in fields:
+                        value = native.get(field)
+                        if value is not None and (not isinstance(value, int) or isinstance(value, bool) or value < 0):
+                            raise ValueError("fragmentation: invalid native allocator stats value")
+                    if not any(native.get(field) is not None for field in fields):
+                        raise ValueError("fragmentation: native allocator stats have no available values")
                 capacity = run.get("payload_capacity_slack_sample")
                 if capacity is not None:
                     if not isinstance(capacity, dict):
@@ -298,6 +321,18 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
                 if isinstance(run.get("staged_process_residency"), dict) and
                 isinstance(run["staged_process_residency"].get("resident_delta_bytes"), (int, float))
             ]
+            native_fields = {
+                "mimalloc": ("malloc_normal_current_bytes", "malloc_huge_current_bytes",
+                             "reserved_current_bytes", "committed_current_bytes"),
+                "jemalloc": ("stats_allocated_bytes", "stats_active_bytes", "stats_resident_bytes",
+                             "stats_mapped_bytes", "stats_retained_bytes"),
+            }
+            native_stats = {(backend, name): [run.get("allocator_native_stats_at_staged_holes", {}).get(name)
+                                   for run in runs
+                                   if isinstance(run.get("allocator_native_stats_at_staged_holes"), dict) and
+                                   run["allocator_native_stats_at_staged_holes"].get("backend") == backend and
+                                   run["allocator_native_stats_at_staged_holes"].get(name) is not None]
+                            for backend, names in native_fields.items() for name in names}
             row = {
                 "workload": scenario["workload"],
                 "threads": scenario["threads"],
@@ -325,6 +360,11 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
                     runs, "allocator_fragmentation_at_staged_holes", "span_largest_free_range_bytes"),
                 "allocator_fragmentation_stage_fragmented_free_bytes_median": _median_run_metric(
                     runs, "allocator_fragmentation_at_staged_holes", "span_fragmented_free_bytes"),
+                "native_allocator_stats_available_repeats": max((len(values) for values in native_stats.values()), default=0),
+                **{f"{backend}_{field}_available_repeats": len(native_stats[(backend, field)])
+                   for backend, names in native_fields.items() for field in names},
+                **{f"{backend}_{field}_median": statistics.median(native_stats[(backend, field)]) if native_stats[(backend, field)] else None
+                   for backend, names in native_fields.items() for field in names},
                 "staged_process_residency_available_repeats": len(staged_residency_deltas),
                 "staged_process_resident_delta_bytes_median": statistics.median(staged_residency_deltas)
                     if staged_residency_deltas else None,
@@ -375,8 +415,8 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
         f"# Native {system} allocator benchmark study", "",
         "Repeated timings are informational. Dispersion is shown for each backend and is not a pass/fail threshold.",
         "All scenarios used the same iteration count and deterministic workload for every allocator.", "",
-        "| Workload | Workers | Allocator | Profile | Median ops/s | vs system | vs uncached memguard | p50/p95/p99 ns | Peak RSS MiB | Staged process RSS Δ (MiB) | Reserved MiB | After-run fragmented MiB | Staged fragmented MiB | Staged largest range MiB | Payload slack bytes | Max/min | CV |",
-        "|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Workload | Workers | Allocator | Profile | Median ops/s | vs system | vs uncached memguard | p50/p95/p99 ns | Peak RSS MiB | Staged process RSS Δ (MiB) | Reserved MiB | After-run fragmented MiB | Staged fragmented MiB | Staged largest range MiB | Payload slack bytes | Native stats (backend-specific bytes; repeats) | Max/min | CV |",
+        "|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|",
     ]
     for row in summary_rows:
         ratio = row["throughput_ratio_vs_system_malloc"]
@@ -388,6 +428,10 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
         memory_display = lambda key: f"{row[key] / (1024 * 1024):.2f}" if row[key] is not None else "n/a"
         capacity_slack_display = (str(int(row["payload_capacity_slack_bytes_median"]))
                                   if row["payload_capacity_slack_bytes_median"] is not None else "n/a")
+        native_display = "; ".join(
+            f"{key}={int(row[key]) if row[key] is not None else 'n/a'} ({row[key.replace('_median', '_available_repeats')]} repeats)"
+            for key in row if key.endswith("_bytes_median") and key.startswith(("mimalloc_", "jemalloc_"))
+        ) or "n/a"
         lines.append(
             f"| {row['workload']} | {row['threads']} | {row['allocator']} | {row['protection_profile'] or 'n/a'} | {row['median_per_second']:.2f} | "
             f"{ratio_display} | {cache_ratio_display} | {latency_display} | {memory_display('process_peak_rss_bytes_median')} | "
@@ -396,7 +440,7 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
             f"{memory_display('allocator_fragmented_free_bytes_median')} | "
             f"{memory_display('allocator_fragmentation_stage_fragmented_free_bytes_median')} | "
             f"{memory_display('allocator_fragmentation_stage_largest_free_range_bytes_median')} | "
-            f"{capacity_slack_display} | "
+            f"{capacity_slack_display} | {native_display} | "
             f"{row['max_over_min']:.2f}x | "
             f"{row['coefficient_of_variation']:.3f} |"
         )
