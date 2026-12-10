@@ -7,6 +7,7 @@
 - [vNET configuration-validation CLI](2026-12-09-vnet-validation-win-x64/README.md) — paired Windows process-startup/config-parsing measurements; not a network workload.
 
 - [vNET authenticated stateful control-plane reads](2026-12-10-vnetd-stateful/README.md) — five paired native Linux and Windows measurements over 16 networks and 48 endpoints; severe Balanced-profile throughput and RSS overhead. This is still control-plane evidence, not dataplane evidence.
+- [vNET stateful Performance-profile diagnostic](2026-12-10-vnetd-profile-diagnostic/README.md) — five paired native Linux and Windows diagnostic runs using the same stateful request mix. Throughput ratios improved to 0.912 and 0.968, while initial working-set deltas remain +9.89 MiB and +8.60 MiB. This profile changes protection settings and does not identify one causal mechanism or close the representative-application gate.
 
 ## Allocator studies
 
