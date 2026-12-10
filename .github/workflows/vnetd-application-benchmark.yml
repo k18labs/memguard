@@ -51,8 +51,17 @@ jobs:
         working-directory: vnet
         run: |
           cargo build --locked --release -p vnet-cli --bin vnetd --features vnet-cli/memguard
-          cp target/release/vnetd ../out/vnetd-benchmark/vnetd-memguard
-      - name: Run five paired API measurements
+          cp target/release/vnetd ../out/vnetd-benchmark/vnetd-memguard-balanced
+      - name: Build diagnostic Performance-profile daemon
+        working-directory: vnet
+        run: |
+          git apply ../benchmarks/vnet/profile-performance-diagnostic.patch
+          git diff --check
+          cargo build --locked --release -p vnet-cli --bin vnetd --features vnet-cli/memguard
+          cp target/release/vnetd ../out/vnetd-benchmark/vnetd-memguard-performance
+          git diff --binary > ../out/vnetd-benchmark/vnet-performance-diagnostic.patch
+          sha256sum ../out/vnetd-benchmark/vnet-performance-diagnostic.patch
+      - name: Run empty, Balanced, and Performance diagnostic measurements
         env:
           MEMGUARD_BENCHMARK_PROFILE: Balanced
           MEMGUARD_NATIVE_LIBRARY: ${{ github.workspace }}/out/memguard-install/lib/libmemguard.so
@@ -61,13 +70,19 @@ jobs:
           python3 -m unittest tests.scripts.test_benchmark_vnetd_api -v
           python3 scripts/benchmark_vnetd_api.py \
             --system-binary out/vnetd-benchmark/vnetd-system \
-            --memguard-binary out/vnetd-benchmark/vnetd-memguard \
+            --memguard-binary out/vnetd-benchmark/vnetd-memguard-balanced \
             --output out/vnetd-benchmark/results.json \
             --pairs 5 --workers 4 --requests-per-worker 1000
           python3 scripts/benchmark_vnetd_api.py \
             --system-binary out/vnetd-benchmark/vnetd-system \
-            --memguard-binary out/vnetd-benchmark/vnetd-memguard \
+            --memguard-binary out/vnetd-benchmark/vnetd-memguard-balanced \
             --output out/vnetd-benchmark/stateful-results.json \
+            --workload stateful-reads --networks 16 --endpoints-per-network 3 \
+            --pairs 5 --workers 4 --requests-per-worker 1000
+          MEMGUARD_BENCHMARK_PROFILE=Performance python3 scripts/benchmark_vnetd_api.py \
+            --system-binary out/vnetd-benchmark/vnetd-system \
+            --memguard-binary out/vnetd-benchmark/vnetd-memguard-performance \
+            --output out/vnetd-benchmark/stateful-performance-diagnostic-results.json \
             --workload stateful-reads --networks 16 --endpoints-per-network 3 \
             --pairs 5 --workers 4 --requests-per-worker 1000
           python3 - <<'PY'
@@ -79,6 +94,10 @@ jobs:
                   "memguard": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                   "vnet": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd="vnet", text=True).strip(),
               }
+              patch_path = Path("out/vnetd-benchmark/vnet-performance-diagnostic.patch")
+              if path.name == "stateful-performance-diagnostic-results.json":
+                  import hashlib
+                  result["vnet_diagnostic_patch_sha256"] = hashlib.sha256(patch_path.read_bytes()).hexdigest()
               path.write_text(json.dumps(result, indent=2) + "\n")
           PY
       - name: Prepare raw evidence without runtime secrets or state
@@ -91,7 +110,7 @@ jobs:
           destination = Path("out/vnetd-benchmark-artifact")
           destination.mkdir(parents=True, exist_ok=True)
           for path in source.rglob("*"):
-              if path.is_file() and path.name in ("results.json", "stateful-results.json", "vnetd.log"):
+              if path.is_file() and path.name in ("results.json", "stateful-results.json", "stateful-performance-diagnostic-results.json", "vnet-performance-diagnostic.patch", "vnetd.log"):
                   target = destination / path.relative_to(source)
                   target.parent.mkdir(parents=True, exist_ok=True)
                   shutil.copy2(path, target)
@@ -159,8 +178,21 @@ jobs:
         run: |
           cargo build --locked --release -p vnet-cli --bin vnetd --features vnet-cli/memguard
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item target/release/vnetd.exe ../out/vnetd-benchmark/vnetd-memguard.exe
-      - name: Run empty and stateful paired API measurements
+          Copy-Item target/release/vnetd.exe ../out/vnetd-benchmark/vnetd-memguard-balanced.exe
+      - name: Build diagnostic Performance-profile daemon
+        working-directory: vnet
+        shell: pwsh
+        run: |
+          git apply ../benchmarks/vnet/profile-performance-diagnostic.patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --release -p vnet-cli --bin vnetd --features vnet-cli/memguard
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item target/release/vnetd.exe ../out/vnetd-benchmark/vnetd-memguard-performance.exe
+          git diff --binary | Set-Content -Encoding ascii ../out/vnetd-benchmark/vnet-performance-diagnostic.patch
+          Get-FileHash ../out/vnetd-benchmark/vnet-performance-diagnostic.patch -Algorithm SHA256
+      - name: Run empty, Balanced, and Performance diagnostic measurements
         shell: pwsh
         env:
           MEMGUARD_BENCHMARK_PROFILE: Balanced
@@ -170,19 +202,30 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/benchmark_vnetd_api.py `
             --system-binary out/vnetd-benchmark/vnetd-system.exe `
-            --memguard-binary out/vnetd-benchmark/vnetd-memguard.exe `
+            --memguard-binary out/vnetd-benchmark/vnetd-memguard-balanced.exe `
             --output out/vnetd-benchmark/results.json `
             --pairs 5 --workers 4 --requests-per-worker 1000
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/benchmark_vnetd_api.py `
             --system-binary out/vnetd-benchmark/vnetd-system.exe `
-            --memguard-binary out/vnetd-benchmark/vnetd-memguard.exe `
+            --memguard-binary out/vnetd-benchmark/vnetd-memguard-balanced.exe `
             --output out/vnetd-benchmark/stateful-results.json `
             --workload stateful-reads --networks 16 --endpoints-per-network 3 `
             --pairs 5 --workers 4 --requests-per-worker 1000
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:MEMGUARD_BENCHMARK_PROFILE = "Performance"
+          python scripts/benchmark_vnetd_api.py `
+            --system-binary out/vnetd-benchmark/vnetd-system.exe `
+            --memguard-binary out/vnetd-benchmark/vnetd-memguard-performance.exe `
+            --output out/vnetd-benchmark/stateful-performance-diagnostic-results.json `
+            --workload stateful-reads --networks 16 --endpoints-per-network 3 `
+            --pairs 5 --workers 4 --requests-per-worker 1000
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $patchPath = "out/vnetd-benchmark/vnet-performance-diagnostic.patch"
+          $patchHash = (Get-FileHash $patchPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $env:VNET_DIAGNOSTIC_PATCH_SHA256 = $patchHash
           @'
-          import json, subprocess
+          import json, os, subprocess
           from pathlib import Path
           for path in Path("out/vnetd-benchmark").glob("*.json"):
               result = json.loads(path.read_text())
@@ -190,6 +233,8 @@ jobs:
                   "memguard": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                   "vnet": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd="vnet", text=True).strip(),
               }
+              if path.name == "stateful-performance-diagnostic-results.json":
+                  result["vnet_diagnostic_patch_sha256"] = os.environ["VNET_DIAGNOSTIC_PATCH_SHA256"]
               path.write_text(json.dumps(result, indent=2) + "\n")
           '@ | python -
       - name: Prepare raw evidence without runtime secrets or state
@@ -200,7 +245,7 @@ jobs:
           $destination = "out/vnetd-benchmark-artifact"
           New-Item -ItemType Directory -Force $destination | Out-Null
           Get-ChildItem $source -Recurse -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -in @("results.json", "stateful-results.json", "vnetd.log") } |
+            Where-Object { $_.Name -in @("results.json", "stateful-results.json", "stateful-performance-diagnostic-results.json", "vnet-performance-diagnostic.patch", "vnetd.log") } |
             ForEach-Object {
               $relative = [System.IO.Path]::GetRelativePath((Resolve-Path $source), $_.FullName)
               $target = Join-Path $destination $relative
