@@ -2,7 +2,7 @@
 
 **Status:** screening notes only; no legal clearance opinion.
 
-**Screen date:** 2026-12-09
+**Screen date:** 2026-12-10
 **Intended scope:** worldwide, all intended markets, as specified by the project owner.
 
 ## Product and mark scope for counsel
@@ -25,6 +25,8 @@ The following are official starting points, not a completed jurisdiction-by-juri
 - [EUIPO eSearch and TMview](https://www.euipo.europa.eu/en/trade-marks/after-applying/where-to-watch) for EU and participating-office records. EUIPO describes TMview as first-hand trade mark data from roughly 60 offices.
 - [IP Australia Trade Mark Search](https://search.ipaustralia.gov.au/trademarks) for Australian applications and registrations. IP Australia warns that its search results should not be relied on alone and that examination may reveal additional material.
 - [UK IPO trademark search](https://www.gov.uk/search-for-trademark) for United Kingdom records.
+
+On 2026-12-10, the official USPTO and EUIPO search guidance and portals were rechecked. USPTO describes its database as including registered and applied-for marks and says searching it is an important part of clearance. EUIPO provides eSearch plus and TMview for availability searches, but cautions that results may be non-exhaustive. These portal checks confirm current official search entry points and their limitations; they are not a recorded exact-term result set for MEMGUARD. No jurisdiction-by-jurisdiction exact, similar, owner, goods/services, live/dead, company-name, or marketplace search was completed in this update. See the [USPTO search guidance](https://tmsearch.uspto.gov/?page=help), [EUIPO search-availability guidance](https://www.euipo.europa.eu/en/help-centre/tm/faq-search-availability), and [EUIPO search tools](https://www.euipo.europa.eu/search-ip).
 
 No complete search log, result set, status verification, owner analysis, goods/services comparison, or review of every intended country's national register is attached. Interactive register searches can require additional filtering and human review. The scope is worldwide, so the register list above is necessarily incomplete.
 
