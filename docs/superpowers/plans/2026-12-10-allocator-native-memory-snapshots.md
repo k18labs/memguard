@@ -56,10 +56,10 @@
 - [x] Add failing tests proving named allocator-native metrics are validated only when marked available, summarized with repeat counts, and absent metrics remain null.
 - [x] Implement per-metric median aggregation and Markdown columns with names that preserve backend-specific semantics.
 - [x] Update the benchmark report methodology and DESIGN/release-gate coverage to distinguish native allocator snapshots from process RSS, Memguard span counters, and payload slack.
-- [x] Run Python script tests (21/21), local Windows Debug CTest (65/65), and Ubuntu 24.04 Docker Linux worker/optional-adapter/CLI schema tests (3/3) with mimalloc and jemalloc packages installed. A real one-repeat fragmentation smoke run reports all five jemalloc fields; Ubuntu packaged mimalloc is older than v3 and correctly returns null. Seven-repeat report publication and hosted Linux/Windows x64/ARM64 CI remain pending.
+- [x] Run Python script tests (21/21), local Windows Debug CTest (65/65), and Ubuntu 24.04 Docker Linux worker/optional-adapter/CLI schema tests (3/3) with mimalloc and jemalloc packages installed. A real one-repeat fragmentation smoke run reports all five jemalloc fields; Ubuntu packaged mimalloc is older than v3 and correctly returns null. Seven-repeat report publication is not required for this instrumentation change; the broader benchmark and allocator-policy gates remain open. Hosted Linux/Windows x64/ARM64 PR CI and CodeQL passed on PR #10.
 
 ### Task 4: Review and land
 
 - [x] Review the complete diff for metric naming, optional API failure behavior, protocol consistency, and privacy/path leakage.
-- [x] Run `git diff --check`, Python script tests, full local Windows Debug CTest, and focused optional-backend Linux CTest. Hosted Linux/Windows x64/ARM64 matrix remains pending.
-- [ ] Commit the implementation and evidence update.
+- [x] Run `git diff --check`, Python script tests, full local Windows Debug CTest, and focused optional-backend Linux CTest. Hosted Linux/Windows x64/ARM64 matrix and CodeQL passed for PR #10; merge-triggered main runs 48654567308 and 48654567024 were pending at the time of this update.
+- [x] Commit the implementation and evidence update in `1d1e1f1` (PR #10).
