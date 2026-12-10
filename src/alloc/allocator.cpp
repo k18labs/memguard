@@ -437,6 +437,15 @@ bool evict_oldest(AllocatorState& runtime,
         return false;
     }
     auto& slot = runtime.slots[entry.owner_index];
+    const bool balanced_sharded = runtime.config.has_value() &&
+        runtime.config->profile == policy::Profile::balanced;
+    const std::size_t shard_index = balanced_sharded
+        ? entry.owner_index / kBalancedSlotsPerShard
+        : entry.owner_index / kFastSlotsPerShard;
+    std::unique_lock<std::mutex> shard_lock;
+    if (balanced_sharded) {
+        shard_lock = std::unique_lock<std::mutex>(runtime.fast_shards[shard_index].mutex);
+    }
     meta::AllocationRecord record{};
     if (!slot.leased || slot.metadata_generation != entry.generation ||
         !meta::global_metadata_store().find(slot.user_pointer, &record) ||
@@ -445,8 +454,14 @@ bool evict_oldest(AllocatorState& runtime,
         return false;
     }
     const auto user_pointer = runtime.slots[entry.owner_index].user_pointer;
+    // Keep maintenance ownership until the head is reclaimed and popped. This
+    // preserves the reserved FIFO capacity for a caller admitting a new entry.
+    // Drop the shard before acquiring queue bookkeeping, and reacquire it only
+    // after popping so a reused slot can never be observed as the old head.
+    if (balanced_sharded && (!slot.leased || slot.user_pointer != user_pointer ||
+                             slot.metadata_generation != entry.generation)) return false;
     if (!release_slot(runtime, entry.owner_index, user_pointer,
-                      platform::FaultRegionKind::quarantined)) {
+                      platform::FaultRegionKind::quarantined, balanced_sharded)) {
         return false;
     }
     {
@@ -460,6 +475,7 @@ bool evict_oldest(AllocatorState& runtime,
         --runtime.quarantine_count;
         runtime.quarantine_bytes -= entry.bytes;
     }
+    if (shard_lock.owns_lock()) shard_lock.unlock();
     return true;
 }
 
@@ -995,6 +1011,11 @@ void* allocate_locked(AllocatorState& runtime,
     slot.metadata_generation = committed_record.generation;
     record = committed_record;
 
+    // The record is visible to observers only after this owner shard is
+    // released. Balance zeroing with transaction publication so a concurrent
+    // free/realloc can never reclaim the slot while its payload is cleared.
+    if (zero_initialize) std::memset(slot.user_pointer, 0, size);
+
     if (slot.guarded && !publish_slot_fault_region(owner_index, slot,
                                                    platform::FaultRegionKind::guarded)) {
         emit(runtime, trace::EventType::PROTECTION_DEGRADED,
@@ -1003,9 +1024,6 @@ void* allocate_locked(AllocatorState& runtime,
     }
 
     set_redzones(slot);
-    if (zero_initialize) {
-        std::memset(slot.user_pointer, 0, size);
-    }
     live_reservation.committed = true;
     emit(runtime, trace::EventType::ALLOC,
          trace::EventSeverity::info, trace::EventConfidence::confirmed,
@@ -1317,9 +1335,7 @@ bool deallocate_balanced(AllocatorState& runtime,
             }
             if (!over_limit) break;
             shard_lock.unlock();
-            maintenance_lock.unlock();
-            const bool evicted = evict_oldest(runtime);
-            maintenance_lock.lock();
+            const bool evicted = evict_oldest(runtime, true);
             shard_lock.lock();
             meta::AllocationRecord released{};
             if (!evicted || !slot.leased || slot.user_pointer != pointer ||
