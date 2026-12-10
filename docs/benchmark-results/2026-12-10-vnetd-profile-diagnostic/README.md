@@ -19,6 +19,17 @@ For context, the [Balanced stateful run](../2026-12-10-vnetd-stateful/README.md)
 
 This remains control-plane evidence, not dataplane or broad application coverage. It does not close the representative application-performance gate or the allocator-wide fragmentation comparison.
 
+## Fresh current-main rerun
+
+The diagnostic was repeated on current Memguard `bb3634c22ba7ff17e44c7219e26b1da7a5412cca` and the same vNET revision in [workflow 48644891474](https://github.com/k18labs/memguard/actions/runs/48644891474). The exact per-platform patch and sanitized raw results are in [Linux](linux/current-main-48644891474.json) and [Windows](windows/current-main-48644891474.json).
+
+| Host | Paired ratio (range) | System / diagnostic median req/s | Diagnostic p50 / p95 / p99 | Initial working-set delta | Peak working-set delta |
+|---|---:|---:|---:|---:|---:|---:|
+| Linux x64 | 0.922 (0.900–0.928) | 3,705.4 / 3,404.2 | 1.037 / 2.028 / 2.597 ms | +9.79 MiB | +9.97 MiB |
+| Windows x64 | 0.963 (0.941–0.974) | 3,606.1 / 3,495.0 | 1.035 / 1.894 / 2.379 ms | +8.60 MiB | +8.63 MiB |
+
+The diagnostic remains close to system throughput but misses the provisional memory target. It changes several protection settings at once, so it does not isolate a causal mechanism or close the representative-application gate.
+
 ## Reproduction and integrity
 
 The workflow builds system, Balanced, and diagnostic Performance vNET daemons from the pinned revision and a native Memguard library. It applies the tracked patch in `.github/workflows/vnetd-application-benchmark.yml`, records the resulting diff, hashes binaries and the native library, and saves raw process logs without absolute paths or runtime secrets. Patch hashes differ by platform because the generated patch includes Git's platform-specific line endings; each exact applied patch is preserved with that platform's raw JSON.

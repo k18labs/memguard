@@ -36,6 +36,17 @@ The native Windows x64 run completed in the same workflow and source revisions. 
 
 All ten processes returned the same checksum and operation counts as the Linux run. The measured DLL SHA-256 was `f0e9984b4861d4244fe3e67ce6583ba299157cecb3018ebcdce72449193c7797`.
 
+## Fresh current-main rerun
+
+The stateful workload was rerun on Memguard `bb3634c22ba7ff17e44c7219e26b1da7a5412cca` with vNET `200caf16b2a347992933782493a7bd72775bf198` in [workflow 48644891474](https://github.com/k18labs/memguard/actions/runs/48644891474). The workflow completed successfully on native Linux x64 and Windows x64. Sanitized five-pair JSON is retained for [Linux](linux/current-main-48644891474.json) and [Windows](windows/current-main-48644891474.json).
+
+| Host | System median req/s | Balanced median req/s | Paired ratio (range) | Initial working-set delta | Peak working set: system / Balanced |
+|---|---:|---:|---:|---:|---:|
+| Linux x64 | 3,754.6 | 156.8 | 0.0417 (0.0414–0.0421) | +12.74 MiB | 8.13 / 31.11 MiB |
+| Windows x64 | 3,650.3 | 146.4 | 0.0401 (0.0397–0.0403) | +10.10 MiB | 7.71 / 26.10 MiB |
+
+All runs had matching operation counts and checksum. The current-main Balanced results continue to miss provisional throughput and memory targets and do not close the representative-application gate.
+
 ## Reproduction
 
 The manually dispatched workflow pins vNET at the revision above, builds the Memguard shared library and both vNET daemons from source, runs the script unit tests, and stores the empty-state and stateful raw results separately. Raw JSON records OS/runtime, configuration, process binary hashes, Memguard library hash, source revisions, timings, RSS, checksums, and relative log paths; it excludes tokens and absolute paths. Workflow artifacts are retained for 90 days.

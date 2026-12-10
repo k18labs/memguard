@@ -1,0 +1,316 @@
+{
+  "schema_version": 1,
+  "workload": "vnetd_authenticated_stateful_control_plane_reads",
+  "memguard_profile": "Performance",
+  "application_scope": "vNET control-plane HTTP and SQLite reads over deterministic persisted network and endpoint state; no Linux dataplane traffic",
+  "host": {
+    "platform": "Windows-2022Server-10.0.20348-SP0",
+    "machine": "AMD64",
+    "processor": "AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD",
+    "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+    "runtime": "native-windows-github-hosted"
+  },
+  "configuration": {
+    "pairs": 5,
+    "workers": 4,
+    "requests_per_worker": 1000,
+    "warmup_requests_per_process": 1,
+    "sampling_interval_ms": 5,
+    "seeded_networks": 16,
+    "seeded_endpoints_per_network": 3,
+    "read_operation_mix": {
+      "network_list": 1,
+      "network_get": 1,
+      "endpoint_list": 1
+    }
+  },
+  "summary": {
+    "system_malloc": {
+      "requests_per_second_median": 3606.1096873989727,
+      "latency_ns_median": {
+        "median": 979100,
+        "p95": 1843700,
+        "p99": 2363900
+      },
+      "initial_working_set_bytes_median": 7364608,
+      "peak_working_set_bytes_median": 8114176
+    },
+    "memguard": {
+      "requests_per_second_median": 3494.999791173763,
+      "latency_ns_median": {
+        "median": 1034900,
+        "p95": 1894400,
+        "p99": 2378800
+      },
+      "initial_working_set_bytes_median": 16384000,
+      "peak_working_set_bytes_median": 17162240
+    },
+    "memguard_minus_system_initial_working_set_bytes": 9019392,
+    "memguard_to_system_throughput_ratio": 0.9691884313409913,
+    "paired_throughput_ratio_median": 0.9628317223650923,
+    "paired_throughput_ratio_min": 0.940717289292142,
+    "paired_throughput_ratio_max": 0.9735532762894733,
+    "paired_initial_working_set_delta_bytes_median": 9023488
+  },
+  "runs": [
+    {
+      "backend": "system_malloc",
+      "binary": "vnetd-system.exe",
+      "binary_sha256": "e46fb1d5157574b9e18d02e7c990e7ff4115f6c72ff2e6be7565d9a6867cb87b",
+      "requests": 4000,
+      "workers": 4,
+      "elapsed_seconds": 1.0766436,
+      "requests_per_second": 3715.249874703198,
+      "latency_ns": {
+        "median": 960000,
+        "p95": 1800300,
+        "p99": 2287600
+      },
+      "initial_working_set_bytes": 7364608,
+      "peak_working_set_bytes": 8155136,
+      "log": "vnetd-system_malloc-41l73s0x/vnetd.log",
+      "operation_counts": {
+        "network_list": 1336,
+        "network_get": 1332,
+        "endpoint_list": 1332
+      },
+      "logical_checksum": "73f46d1690bd52a12b4a1ab161f51b9f0794531a96d4d306ed517e94076954d1",
+      "pair": 1,
+      "order": "system_malloc -> memguard"
+    },
+    {
+      "backend": "memguard",
+      "binary": "vnetd-memguard-performance.exe",
+      "binary_sha256": "ffb4e9bbbd06931079d45078ae567d4f7aa833713b7bc50ec139cfcfc8cc5114",
+      "requests": 4000,
+      "workers": 4,
+      "elapsed_seconds": 1.1444922,
+      "requests_per_second": 3494.999791173763,
+      "latency_ns": {
+        "median": 1031400,
+        "p95": 1875800,
+        "p99": 2378800
+      },
+      "initial_working_set_bytes": 16687104,
+      "peak_working_set_bytes": 17498112,
+      "log": "vnetd-memguard-ste6kx4j/vnetd.log",
+      "operation_counts": {
+        "network_list": 1336,
+        "network_get": 1332,
+        "endpoint_list": 1332
+      },
+      "logical_checksum": "73f46d1690bd52a12b4a1ab161f51b9f0794531a96d4d306ed517e94076954d1",
+      "pair": 1,
+      "order": "system_malloc -> memguard"
+    },
+    {
+      "backend": "memguard",
+      "binary": "vnetd-memguard-performance.exe",
+      "binary_sha256": "ffb4e9bbbd06931079d45078ae567d4f7aa833713b7bc50ec139cfcfc8cc5114",
+      "requests": 4000,
+      "workers": 4,
+      "elapsed_seconds": 1.1428741,
+      "requests_per_second": 3499.9480695205184,
+      "latency_ns": {
+        "median": 1034900,
+        "p95": 1894400,
+        "p99": 2445700
+      },
+      "initial_working_set_bytes": 16384000,
+      "peak_working_set_bytes": 17174528,
+      "log": "vnetd-memguard-xy8ftlbi/vnetd.log",
+      "operation_counts": {
+        "network_list": 1336,
+        "network_get": 1332,
+        "endpoint_list": 1332
+      },
+      "logical_checksum": "73f46d1690bd52a12b4a1ab161f51b9f0794531a96d4d306ed517e94076954d1",
+      "pair": 2,
+      "order": "memguard -> system_malloc"
+    },
+    {
+      "backend": "system_malloc",
+      "binary": "vnetd-system.exe",
+      "binary_sha256": "e46fb1d5157574b9e18d02e7c990e7ff4115f6c72ff2e6be7565d9a6867cb87b",
+      "requests": 4000,
+      "workers": 4,
+      "elapsed_seconds": 1.1099535,
+      "requests_per_second": 3603.754571700526,
+      "latency_ns": {
+        "median": 979100,
+        "p95": 1843700,
+        "p99": 2363900
+      },
+      "initial_working_set_bytes": 7360512,
+      "peak_working_set_bytes": 8085504,
+      "log": "vnetd-system_malloc-3k07121p/vnetd.log",
+      "operation_counts": {
+        "network_list": 1336,
+        "network_get": 1332,
+        "endpoint_list": 1332
+      },
+      "logical_checksum": "73f46d1690bd52a12b4a1ab161f51b9f0794531a96d4d306ed517e94076954d1",
+      "pair": 2,
+      "order": "memguard -> system_malloc"
+    },
+    {
+      "backend": "system_malloc",
+      "binary": "vnetd-system.exe",
+      "binary_sha256": "e46fb1d5157574b9e18d02e7c990e7ff4115f6c72ff2e6be7565d9a6867cb87b",
+      "requests": 4000,
+      "workers": 4,
+      "elapsed_seconds": 1.1035827,
+      "requests_per_second": 3624.5584494936356,
+      "latency_ns": {
+        "median": 971500,
+        "p95": 1826500,
+        "p99": 2407400
+      },
+      "initial_working_set_bytes": 7385088,
+      "peak_working_set_bytes": 8118272,
+      "log": "vnetd-system_malloc-4ajuksd6/vnetd.log",
+      "operation_counts": {
+        "network_list": 1336,
+        "network_get": 1332,
+        "endpoint_list": 1332
+      },
+      "logical_checksum": "73f46d1690bd52a12b4a1ab161f51b9f0794531a96d4d306ed517e94076954d1",
+      "pair": 3,
+      "order": "system_malloc -> memguard"
+    },
+    {
+      "backend": "memguard",
+      "binary": "vnetd-memguard-performance.exe",
+      "binary_sha256": "ffb4e9bbbd06931079d45078ae567d4f7aa833713b7bc50ec139cfcfc8cc5114",
+      "requests": 4000,
+      "workers": 4,
+      "elapsed_seconds": 1.1461844,
+      "requests_per_second": 3489.8398547389056,
+      "latency_ns": {
+        "median": 1029500,
+        "p95": 1915500,
+        "p99": 2368900
+      },
+      "initial_working_set_bytes": 16367616,
+      "peak_working_set_bytes": 17162240,
+      "log": "vnetd-memguard-r3s_5jis/vnetd.log",
+      "operation_counts": {
+        "network_list": 1336,
+        "network_get": 1332,
+        "endpoint_list": 1332
+      },
+      "logical_checksum": "73f46d1690bd52a12b4a1ab161f51b9f0794531a96d4d306ed517e94076954d1",
+      "pair": 3,
+      "order": "system_malloc -> memguard"
+    },
+    {
+      "backend": "memguard",
+      "binary": "vnetd-memguard-performance.exe",
+      "binary_sha256": "ffb4e9bbbd06931079d45078ae567d4f7aa833713b7bc50ec139cfcfc8cc5114",
+      "requests": 4000,
+      "workers": 4,
+      "elapsed_seconds": 1.1756349,
+      "requests_per_second": 3402.4168557772487,
+      "latency_ns": {
+        "median": 1064100,
+        "p95": 1991600,
+        "p99": 2509800
+      },
+      "initial_working_set_bytes": 16392192,
+      "peak_working_set_bytes": 17158144,
+      "log": "vnetd-memguard-esd20dx5/vnetd.log",
+      "operation_counts": {
+        "network_list": 1336,
+        "network_get": 1332,
+        "endpoint_list": 1332
+      },
+      "logical_checksum": "73f46d1690bd52a12b4a1ab161f51b9f0794531a96d4d306ed517e94076954d1",
+      "pair": 4,
+      "order": "memguard -> system_malloc"
+    },
+    {
+      "backend": "system_malloc",
+      "binary": "vnetd-system.exe",
+      "binary_sha256": "e46fb1d5157574b9e18d02e7c990e7ff4115f6c72ff2e6be7565d9a6867cb87b",
+      "requests": 4000,
+      "workers": 4,
+      "elapsed_seconds": 1.1092286,
+      "requests_per_second": 3606.1096873989727,
+      "latency_ns": {
+        "median": 982700,
+        "p95": 1866300,
+        "p99": 2304300
+      },
+      "initial_working_set_bytes": 7331840,
+      "peak_working_set_bytes": 8040448,
+      "log": "vnetd-system_malloc-ysn_i37_/vnetd.log",
+      "operation_counts": {
+        "network_list": 1336,
+        "network_get": 1332,
+        "endpoint_list": 1332
+      },
+      "logical_checksum": "73f46d1690bd52a12b4a1ab161f51b9f0794531a96d4d306ed517e94076954d1",
+      "pair": 4,
+      "order": "memguard -> system_malloc"
+    },
+    {
+      "backend": "system_malloc",
+      "binary": "vnetd-system.exe",
+      "binary_sha256": "e46fb1d5157574b9e18d02e7c990e7ff4115f6c72ff2e6be7565d9a6867cb87b",
+      "requests": 4000,
+      "workers": 4,
+      "elapsed_seconds": 1.1111478,
+      "requests_per_second": 3599.881131925024,
+      "latency_ns": {
+        "median": 986000,
+        "p95": 1880600,
+        "p99": 2389100
+      },
+      "initial_working_set_bytes": 7409664,
+      "peak_working_set_bytes": 8114176,
+      "log": "vnetd-system_malloc-wnsjzzj0/vnetd.log",
+      "operation_counts": {
+        "network_list": 1336,
+        "network_get": 1332,
+        "endpoint_list": 1332
+      },
+      "logical_checksum": "73f46d1690bd52a12b4a1ab161f51b9f0794531a96d4d306ed517e94076954d1",
+      "pair": 5,
+      "order": "system_malloc -> memguard"
+    },
+    {
+      "backend": "memguard",
+      "binary": "vnetd-memguard-performance.exe",
+      "binary_sha256": "ffb4e9bbbd06931079d45078ae567d4f7aa833713b7bc50ec139cfcfc8cc5114",
+      "requests": 4000,
+      "workers": 4,
+      "elapsed_seconds": 1.1413323,
+      "requests_per_second": 3504.676070238265,
+      "latency_ns": {
+        "median": 1038700,
+        "p95": 1853800,
+        "p99": 2358500
+      },
+      "initial_working_set_bytes": 16347136,
+      "peak_working_set_bytes": 17162240,
+      "log": "vnetd-memguard-ck6y8ixu/vnetd.log",
+      "operation_counts": {
+        "network_list": 1336,
+        "network_get": 1332,
+        "endpoint_list": 1332
+      },
+      "logical_checksum": "73f46d1690bd52a12b4a1ab161f51b9f0794531a96d4d306ed517e94076954d1",
+      "pair": 5,
+      "order": "system_malloc -> memguard"
+    }
+  ],
+  "memguard_native_library": {
+    "filename": "memguard.dll",
+    "sha256": "c3e7a0925056f330f831500e2f60fbc026f79c084a2cafe925117f81003b4432"
+  },
+  "source_revisions": {
+    "memguard": "bb3634c22ba7ff17e44c7219e26b1da7a5412cca",
+    "vnet": "200caf16b2a347992933782493a7bd72775bf198"
+  },
+  "vnet_diagnostic_patch_sha256": "3363ba57234076ca86b3e4ae53496bee5ebac6698ee60774a39ede546bbae48d"
+}
