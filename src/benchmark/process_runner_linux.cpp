@@ -184,12 +184,20 @@ WorkerLaunchResult launch_benchmark_worker(
     std::size_t error_received = 0;
     bool end_of_output = false;
     bool end_of_error = false;
+    bool child_reaped = false;
     const auto capture_error = [&] {
         if (child_diagnostic != nullptr) {
             child_diagnostic->assign(error_buffer.data(), error_received);
         }
     };
     for (;;) {
+        if (!child_reaped) {
+            if (!child.check_exit()) {
+                capture_error();
+                return Result::child_failed;
+            }
+            child_reaped = child.exited();
+        }
         if (!end_of_error) {
             const auto count = read(error_input.get(), error_buffer.data() + error_received,
                                     error_buffer.size() - error_received);
@@ -198,10 +206,6 @@ WorkerLaunchResult launch_benchmark_worker(
                     error_received + static_cast<std::size_t>(count));
             } else if (count == 0) end_of_error = true;
             else if (errno != EAGAIN && errno != EINTR) end_of_error = true;
-        }
-        if (!child.check_exit()) {
-            capture_error();
-            return Result::child_failed;
         }
         if (child.exited() && !child.succeeded()) {
             // Drain stderr after observing exit: waitpid can report exit before the
@@ -235,7 +239,7 @@ WorkerLaunchResult launch_benchmark_worker(
                 return Result::invalid_record;
             }
         }
-        if (end_of_output && end_of_error && child.exited()) break;
+        if (end_of_output && end_of_error && child_reaped) break;
         const auto now = std::chrono::steady_clock::now();
         if (now >= deadline) {
             if (child_diagnostic != nullptr) child_diagnostic->assign(error_buffer.data(), error_received);
