@@ -55,7 +55,7 @@ jobs:
       - name: Build diagnostic Performance-profile daemon
         working-directory: vnet
         run: |
-          git apply ../benchmarks/vnet/profile-performance-diagnostic.patch
+          git apply --unidiff-zero ../benchmarks/vnet/profile-performance-diagnostic.patch
           git diff --check
           cargo build --locked --release -p vnet-cli --bin vnetd --features vnet-cli/memguard
           cp target/release/vnetd ../out/vnetd-benchmark/vnetd-memguard-performance
@@ -183,7 +183,7 @@ jobs:
         working-directory: vnet
         shell: pwsh
         run: |
-          git apply ../benchmarks/vnet/profile-performance-diagnostic.patch
+          git apply --unidiff-zero ../benchmarks/vnet/profile-performance-diagnostic.patch
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git diff --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

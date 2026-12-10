@@ -1,6 +1,6 @@
 diff --git a/crates/cli/src/memguard_runtime.rs b/crates/cli/src/memguard_runtime.rs
 --- a/crates/cli/src/memguard_runtime.rs
 +++ b/crates/cli/src/memguard_runtime.rs
-@@ -18 +18 @@ pub fn initialize() -> anyhow::Result<()> {
+@@ -17 +17 @@
 -    let runtime = Runtime::new(Profile::Balanced)?;
 +    let runtime = Runtime::new(Profile::Performance)?;
