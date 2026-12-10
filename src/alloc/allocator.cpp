@@ -359,7 +359,8 @@ bool release_slot(AllocatorState& runtime,
                   const platform::FaultRegionKind prior_fault_kind,
                   const bool owning_shard_locked = false,
                   const std::size_t cache_lane = kThreadCacheLaneCount,
-                  const meta::AllocationRecord* const fast_release_record = nullptr) noexcept {
+                  const meta::AllocationRecord* const fast_release_record = nullptr,
+                  const bool defer_return_slot = false) noexcept {
     if (owner_index >= runtime.slots.size()) {
         return false;
     }
@@ -418,7 +419,7 @@ bool release_slot(AllocatorState& runtime,
         platform::emergency_report("MEMGUARD_FATAL: METADATA_CORRUPTION\n");
         platform::emergency_terminate(128 + SIGABRT);
     }
-    return_slot(runtime, owner_index);
+    if (!defer_return_slot) return_slot(runtime, owner_index);
     return true;
 }
 
@@ -454,14 +455,14 @@ bool evict_oldest(AllocatorState& runtime,
         return false;
     }
     const auto user_pointer = runtime.slots[entry.owner_index].user_pointer;
-    // Keep maintenance ownership until the head is reclaimed and popped. This
-    // preserves the reserved FIFO capacity for a caller admitting a new entry.
-    // Drop the shard before acquiring queue bookkeeping, and reacquire it only
-    // after popping so a reused slot can never be observed as the old head.
+    // Keep maintenance ownership until the head is popped. For Balanced, defer
+    // putting the released owner index on the free list until queue accounting
+    // is done, so no allocation can reuse it while the old head is still live.
     if (balanced_sharded && (!slot.leased || slot.user_pointer != user_pointer ||
                              slot.metadata_generation != entry.generation)) return false;
     if (!release_slot(runtime, entry.owner_index, user_pointer,
-                      platform::FaultRegionKind::quarantined, balanced_sharded)) {
+                      platform::FaultRegionKind::quarantined, balanced_sharded,
+                      kThreadCacheLaneCount, nullptr, balanced_sharded)) {
         return false;
     }
     {
@@ -475,7 +476,7 @@ bool evict_oldest(AllocatorState& runtime,
         --runtime.quarantine_count;
         runtime.quarantine_bytes -= entry.bytes;
     }
-    if (shard_lock.owns_lock()) shard_lock.unlock();
+    if (balanced_sharded) return_slot(runtime, entry.owner_index);
     return true;
 }
 
