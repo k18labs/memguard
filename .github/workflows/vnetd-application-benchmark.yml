@@ -24,6 +24,10 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
           rust-src-dir: vnet
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
       - name: Build Memguard shared library
         run: |
           cmake -S . -B out/build/vnetd-benchmark -G Ninja \
@@ -54,21 +58,28 @@ jobs:
           MEMGUARD_NATIVE_LIBRARY: ${{ github.workspace }}/out/memguard-install/lib/libmemguard.so
           MEMGUARD_BENCHMARK_RUNTIME: native-linux-github-hosted
         run: |
+          python3 -m unittest tests.scripts.test_benchmark_vnetd_api -v
           python3 scripts/benchmark_vnetd_api.py \
             --system-binary out/vnetd-benchmark/vnetd-system \
             --memguard-binary out/vnetd-benchmark/vnetd-memguard \
             --output out/vnetd-benchmark/results.json \
             --pairs 5 --workers 4 --requests-per-worker 1000
+          python3 scripts/benchmark_vnetd_api.py \
+            --system-binary out/vnetd-benchmark/vnetd-system \
+            --memguard-binary out/vnetd-benchmark/vnetd-memguard \
+            --output out/vnetd-benchmark/stateful-results.json \
+            --workload stateful-reads --networks 16 --endpoints-per-network 3 \
+            --pairs 5 --workers 4 --requests-per-worker 1000
           python3 - <<'PY'
-          import json, os, subprocess
+          import json, subprocess
           from pathlib import Path
-          path = Path("out/vnetd-benchmark/results.json")
-          result = json.loads(path.read_text())
-          result["source_revisions"] = {
-              "memguard": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-              "vnet": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd="vnet", text=True).strip(),
-          }
-          path.write_text(json.dumps(result, indent=2) + "\n")
+          for path in Path("out/vnetd-benchmark").glob("*.json"):
+              result = json.loads(path.read_text())
+              result["source_revisions"] = {
+                  "memguard": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+                  "vnet": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd="vnet", text=True).strip(),
+              }
+              path.write_text(json.dumps(result, indent=2) + "\n")
           PY
       - name: Prepare raw evidence without runtime secrets or state
         if: always()
@@ -80,7 +91,7 @@ jobs:
           destination = Path("out/vnetd-benchmark-artifact")
           destination.mkdir(parents=True, exist_ok=True)
           for path in source.rglob("*"):
-              if path.is_file() and (path.name == "results.json" or path.name == "vnetd.log"):
+              if path.is_file() and path.name in ("results.json", "stateful-results.json", "vnetd.log"):
                   target = destination / path.relative_to(source)
                   target.parent.mkdir(parents=True, exist_ok=True)
                   shutil.copy2(path, target)
@@ -92,4 +103,115 @@ jobs:
           name: vnetd-linux-x64-${{ github.run_id }}
           path: out/vnetd-benchmark-artifact/
           if-no-files-found: warn
+          retention-days: 90
+
+  vnetd-windows-x64:
+    name: Native Windows x64 vNET daemon
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - name: Checkout Memguard
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Checkout vNET benchmark source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: k18labs/vNET
+          ref: 200caf16b2a347992933782493a7bd72775bf198
+          path: vnet
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        with:
+          rust-src-dir: vnet
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Build and install Memguard shared library
+        shell: pwsh
+        run: |
+          cmake -S . -B out/build/vnetd-benchmark -A x64 `
+            -DBUILD_TESTING=OFF `
+            -DMEMGUARD_BUILD_TESTS=OFF `
+            -DMEMGUARD_BUILD_EXAMPLES=OFF `
+            -DCMAKE_INSTALL_PREFIX="$env:GITHUB_WORKSPACE/out/memguard-install"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build out/build/vnetd-benchmark --config Release --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --install out/build/vnetd-benchmark --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $libDir = "$env:GITHUB_WORKSPACE/out/memguard-install/lib"
+          $binDir = "$env:GITHUB_WORKSPACE/out/memguard-install/bin"
+          "MEMGUARD_LIB_DIR=$libDir" >> $env:GITHUB_ENV
+          "MEMGUARD_NATIVE_LIBRARY=$binDir/memguard.dll" >> $env:GITHUB_ENV
+          "RUSTFLAGS=-L native=$libDir" >> $env:GITHUB_ENV
+          $binDir >> $env:GITHUB_PATH
+      - name: Build system-allocator daemon
+        working-directory: vnet
+        shell: pwsh
+        run: |
+          cargo build --locked --release -p vnet-cli --bin vnetd
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force ../out/vnetd-benchmark | Out-Null
+          Copy-Item target/release/vnetd.exe ../out/vnetd-benchmark/vnetd-system.exe
+      - name: Build Memguard Balanced daemon
+        working-directory: vnet
+        shell: pwsh
+        run: |
+          cargo build --locked --release -p vnet-cli --bin vnetd --features vnet-cli/memguard
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item target/release/vnetd.exe ../out/vnetd-benchmark/vnetd-memguard.exe
+      - name: Run empty and stateful paired API measurements
+        shell: pwsh
+        env:
+          MEMGUARD_BENCHMARK_PROFILE: Balanced
+          MEMGUARD_BENCHMARK_RUNTIME: native-windows-github-hosted
+        run: |
+          python -m unittest tests.scripts.test_benchmark_vnetd_api -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/benchmark_vnetd_api.py `
+            --system-binary out/vnetd-benchmark/vnetd-system.exe `
+            --memguard-binary out/vnetd-benchmark/vnetd-memguard.exe `
+            --output out/vnetd-benchmark/results.json `
+            --pairs 5 --workers 4 --requests-per-worker 1000
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/benchmark_vnetd_api.py `
+            --system-binary out/vnetd-benchmark/vnetd-system.exe `
+            --memguard-binary out/vnetd-benchmark/vnetd-memguard.exe `
+            --output out/vnetd-benchmark/stateful-results.json `
+            --workload stateful-reads --networks 16 --endpoints-per-network 3 `
+            --pairs 5 --workers 4 --requests-per-worker 1000
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          @'
+          import json, subprocess
+          from pathlib import Path
+          for path in Path("out/vnetd-benchmark").glob("*.json"):
+              result = json.loads(path.read_text())
+              result["source_revisions"] = {
+                  "memguard": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+                  "vnet": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd="vnet", text=True).strip(),
+              }
+              path.write_text(json.dumps(result, indent=2) + "\n")
+          '@ | python -
+      - name: Prepare raw evidence without runtime secrets or state
+        if: always()
+        shell: pwsh
+        run: |
+          $source = "out/vnetd-benchmark"
+          $destination = "out/vnetd-benchmark-artifact"
+          New-Item -ItemType Directory -Force $destination | Out-Null
+          Get-ChildItem $source -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -in @("results.json", "stateful-results.json", "vnetd.log") } |
+            ForEach-Object {
+              $relative = [System.IO.Path]::GetRelativePath((Resolve-Path $source), $_.FullName)
+              $target = Join-Path $destination $relative
+              New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+              Copy-Item -LiteralPath $_.FullName -Destination $target
+            }
+      - name: Upload raw results and process logs
+        if: always() && hashFiles('out/vnetd-benchmark-artifact/**') != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: vnetd-windows-x64-${{ github.run_id }}
+          path: out/vnetd-benchmark-artifact/
+          if-no-files-found: error
           retention-days: 90
