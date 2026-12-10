@@ -2,7 +2,7 @@
 
 **Status:** candidate inventory for review; not a stable ABI baseline. The current `0.1.0` API remains pre-stable. This document does not freeze its declarations or authorize a `1.0.0` release.
 
-**Source inspected:** `include/memguard/memguard.h` at repository revision `05f015243a8b249a612aa198dc123cd96d79390b`.
+**Source inspected:** `include/memguard/memguard.h` at repository revision `0f7d269d907712db2f31c2b14c41ae41b5ad01ba`.
 
 ## Boundary
 
