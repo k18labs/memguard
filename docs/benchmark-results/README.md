@@ -11,6 +11,8 @@
 
 - [Fresh current-main rerun](2026-12-10-vnetd-stateful/README.md#fresh-current-main-rerun) — workflow 48644891474 retested the stateful Balanced workload and Performance diagnostic at Memguard `bb3634c`. Balanced paired ratios were 0.0417 / 0.0401 (Linux / Windows); diagnostic ratios were 0.922 / 0.963. Balanced initial deltas were +12.74 / +10.10 MiB and diagnostic deltas +9.79 / +8.60 MiB. Both profiles remain above the initial working-set goal, so release gates stay open.
 
+- [Latest current-main native rerun](2026-12-10-vnetd-current-main-540349e/README.md) — workflow 48656457423 tested the empty-state and populated stateful control-plane workloads on Linux and Windows. Balanced stateful throughput regressed to paired ratios of 0.0384 / 0.0281 (Linux / Windows), with +12.61 / +9.97 MiB initial working-set deltas. The diagnostic Performance control reached 0.8537 / 0.9540 but remained +9.89 / +8.61 MiB above system. Raw per-process JSON and logs are retained in the report folder; the gate remains open.
+
 ## Allocator studies
 
 - [Staged fragmentation process-residency evidence](2026-12-10-fragmentation-staged-residency/README.md) — seven native Linux and Windows x64 repeats across supported benchmark backends. It adds whole-process RSS before and at staged holes, while allocator-wide fragmentation remains unmeasured.
