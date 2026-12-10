@@ -12,7 +12,7 @@
 namespace memguard::benchmark {
 
 inline constexpr std::string_view kBenchmarkWorkerCommand = "--benchmark-worker";
-inline constexpr std::uint32_t kBenchmarkProtocolVersion = 3;
+inline constexpr std::uint32_t kBenchmarkProtocolVersion = 4;
 inline constexpr std::uint64_t kMaximumBenchmarkIterations = 1'000'000;
 inline constexpr std::uint64_t kMaximumBenchmarkThreads = 64;
 inline constexpr std::size_t kMaximumLatencySamples = 1024;
@@ -33,6 +33,8 @@ struct BenchmarkWorkerRecord {
     static constexpr std::uint32_t rss_before_available = 1;
     static constexpr std::uint32_t rss_after_available = 2;
     static constexpr std::uint32_t peak_rss_available = 4;
+    static constexpr std::uint32_t rss_before_staging_available = 8;
+    static constexpr std::uint32_t rss_at_staged_holes_available = 16;
 
     struct PayloadCapacitySample {
         std::uint32_t available{0};
@@ -54,6 +56,8 @@ struct BenchmarkWorkerRecord {
     std::uint64_t rss_before_bytes{0};
     std::uint64_t rss_after_bytes{0};
     std::uint64_t peak_rss_bytes{0};
+    std::uint64_t rss_before_staging_bytes{0};
+    std::uint64_t rss_at_staged_holes_bytes{0};
     AllocatorMemoryStats allocator_memory;
     std::uint64_t request_count{0};
     std::uint64_t allocation_count{0};
@@ -67,7 +71,7 @@ struct BenchmarkWorkerRecord {
 };
 
 static_assert(std::is_trivially_copyable_v<BenchmarkWorkerRecord>);
-static_assert(sizeof(BenchmarkWorkerRecord) == 8512);
+static_assert(sizeof(BenchmarkWorkerRecord) == 8528);
 
 [[nodiscard]] bool valid_worker_request(const BenchmarkWorkerRequest& request) noexcept;
 [[nodiscard]] bool sqlite_workload_available() noexcept;

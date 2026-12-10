@@ -4,7 +4,7 @@
 
 **Goal:** Extend `memguard benchmark` with deterministic application-style workloads and optional, process-isolated allocator comparisons while preserving the current dependency-free system/memguard behavior.
 
-**Status:** Implementation checklist complete on `main` at `c5a722d`. Hosted native CI validates Linux and Windows x86-64 and ARM64; remaining release-level gaps are recorded in [design coverage](../../design-coverage.md).
+**Status:** Original implementation checklist complete on `main` at `c5a722d`. Task 5 extends fragmentation evidence with staged process residency; Windows focused tests pass, while hosted Linux/Windows results remain pending.
 
 **Architecture:** Move benchmark execution behind a small adapter and worker boundary. The CLI parent launches one bounded child per allocator/workload/repeat, captures a fixed-size result record, and aggregates JSON; Linux replacement allocators are injected only into their worker child. Optional named-API allocators are detected locally and linked to the CLI only.
 
@@ -138,6 +138,17 @@
 - [x] Add Linux/Windows CI smoke tests for system/memguard pair, churn, and request-cache; timing values are never thresholds. Add an optional-adapter-off build check. Do not install alternative allocator dependencies in normal CI.
 - [x] Update README command/options and examples; mark benchmark comparisons as partially covered until alternative allocator results and representative application evidence exist. Update build-plan progress without claiming DESIGN.md targets are met.
 - [x] Run Linux and Windows Debug, Release, and sanitizer-compatible suites. Verify the CLI/shared allocator builds and links without optional allocators. Commit.
+
+### Task 5: Record resident memory at staged fragmentation holes
+
+**Files:** `src/benchmark/worker.hpp/.cpp`, `src/cli/main.cpp`, `tests/benchmark/worker_protocol_test.cpp`, `tests/cli/benchmark_schema.cmake`, benchmark evidence and README.
+
+- [x] Add a failing worker test requiring process RSS immediately before staging and after half the allocation population has been released.
+- [x] Extend the bounded worker record protocol and capture both snapshots without changing the timed probe loop or existing logical checksums.
+- [x] Serialize the staged process-resident values and signed delta per run for every allocator; use `null` when the host cannot report them. Keep Memguard-only span counters separately named.
+- [x] Verify JSON schema and matched request/allocation counts and checksums across system and Memguard on Windows; optional-backend cross-host runs remain pending.
+- [ ] Run the native Linux and Windows allocator studies; publish raw results, paired deltas, and limitations. Keep allocator-wide fragmentation gate open unless the measure supports that claim.
+- [ ] Run focused tests and supported Linux/Windows CI; commit.
 
 ## Verification
 

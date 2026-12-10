@@ -227,6 +227,29 @@ void print_payload_capacity_sample(
            << (sample.usable_payload_bytes - sample.requested_bytes) << '}';
 }
 
+void print_staged_process_residency(std::ostream& output,
+                                    const benchmark::BenchmarkWorkerRecord& record) {
+    const bool before_available =
+        (record.memory_flags & benchmark::BenchmarkWorkerRecord::rss_before_staging_available) != 0;
+    const bool holes_available =
+        (record.memory_flags & benchmark::BenchmarkWorkerRecord::rss_at_staged_holes_available) != 0;
+    output << "{\"resident_before_staging_bytes\":";
+    if (before_available) output << record.rss_before_staging_bytes;
+    else output << "null";
+    output << ",\"resident_at_staged_holes_bytes\":";
+    if (holes_available) output << record.rss_at_staged_holes_bytes;
+    else output << "null";
+    output << ",\"resident_delta_bytes\":";
+    if (!before_available || !holes_available) {
+        output << "null";
+    } else if (record.rss_at_staged_holes_bytes >= record.rss_before_staging_bytes) {
+        output << record.rss_at_staged_holes_bytes - record.rss_before_staging_bytes;
+    } else {
+        output << '-' << record.rss_before_staging_bytes - record.rss_at_staged_holes_bytes;
+    }
+    output << '}';
+}
+
 void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdapter& allocator,
                             const bool churn, const bool request_cache, const bool route_index,
                             const bool fragmentation, const bool sqlite,
@@ -285,6 +308,8 @@ void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdap
         print_fragmentation_stage(output, median_run->allocator_fragmentation_stage);
         output << ",\"payload_capacity_slack_sample\":";
         print_payload_capacity_sample(output, median_run->payload_capacity_sample);
+        output << ",\"staged_process_residency\":";
+        print_staged_process_residency(output, *median_run);
     }
     output << ",\"runs\":[";
     for (std::size_t index = 0; index < runs.size(); ++index) {
@@ -305,6 +330,8 @@ void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdap
             print_fragmentation_stage(output, run.allocator_fragmentation_stage);
             output << ",\"payload_capacity_slack_sample\":";
             print_payload_capacity_sample(output, run.payload_capacity_sample);
+            output << ",\"staged_process_residency\":";
+            print_staged_process_residency(output, run);
         }
         output << ",\"process_memory\":";
         print_process_memory(output, run.memory_flags, run.rss_before_bytes, run.rss_after_bytes, run.peak_rss_bytes);

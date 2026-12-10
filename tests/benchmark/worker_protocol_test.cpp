@@ -192,6 +192,10 @@ int main(const int argc, char** const argv) {
     ok &= check(launch_benchmark_worker(cli, request, 15s, {}, &record) == Result::success &&
                     record.allocator_fragmentation_stage.available == 1 &&
                     record.allocator_fragmentation_stage.live_allocations == 256 &&
+                    (record.memory_flags & BenchmarkWorkerRecord::rss_before_staging_available) != 0 &&
+                    (record.memory_flags & BenchmarkWorkerRecord::rss_at_staged_holes_available) != 0 &&
+                    record.rss_before_staging_bytes != 0 &&
+                    record.rss_at_staged_holes_bytes != 0 &&
                     record.payload_capacity_sample.available == 1 &&
                     record.payload_capacity_sample.allocation_count == kFragmentationPopulation &&
                     record.payload_capacity_sample.usable_payload_bytes >=
@@ -201,11 +205,23 @@ int main(const int argc, char** const argv) {
     ok &= check(launch_benchmark_worker(cli, request, 15s, {}, &record) == Result::success &&
                     record.allocator_fragmentation_stage.available == 1 &&
                     record.allocator_fragmentation_stage.live_allocations == 256 &&
+                    (record.memory_flags & BenchmarkWorkerRecord::rss_before_staging_available) != 0 &&
+                    (record.memory_flags & BenchmarkWorkerRecord::rss_at_staged_holes_available) != 0 &&
+                    record.rss_before_staging_bytes != 0 &&
+                    record.rss_at_staged_holes_bytes != 0 &&
                     record.payload_capacity_sample.available == 1 &&
                     record.payload_capacity_sample.allocation_count == kFragmentationPopulation &&
                     record.payload_capacity_sample.usable_payload_bytes >=
                         record.payload_capacity_sample.requested_bytes,
                 "measure staged fragmentation and post-timing payload capacity with balanced profile");
+    request.allocator = "system_malloc";
+    ok &= check(launch_benchmark_worker(cli, request, 15s, {}, &record) == Result::success &&
+                    (record.memory_flags & BenchmarkWorkerRecord::rss_before_staging_available) != 0 &&
+                    (record.memory_flags & BenchmarkWorkerRecord::rss_at_staged_holes_available) != 0 &&
+                    record.rss_before_staging_bytes != 0 &&
+                    record.rss_at_staged_holes_bytes != 0 &&
+                    record.allocator_fragmentation_stage.available == 0,
+                "measure comparable process residency at staged holes for system allocation");
     if (sqlite_workload_available()) {
         request.workload = "sqlite";
         request.allocator = "system_malloc";

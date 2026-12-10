@@ -81,6 +81,7 @@ bool measure_fragmentation(const BenchmarkWorkerRequest& request,
                            BenchmarkWorkerRecord* const record) {
     std::array<Allocation, kFragmentationPopulation> population{};
     PopulationCleanup cleanup{adapter, population};
+    const auto rss_before_staging = cli::process_memory_snapshot();
     const auto start = Clock::now();
     std::uint64_t allocation_count = 0;
     for (std::size_t index = 0; index < population.size(); ++index) {
@@ -97,6 +98,15 @@ bool measure_fragmentation(const BenchmarkWorkerRequest& request,
     for (std::size_t index = 1; index < population.size(); index += 2) {
         if (!deallocate(adapter, population[index])) return false;
         population[index] = {};
+    }
+    const auto rss_at_staged_holes = cli::process_memory_snapshot();
+    if (rss_before_staging.available) {
+        record->memory_flags |= BenchmarkWorkerRecord::rss_before_staging_available;
+        record->rss_before_staging_bytes = rss_before_staging.resident_bytes;
+    }
+    if (rss_at_staged_holes.available) {
+        record->memory_flags |= BenchmarkWorkerRecord::rss_at_staged_holes_available;
+        record->rss_at_staged_holes_bytes = rss_at_staged_holes.resident_bytes;
     }
 
     const std::size_t samples_wanted = std::min<std::size_t>(
@@ -383,7 +393,9 @@ bool sqlite_workload_available() noexcept {
 bool valid_worker_record(const BenchmarkWorkerRequest& request,
                          const BenchmarkWorkerRecord& record) noexcept {
     constexpr auto known_memory_flags = BenchmarkWorkerRecord::rss_before_available |
-        BenchmarkWorkerRecord::rss_after_available | BenchmarkWorkerRecord::peak_rss_available;
+        BenchmarkWorkerRecord::rss_after_available | BenchmarkWorkerRecord::peak_rss_available |
+        BenchmarkWorkerRecord::rss_before_staging_available |
+        BenchmarkWorkerRecord::rss_at_staged_holes_available;
     if (record.protocol_version != request.protocol_version || record.record_size != sizeof(record) ||
         record.status != 0 || (record.memory_flags & ~known_memory_flags) != 0 ||
         record.elapsed_ns == 0 || record.operations != request.iterations * request.threads ||
@@ -413,7 +425,15 @@ bool valid_worker_record(const BenchmarkWorkerRequest& request,
                 capacity.usable_payload_bytes >= capacity.requested_bytes))
             : (capacity.available == 0 && capacity.allocation_count == 0 &&
                capacity.requested_bytes == 0 && capacity.usable_payload_bytes == 0));
-    return logical_counts_valid && fragmentation_snapshot_valid && capacity_sample_valid &&
+    const bool staged_rss_valid = request.workload == "fragmentation"
+        ? (((record.memory_flags & BenchmarkWorkerRecord::rss_before_staging_available) == 0 ||
+            record.rss_before_staging_bytes != 0) &&
+           ((record.memory_flags & BenchmarkWorkerRecord::rss_at_staged_holes_available) == 0 ||
+            record.rss_at_staged_holes_bytes != 0))
+        : ((record.memory_flags & (BenchmarkWorkerRecord::rss_before_staging_available |
+                                   BenchmarkWorkerRecord::rss_at_staged_holes_available)) == 0 &&
+           record.rss_before_staging_bytes == 0 && record.rss_at_staged_holes_bytes == 0);
+    return logical_counts_valid && fragmentation_snapshot_valid && capacity_sample_valid && staged_rss_valid &&
         std::is_sorted(samples, samples + record.sample_count) &&
         record.p50_ns == latency_percentile(samples, record.sample_count, 50) &&
         record.p95_ns == latency_percentile(samples, record.sample_count, 95) &&
