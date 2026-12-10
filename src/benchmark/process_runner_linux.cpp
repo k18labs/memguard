@@ -92,6 +92,7 @@ public:
 
     bool exited() const { return reaped_; }
     bool succeeded() const { return WIFEXITED(status_) && WEXITSTATUS(status_) == 0; }
+    int exit_code() const { return WIFEXITED(status_) ? WEXITSTATUS(status_) : -1; }
 
 private:
     pid_t pid_;
@@ -218,6 +219,9 @@ WorkerLaunchResult launch_benchmark_worker(
                 else end_of_error = true;
             }
             capture_error();
+            if (child_diagnostic != nullptr && error_received == 0) {
+                *child_diagnostic = "worker exit code " + std::to_string(child.exit_code());
+            }
             return Result::child_failed;
         }
         if (!end_of_output) {
