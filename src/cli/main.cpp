@@ -440,11 +440,15 @@ int run_benchmark(const std::size_t iterations, const std::size_t repeats,
             }
             environment = std::span(environment_overrides).first(environment_override_count);
 #endif
+            std::string child_diagnostic;
             const auto launched = benchmark::launch_benchmark_worker(
-                executable, request, std::chrono::seconds(120), environment, &results[backend][run]);
+                executable, request, std::chrono::seconds(120), environment,
+                &results[backend][run], &child_diagnostic);
             if (launched != benchmark::WorkerLaunchResult::success) {
                 std::cerr << "benchmark: " << request.allocator << " run " << run + 1
-                          << ": " << worker_error(launched) << '\n';
+                          << ": " << worker_error(launched);
+                if (!child_diagnostic.empty()) std::cerr << ": " << child_diagnostic;
+                std::cerr << '\n';
                 return 1;
             }
         }

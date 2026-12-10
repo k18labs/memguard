@@ -38,6 +38,7 @@ int child_mode() {
         if (preload_marker == nullptr || std::string_view(preload_marker) != "loaded") return 4;
     }
     if (mode == "timeout") std::this_thread::sleep_for(15s);
+    if (mode == "failure") std::fputs("worker fixture failure detail\n", stderr);
     if (mode == "terminate") {
         // End the fixture without invoking a Debug CRT assertion dialog or writing a record.
 #ifdef _WIN32
@@ -171,7 +172,12 @@ int main(const int argc, char** const argv) {
     ok &= check(run("invalid-native-stats") == Result::invalid_record, "reject native stats on non-fragmentation request");
     ok &= check(run("truncated") == Result::invalid_record, "reject truncated record");
     ok &= check(run("excess") == Result::invalid_record, "bound output from noisy child");
-    ok &= check(run("failure") == Result::child_failed, "require zero exit status");
+    std::string child_diagnostic;
+    ok &= check(launch_benchmark_worker(fixture, request, 5s,
+                    std::array<EnvironmentOverride, 1>{{{"MEMGUARD_BENCH_TEST_MODE", "failure"}}},
+                    &record, &child_diagnostic) == Result::child_failed &&
+                    child_diagnostic.find("worker fixture failure detail") != std::string::npos,
+                "capture bounded stderr when worker exits unsuccessfully");
     ok &= check(run("terminate") == Result::child_failed, "reject abnormal termination");
     ok &= check(run("timeout", 100ms) == Result::timed_out, "terminate timed-out child");
     ok &= check(launch_benchmark_worker(fixture / "missing", request, 1s, {}, &record) ==
