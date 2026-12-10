@@ -11,6 +11,7 @@
 
 ## Allocator studies
 
+- [Staged fragmentation process-residency evidence](2026-12-10-fragmentation-staged-residency/README.md) — seven native Linux and Windows x64 repeats across supported benchmark backends. It adds whole-process RSS before and at staged holes, while allocator-wide fragmentation remains unmeasured.
 - [Latest native Linux and Windows x86-64 study](2026-12-09-ci-483828/README.md)
 - [Earlier native allocator studies](2026-12-09-ci-48356069094/README.md) and [run 48342339092](2026-12-09-ci-48342339092/README.md)
 - [WSL2 scaling baseline](2026-12-09-local-wsl-pair-scaling/README.md)

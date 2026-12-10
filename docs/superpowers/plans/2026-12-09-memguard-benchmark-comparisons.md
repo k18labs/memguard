@@ -4,7 +4,7 @@
 
 **Goal:** Extend `memguard benchmark` with deterministic application-style workloads and optional, process-isolated allocator comparisons while preserving the current dependency-free system/memguard behavior.
 
-**Status:** Original implementation checklist complete on `main` at `c5a722d`. Task 5 extends fragmentation evidence with staged process residency; Windows focused tests pass, while hosted Linux/Windows results remain pending.
+**Status:** Original implementation checklist complete on `main` at `c5a722d`. Task 5 adds staged process-residency evidence and has passed native Linux/Windows CI and benchmark runs; results are published in the benchmark evidence index.
 
 **Architecture:** Move benchmark execution behind a small adapter and worker boundary. The CLI parent launches one bounded child per allocator/workload/repeat, captures a fixed-size result record, and aggregates JSON; Linux replacement allocators are injected only into their worker child. Optional named-API allocators are detected locally and linked to the CLI only.
 
@@ -147,8 +147,8 @@
 - [x] Extend the bounded worker record protocol and capture both snapshots without changing the timed probe loop or existing logical checksums.
 - [x] Serialize the staged process-resident values and signed delta per run for every allocator; use `null` when the host cannot report them. Keep Memguard-only span counters separately named.
 - [x] Verify JSON schema and matched request/allocation counts and checksums across system and Memguard on Windows; optional-backend cross-host runs remain pending.
-- [ ] Run the native Linux and Windows allocator studies; publish raw results, paired deltas, and limitations. Keep allocator-wide fragmentation gate open unless the measure supports that claim.
-- [ ] Run focused tests and supported Linux/Windows CI; commit.
+- [x] Run the native Linux and Windows allocator studies; publish raw results, paired deltas, and limitations. Keep allocator-wide fragmentation gate open because this process-level measure is not an allocator-internal fragmentation counter.
+- [x] Run focused tests and supported Linux/Windows CI; commit.
 
 ## Verification
 

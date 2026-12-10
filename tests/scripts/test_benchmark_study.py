@@ -240,6 +240,27 @@ class BenchmarkStudyValidationTests(unittest.TestCase):
         self.assertEqual(summary["rows"][0]["payload_capacity_slack_bytes_median"], 32)
         self.assertIn("Payload slack bytes", text)
 
+    def test_summary_includes_staged_process_residency(self):
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            benchmark_study._write_summary(Path(temporary_directory), [{
+                "workload": "fragmentation", "threads": 1, "result": {"results": [{
+                    "allocator": "system_malloc", "protection_profile": None, "runs": [
+                        {"fragmentation_probes_per_second": 10.0,
+                         "staged_process_residency": {"resident_delta_bytes": value},
+                         "process_memory": {}, "allocator_memory": {}}
+                        for value in (300, -100, 100)
+                    ],
+                }]},
+            }], "Linux")
+            summary = json.loads((Path(temporary_directory) / "summary.json").read_text())
+            text = (Path(temporary_directory) / "summary.md").read_text()
+        self.assertEqual(summary["rows"][0]["staged_process_residency_available_repeats"], 3)
+        self.assertEqual(summary["rows"][0]["staged_process_resident_delta_bytes_median"], 100)
+        self.assertIn("Staged process RSS Δ (MiB)", text)
+
     def test_summary_reports_cache_on_off_throughput_ratio(self):
         import json
         import tempfile

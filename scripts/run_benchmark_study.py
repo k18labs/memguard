@@ -293,6 +293,11 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
                 run.get("payload_capacity_slack_sample") for run in runs
                 if isinstance(run.get("payload_capacity_slack_sample"), dict)
             ]
+            staged_residency_deltas = [
+                run["staged_process_residency"]["resident_delta_bytes"] for run in runs
+                if isinstance(run.get("staged_process_residency"), dict) and
+                isinstance(run["staged_process_residency"].get("resident_delta_bytes"), (int, float))
+            ]
             row = {
                 "workload": scenario["workload"],
                 "threads": scenario["threads"],
@@ -320,6 +325,9 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
                     runs, "allocator_fragmentation_at_staged_holes", "span_largest_free_range_bytes"),
                 "allocator_fragmentation_stage_fragmented_free_bytes_median": _median_run_metric(
                     runs, "allocator_fragmentation_at_staged_holes", "span_fragmented_free_bytes"),
+                "staged_process_residency_available_repeats": len(staged_residency_deltas),
+                "staged_process_resident_delta_bytes_median": statistics.median(staged_residency_deltas)
+                    if staged_residency_deltas else None,
                 "payload_capacity_slack_sample_available_repeats": len(payload_capacity_samples),
                 "payload_capacity_requested_bytes_median": statistics.median(
                     [sample["requested_bytes"] for sample in payload_capacity_samples]
@@ -367,8 +375,8 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
         f"# Native {system} allocator benchmark study", "",
         "Repeated timings are informational. Dispersion is shown for each backend and is not a pass/fail threshold.",
         "All scenarios used the same iteration count and deterministic workload for every allocator.", "",
-        "| Workload | Workers | Allocator | Profile | Median ops/s | vs system | vs uncached memguard | p50/p95/p99 ns | Peak RSS MiB | Reserved MiB | After-run fragmented MiB | Staged fragmented MiB | Staged largest range MiB | Payload slack bytes | Max/min | CV |",
-        "|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Workload | Workers | Allocator | Profile | Median ops/s | vs system | vs uncached memguard | p50/p95/p99 ns | Peak RSS MiB | Staged process RSS Δ (MiB) | Reserved MiB | After-run fragmented MiB | Staged fragmented MiB | Staged largest range MiB | Payload slack bytes | Max/min | CV |",
+        "|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for row in summary_rows:
         ratio = row["throughput_ratio_vs_system_malloc"]
@@ -383,6 +391,7 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
         lines.append(
             f"| {row['workload']} | {row['threads']} | {row['allocator']} | {row['protection_profile'] or 'n/a'} | {row['median_per_second']:.2f} | "
             f"{ratio_display} | {cache_ratio_display} | {latency_display} | {memory_display('process_peak_rss_bytes_median')} | "
+            f"{memory_display('staged_process_resident_delta_bytes_median')} | "
             f"{memory_display('allocator_reserved_virtual_bytes_median')} | "
             f"{memory_display('allocator_fragmented_free_bytes_median')} | "
             f"{memory_display('allocator_fragmentation_stage_fragmented_free_bytes_median')} | "
@@ -394,6 +403,7 @@ def _write_summary(output_dir: Path, scenarios: list[dict[str, Any]], system: st
     lines.extend(["", "`protection_profile` in raw results identifies the memguard profile used. `memguard` and `memguard_thread_cache` use Performance; `memguard_balanced` uses Balanced with the same disabled diagnostic collection. Platform and optional allocator backends have no equivalent protection profile. For `fragmentation`, staged span counters are sampled while alternating allocations remain live. The after-run counters are sampled after cleanup. These allocator-internal values are available only for memguard and memguard_thread_cache and memguard_balanced; other allocators report `null`. The payload-capacity slack sample is measured after the timed run over 512 varied requests and reports usable payload bytes minus requested bytes. Usable payload excludes allocator metadata, redzones, and inaccessible guard pages; allocations with redzones expose only their requested bytes as usable. This is request-size-class slack, not allocator-wide fragmentation or reserved-space overhead. A backend reports `n/a` when its native usable-size query is unavailable. The `vs uncached memguard` column compares the cached backend with the uncached Performance profile under the same workload. Process peak RSS is reported separately and is not an allocator fragmentation measure.",
                   "Raw per-scenario benchmark JSON is in `raw/`. Host, compiler, package and allocator metadata is in `metadata.json`.",
                   "These measurements do not establish DESIGN.md performance targets or general allocator rankings.", ""])
+    lines.append("Staged process RSS delta is whole-process resident memory after 512 varied allocations are staged and half are released, minus the resident baseline before staging. It includes runtime, library, allocator metadata, and resident pages; it is not an allocator-internal fragmentation counter.")
     (output_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")
 
 
