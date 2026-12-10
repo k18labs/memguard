@@ -192,10 +192,7 @@ WorkerLaunchResult launch_benchmark_worker(
     };
     for (;;) {
         if (!child_reaped) {
-            if (!child.check_exit()) {
-                capture_error();
-                return Result::child_failed;
-            }
+            if (!child.check_exit()) return Result::child_failed;
             child_reaped = child.exited();
         }
         if (!end_of_error) {
@@ -207,7 +204,7 @@ WorkerLaunchResult launch_benchmark_worker(
             } else if (count == 0) end_of_error = true;
             else if (errno != EAGAIN && errno != EINTR) end_of_error = true;
         }
-        if (child.exited() && !child.succeeded()) {
+        if (child_reaped && !child.succeeded()) {
             // Drain stderr after observing exit: waitpid can report exit before the
             // child's final buffered diagnostic has been read from the pipe.
             while (!end_of_error) {
