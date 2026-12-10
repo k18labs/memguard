@@ -1,12 +1,6 @@
 diff --git a/crates/cli/src/memguard_runtime.rs b/crates/cli/src/memguard_runtime.rs
 --- a/crates/cli/src/memguard_runtime.rs
 +++ b/crates/cli/src/memguard_runtime.rs
-@@ -15,7 +15,7 @@ static RUNTIME: OnceLock<Runtime> = OnceLock::new();
- 
- pub fn initialize() -> anyhow::Result<()> {
+@@ -18 +18 @@ pub fn initialize() -> anyhow::Result<()> {
 -    let runtime = Runtime::new(Profile::Balanced)?;
 +    let runtime = Runtime::new(Profile::Performance)?;
-     RUNTIME
-         .set(runtime)
-         .map_err(|_| anyhow::anyhow!("Memguard runtime was already initialized"))
- }
