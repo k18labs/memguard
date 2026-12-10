@@ -61,5 +61,5 @@
 ### Task 4: Review and land
 
 - [x] Review the complete diff for metric naming, optional API failure behavior, protocol consistency, and privacy/path leakage.
-- [x] Run `git diff --check`, Python script tests, full local Windows Debug CTest, and focused optional-backend Linux CTest. Hosted Linux/Windows x64/ARM64 matrix and CodeQL passed for PR #10; merge-triggered main runs 48654567308 and 48654567024 were pending at the time of this update.
+- [x] Run `git diff --check`, Python script tests, full local Windows Debug CTest, and focused optional-backend Linux CTest. Hosted Linux/Windows x64/ARM64 matrix and CodeQL passed for PR #10 and on merge commit `1d1e1f1` (main CI run 48654567308; CodeQL run 48654567024).
 - [x] Commit the implementation and evidence update in `1d1e1f1` (PR #10).
