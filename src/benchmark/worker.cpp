@@ -145,6 +145,10 @@ bool measure_fragmentation(const BenchmarkWorkerRequest& request,
             1099511628211ULL;
     }
     if (adapter.snapshot != nullptr && !adapter.snapshot(&record->allocator_fragmentation_stage)) return false;
+    if (adapter.native_snapshot != nullptr &&
+        !adapter.native_snapshot(&record->allocator_native_stats_at_staged_holes)) {
+        record->allocator_native_stats_at_staged_holes = {};
+    }
 
     for (std::size_t index = 0; index < population.size(); index += 2) {
         if (!deallocate(adapter, population[index])) return false;
@@ -416,6 +420,33 @@ bool valid_worker_record(const BenchmarkWorkerRequest& request,
                   record.allocator_fragmentation_stage.live_allocations == kFragmentationPopulation / 2 &&
                   record.allocator_fragmentation_stage.live_bytes != 0
             : record.allocator_fragmentation_stage.available == 0);
+    const auto& native = record.allocator_native_stats_at_staged_holes;
+    const bool native_valid = [&] {
+        const auto zero_values_after = [&](const std::uint32_t first) {
+            const std::uint64_t values[]{native.value0, native.value1, native.value2, native.value3, native.value4};
+            for (std::uint32_t index = first; index < 5; ++index) if (values[index] != 0) return false;
+            return true;
+        };
+        if (request.workload != "fragmentation") return native.backend == AllocatorNativeBackend::none && native.available_fields == 0 && zero_values_after(0);
+        if (native.backend == AllocatorNativeBackend::none) return native.available_fields == 0 && zero_values_after(0);
+        const auto valid_fields = native.backend == AllocatorNativeBackend::mimalloc ? 15U :
+            native.backend == AllocatorNativeBackend::jemalloc ? 31U : 0U;
+        if (valid_fields == 0 || (native.available_fields & ~valid_fields) != 0) return false;
+        const std::uint32_t count = native.backend == AllocatorNativeBackend::mimalloc ? 4U : 5U;
+        if ((native.available_fields == 0 && (native.value0 != 0 || native.value1 != 0 || native.value2 != 0 || native.value3 != 0 || native.value4 != 0))) return false;
+        if (native.backend == AllocatorNativeBackend::mimalloc &&
+            (((native.available_fields & AllocatorNativeStats::malloc_normal_available) == 0 && native.value0 != 0) ||
+             ((native.available_fields & AllocatorNativeStats::malloc_huge_available) == 0 && native.value1 != 0) ||
+             ((native.available_fields & AllocatorNativeStats::reserved_available) == 0 && native.value2 != 0) ||
+             ((native.available_fields & AllocatorNativeStats::committed_available) == 0 && native.value3 != 0))) return false;
+        if (native.backend == AllocatorNativeBackend::jemalloc &&
+            (((native.available_fields & AllocatorNativeStats::allocated_available) == 0 && native.value0 != 0) ||
+             ((native.available_fields & AllocatorNativeStats::active_available) == 0 && native.value1 != 0) ||
+             ((native.available_fields & AllocatorNativeStats::resident_available) == 0 && native.value2 != 0) ||
+             ((native.available_fields & AllocatorNativeStats::mapped_available) == 0 && native.value3 != 0) ||
+             ((native.available_fields & AllocatorNativeStats::retained_available) == 0 && native.value4 != 0))) return false;
+        return zero_values_after(count);
+    }();
     const auto& capacity = record.payload_capacity_sample;
     const bool capacity_sample_valid = capacity.available <= 1 &&
         (request.workload == "fragmentation"
@@ -433,7 +464,7 @@ bool valid_worker_record(const BenchmarkWorkerRequest& request,
         : ((record.memory_flags & (BenchmarkWorkerRecord::rss_before_staging_available |
                                    BenchmarkWorkerRecord::rss_at_staged_holes_available)) == 0 &&
            record.rss_before_staging_bytes == 0 && record.rss_at_staged_holes_bytes == 0);
-    return logical_counts_valid && fragmentation_snapshot_valid && capacity_sample_valid && staged_rss_valid &&
+    return logical_counts_valid && fragmentation_snapshot_valid && native_valid && capacity_sample_valid && staged_rss_valid &&
         std::is_sorted(samples, samples + record.sample_count) &&
         record.p50_ns == latency_percentile(samples, record.sample_count, 50) &&
         record.p95_ns == latency_percentile(samples, record.sample_count, 95) &&

@@ -173,19 +173,19 @@ bool memguard_shutdown(AllocatorMemoryStats* const statistics) noexcept {
 }
 
 constexpr AllocatorAdapter kAdapters[]{
-    {"system_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown, nullptr, system_reallocate, {}, system_usable_payload_capacity},
-    {"memguard", memguard_version, memguard_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "performance", memguard_usable_payload_capacity},
-    {"memguard_thread_cache", memguard_version, memguard_thread_cache_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "performance", memguard_usable_payload_capacity},
-    {"memguard_balanced", memguard_version, memguard_balanced_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "balanced", memguard_usable_payload_capacity},
+    {"system_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown, nullptr, system_reallocate, {}, system_usable_payload_capacity, nullptr},
+    {"memguard", memguard_version, memguard_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "performance", memguard_usable_payload_capacity, nullptr},
+    {"memguard_thread_cache", memguard_version, memguard_thread_cache_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "performance", memguard_usable_payload_capacity, nullptr},
+    {"memguard_balanced", memguard_version, memguard_balanced_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "balanced", memguard_usable_payload_capacity, nullptr},
 };
 #if defined(__linux__)
 // These worker-only adapter records call malloc/free after the selected replacement is preloaded.
 constexpr AllocatorAdapter kScudoAdapter{
     "scudo", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown,
-    nullptr, system_reallocate};
+    nullptr, system_reallocate, {}, nullptr, nullptr};
 constexpr AllocatorAdapter kHardenedMallocAdapter{
     "hardened_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown,
-    nullptr, system_reallocate};
+    nullptr, system_reallocate, {}, nullptr, nullptr};
 #endif
 
 } // namespace

@@ -214,6 +214,35 @@ void print_fragmentation_stage(std::ostream& output, const benchmark::AllocatorM
            << ",\"reserved_virtual_bytes\":" << statistics.reserved_virtual_bytes << '}';
 }
 
+void print_native_allocator_stats(std::ostream& output, const benchmark::AllocatorNativeStats& stats) {
+    if (stats.backend == benchmark::AllocatorNativeBackend::none) { output << "null"; return; }
+    const auto value = [&](const std::uint32_t bit, const std::uint64_t number) {
+        if ((stats.available_fields & bit) == 0) output << "null";
+        else output << number;
+    };
+    if (stats.backend == benchmark::AllocatorNativeBackend::mimalloc) {
+        output << "{\"backend\":\"mimalloc\",\"malloc_normal_current_bytes\":";
+        value(benchmark::AllocatorNativeStats::malloc_normal_available, stats.value0);
+        output << ",\"malloc_huge_current_bytes\":";
+        value(benchmark::AllocatorNativeStats::malloc_huge_available, stats.value1);
+        output << ",\"reserved_current_bytes\":";
+        value(benchmark::AllocatorNativeStats::reserved_available, stats.value2);
+        output << ",\"committed_current_bytes\":";
+        value(benchmark::AllocatorNativeStats::committed_available, stats.value3);
+    } else {
+        output << "{\"backend\":\"jemalloc\",\"stats_allocated_bytes\":";
+        value(benchmark::AllocatorNativeStats::allocated_available, stats.value0);
+        output << ",\"stats_active_bytes\":";
+        value(benchmark::AllocatorNativeStats::active_available, stats.value1);
+        output << ",\"stats_resident_bytes\":";
+        value(benchmark::AllocatorNativeStats::resident_available, stats.value2);
+        output << ",\"stats_mapped_bytes\":";
+        value(benchmark::AllocatorNativeStats::mapped_available, stats.value3);
+        output << ",\"stats_retained_bytes\":";
+        value(benchmark::AllocatorNativeStats::retained_available, stats.value4);
+    }
+    output << '}';
+}
 void print_payload_capacity_sample(
     std::ostream& output, const benchmark::BenchmarkWorkerRecord::PayloadCapacitySample& sample) {
     if (sample.available == 0) {
@@ -306,6 +335,8 @@ void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdap
     if (fragmentation) {
         output << ",\"allocator_fragmentation_at_staged_holes\":";
         print_fragmentation_stage(output, median_run->allocator_fragmentation_stage);
+        output << ",\"allocator_native_stats_at_staged_holes\":";
+        print_native_allocator_stats(output, median_run->allocator_native_stats_at_staged_holes);
         output << ",\"payload_capacity_slack_sample\":";
         print_payload_capacity_sample(output, median_run->payload_capacity_sample);
         output << ",\"staged_process_residency\":";
@@ -328,6 +359,8 @@ void print_benchmark_result(std::ostream& output, const benchmark::AllocatorAdap
         if (fragmentation) {
             output << ",\"allocator_fragmentation_at_staged_holes\":";
             print_fragmentation_stage(output, run.allocator_fragmentation_stage);
+            output << ",\"allocator_native_stats_at_staged_holes\":";
+            print_native_allocator_stats(output, run.allocator_native_stats_at_staged_holes);
             output << ",\"payload_capacity_slack_sample\":";
             print_payload_capacity_sample(output, run.payload_capacity_sample);
             output << ",\"staged_process_residency\":";

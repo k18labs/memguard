@@ -76,6 +76,15 @@ bool check_adapter(const memguard::benchmark::AllocatorAdapter& adapter) {
             ok &= check(adapter.deallocate(resized, 257, alignment), "resized allocation frees through adapter");
         }
     }
+    if (adapter.native_snapshot != nullptr) {
+        AllocatorNativeStats native{};
+        ok &= check(adapter.native_snapshot(&native), "native snapshot query completes without changing adapter operation");
+        const bool unavailable = native.backend == AllocatorNativeBackend::none && native.available_fields == 0;
+        const auto expected = adapter.id == "mimalloc" ? AllocatorNativeBackend::mimalloc : AllocatorNativeBackend::jemalloc;
+        ok &= check(unavailable || native.backend == expected, "native snapshot is tagged or explicitly unavailable");
+        ok &= check((native.available_fields & ~(expected == AllocatorNativeBackend::mimalloc ? 15U : 31U)) == 0,
+                    "native snapshot exposes only known availability bits");
+    }
     AllocatorMemoryStats statistics{};
     ok &= check(adapter.shutdown(&statistics), "adapter shuts down");
     return ok;

@@ -63,6 +63,11 @@ int child_mode() {
     if (mode == "wrong-version") ++record.protocol_version;
     if (mode == "wrong-size") --record.record_size;
     if (mode == "wrong-operations") ++record.operations;
+    if (mode == "invalid-native-stats") {
+        record.allocator_native_stats_at_staged_holes.backend = AllocatorNativeBackend::mimalloc;
+        record.allocator_native_stats_at_staged_holes.available_fields = AllocatorNativeStats::malloc_normal_available;
+        record.allocator_native_stats_at_staged_holes.value1 = 1024;
+    }
     const auto size = sizeof(record) - (mode == "truncated" ? 1 : 0);
     if (std::fwrite(&record, 1, size, stdout) != size) return 3;
     if (mode == "excess") {
@@ -163,6 +168,7 @@ int main(const int argc, char** const argv) {
     ok &= check(run("wrong-size") == Result::invalid_record, "reject wrong size");
     ok &= check(run("bad-status") == Result::invalid_record, "reject failed record status");
     ok &= check(run("wrong-operations") == Result::invalid_record, "reject wrong operation count");
+    ok &= check(run("invalid-native-stats") == Result::invalid_record, "reject native stats on non-fragmentation request");
     ok &= check(run("truncated") == Result::invalid_record, "reject truncated record");
     ok &= check(run("excess") == Result::invalid_record, "bound output from noisy child");
     ok &= check(run("failure") == Result::child_failed, "require zero exit status");
