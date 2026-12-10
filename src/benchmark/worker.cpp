@@ -513,7 +513,11 @@ int benchmark_worker_command(const int argc, char** const argv) noexcept {
 
     BenchmarkWorkerRecord record{};
     const auto before = cli::process_memory_snapshot();
-    if (!adapter->initialize()) return 1;
+    if (!adapter->initialize()) {
+        std::fprintf(stderr, "benchmark worker: allocator initialization failed (%.*s)\n",
+                     static_cast<int>(request.allocator.size()), request.allocator.data());
+        return 1;
+    }
     bool measured = false;
     try {
         measured = measure(request, *adapter, &record);
@@ -525,6 +529,10 @@ int benchmark_worker_command(const int argc, char** const argv) noexcept {
         if (request.workload == "sqlite") static_cast<void>(shutdown_sqlite_workload());
 #endif
         static_cast<void>(adapter->shutdown(nullptr));
+        std::fprintf(stderr, "benchmark worker: workload threw (%.*s, %.*s, %llu workers)\n",
+                     static_cast<int>(request.workload.size()), request.workload.data(),
+                     static_cast<int>(request.allocator.size()), request.allocator.data(),
+                     static_cast<unsigned long long>(request.threads));
         return 1;
     }
 #if defined(MEMGUARD_BENCH_HAS_SQLITE)
@@ -532,7 +540,15 @@ int benchmark_worker_command(const int argc, char** const argv) noexcept {
 #else
     const bool sqlite_shutdown_ok = true;
 #endif
-    if (!adapter->shutdown(&record.allocator_memory) || !measured || !sqlite_shutdown_ok) return 1;
+    const bool shutdown_ok = adapter->shutdown(&record.allocator_memory);
+    if (!shutdown_ok || !measured || !sqlite_shutdown_ok) {
+        std::fprintf(stderr,
+            "benchmark worker: stage failed (workload=%.*s allocator=%.*s measured=%d shutdown=%d sqlite_shutdown=%d)\n",
+            static_cast<int>(request.workload.size()), request.workload.data(),
+            static_cast<int>(request.allocator.size()), request.allocator.data(),
+            measured ? 1 : 0, shutdown_ok ? 1 : 0, sqlite_shutdown_ok ? 1 : 0);
+        return 1;
+    }
 
     const auto after = cli::process_memory_snapshot();
     if (before.available) {
