@@ -974,6 +974,53 @@ void test_balanced_shard_borrows_idle_slots() {
     expect(alloc::shutdown(&error), "balanced borrowing fixture shuts down");
 }
 
+void test_balanced_concurrent_dedicated_mapping_reuse() {
+    using namespace memguard;
+    policy::RuntimeConfig config{};
+    config.profile = policy::Profile::balanced;
+    config.guard_pages = policy::GuardPageMode::all;
+    config.redzones = true;
+    config.stack_traces = policy::StackTraceMode::off;
+    config.allocation_tracking = false;
+    config.diagnostics_enabled = false;
+    alloc::Error error{};
+    expect(alloc::initialize(config, &error),
+           "balanced dedicated-mapping stress runtime initializes");
+
+    constexpr std::size_t worker_count = 8;
+    constexpr std::size_t iterations = 4000;
+    std::atomic<std::size_t> failures_seen{0};
+    std::array<std::thread, worker_count> workers;
+    for (std::size_t worker = 0; worker < worker_count; ++worker) {
+        workers[worker] = std::thread([worker, &failures_seen] {
+            for (std::size_t index = 0; index < iterations; ++index) {
+                alloc::Error local{};
+                const auto size = 32 + ((worker + index) % 5) * 16;
+                auto* pointer = static_cast<unsigned char*>(
+                    alloc::allocate(size, 16, false, &local));
+                if (pointer == nullptr || local != alloc::Error::none) {
+                    ++failures_seen;
+                    continue;
+                }
+                pointer[0] = static_cast<unsigned char>(worker + index);
+                pointer[size - 1] = static_cast<unsigned char>(index >> 3);
+                if (!alloc::deallocate(pointer, &local)) ++failures_seen;
+            }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+
+    alloc::Statistics stats{};
+    expect(failures_seen.load() == 0,
+           "balanced concurrent dedicated mappings allocate and release without metadata collisions");
+    expect(alloc::get_statistics(&stats, &error) && stats.live_allocations == 0 &&
+               stats.live_bytes == 0 && stats.guarded_allocations == 0,
+           "dedicated mapping stress leaves no live or guarded allocations");
+    expect(alloc::validate_heap(&error),
+           "dedicated mapping metadata remains consistent after address reuse pressure");
+    expect(alloc::shutdown(&error), "dedicated mapping stress runtime shuts down");
+}
+
 void test_balanced_mixed_allocations_keep_guard_cadence_and_quarantine_bound() {
     using namespace memguard;
     policy::RuntimeConfig config{};
@@ -1581,6 +1628,7 @@ int main(int argc, char** argv) {
     test_performance_allocator_sharded_concurrency();
     test_balanced_guard_sampling_and_cross_thread_release_contract();
     test_balanced_shard_borrows_idle_slots();
+    test_balanced_concurrent_dedicated_mapping_reuse();
     test_balanced_mixed_allocations_keep_guard_cadence_and_quarantine_bound();
     test_virtual_memory_failure_fallbacks();
     test_initialization_failure_and_protection_degradation();

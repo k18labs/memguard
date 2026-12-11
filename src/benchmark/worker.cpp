@@ -3,6 +3,7 @@
 #include "../cli/process_memory.hpp"
 #include "request_cache.hpp"
 #include "route_index.hpp"
+#include "memguard_usable_size.hpp"
 #if defined(MEMGUARD_BENCH_HAS_SQLITE)
 #include "sqlite_workload.hpp"
 #endif
@@ -45,7 +46,35 @@ struct WorkerFailure {
     std::size_t iteration{0};
     const char* stage{"none"};
     const char* error{"none"};
+    const char* allocator_site{"none"};
+    std::size_t metadata_active{0};
+    std::size_t metadata_reusable{0};
+    std::size_t metadata_free{0};
+    unsigned metadata_reason{0};
 };
+
+const char* allocation_failure_site_name(
+    const alloc::benchmark_internal::AllocationFailureSite site) noexcept {
+    using Site = alloc::benchmark_internal::AllocationFailureSite;
+    switch (site) {
+    case Site::none: return "none";
+    case Site::owner_slots: return "owner_slots";
+    case Site::virtual_reserve: return "virtual_reserve";
+    case Site::metadata_insert: return "metadata_insert";
+    }
+    return "unknown";
+}
+
+void capture_allocator_failure(WorkerFailure* const failure) noexcept {
+    if (failure == nullptr) return;
+    failure->allocator_site = allocation_failure_site_name(
+        alloc::benchmark_internal::last_allocation_failure_site());
+    const auto metadata = alloc::benchmark_internal::last_metadata_failure_diagnostics();
+    failure->metadata_active = metadata.active_allocation_count;
+    failure->metadata_reusable = metadata.reusable_record_count;
+    failure->metadata_free = metadata.free_node_count;
+    failure->metadata_reason = metadata.failure_reason;
+}
 
 Allocation allocate_and_touch(const AllocatorAdapter& adapter, const std::size_t index) noexcept {
     const std::size_t size = kBenchmarkSizes[index % kBenchmarkSizes.size()];
@@ -249,6 +278,7 @@ bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adap
                     if (live[slot].pointer == nullptr) {
                         failure = {true, slot, "initial_allocate",
                             adapter.last_error != nullptr ? adapter.last_error() : "none"};
+                        capture_allocator_failure(&failure);
                         succeeded.store(false, std::memory_order_relaxed);
                         break;
                     }
@@ -283,6 +313,7 @@ bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adap
                         if (!workload_succeeded) {
                             failure = {true, 0, "application_workload",
                                 adapter.last_error != nullptr ? adapter.last_error() : "none"};
+                            capture_allocator_failure(&failure);
                             succeeded.store(false, std::memory_order_relaxed);
                         }
                         samples.resize(static_cast<std::size_t>(cache_results[thread_index].sample_count));
@@ -306,6 +337,7 @@ bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adap
                                 failure = {true, index,
                                     churn ? "churn_operation" : "pair_operation",
                                     adapter.last_error != nullptr ? adapter.last_error() : "none"};
+                                capture_allocator_failure(&failure);
                                 succeeded.store(false, std::memory_order_relaxed);
                                 break;
                             }
@@ -321,8 +353,11 @@ bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adap
                     while (!drain.load(std::memory_order_acquire)) std::this_thread::yield();
                     for (const auto& allocation : live) {
                         if (!deallocate(adapter, allocation)) {
-                            if (!failure.failed) failure = {true, iterations, "final_drain",
-                                adapter.last_error != nullptr ? adapter.last_error() : "none"};
+                            if (!failure.failed) {
+                                failure = {true, iterations, "final_drain",
+                                    adapter.last_error != nullptr ? adapter.last_error() : "none"};
+                                capture_allocator_failure(&failure);
+                            }
                             succeeded.store(false, std::memory_order_relaxed);
                         }
                     }
@@ -356,8 +391,10 @@ bool measure(const BenchmarkWorkerRequest& request, const AllocatorAdapter& adap
             const auto& failure = worker_failures[index];
             if (failure.failed) {
                 std::fprintf(stderr,
-                    "benchmark worker: thread=%zu stage=%s iteration=%zu error=%s\n",
-                    index, failure.stage, failure.iteration, failure.error);
+                    "benchmark worker: thread=%zu stage=%s iteration=%zu error=%s allocator_site=%s metadata_active=%zu metadata_reusable=%zu metadata_free=%zu metadata_reason=%u\n",
+                    index, failure.stage, failure.iteration, failure.error, failure.allocator_site,
+                    failure.metadata_active, failure.metadata_reusable, failure.metadata_free,
+                    failure.metadata_reason);
             }
         }
         return false;

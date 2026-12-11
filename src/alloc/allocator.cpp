@@ -29,6 +29,10 @@
 namespace memguard::alloc {
 namespace {
 
+thread_local benchmark_internal::AllocationFailureSite g_last_allocation_failure_site =
+    benchmark_internal::AllocationFailureSite::none;
+thread_local benchmark_internal::MetadataFailureDiagnostics g_last_metadata_failure_diagnostics{};
+
 constexpr std::size_t kMaximumQuarantineEntries = 4096;
 constexpr std::size_t kRedzoneBytes = 16;
 constexpr unsigned char kRedzonePattern = 0xfa;
@@ -98,6 +102,9 @@ struct QuarantinePopResult {
 struct AllocatorState {
     std::shared_mutex lifecycle_mutex;
     std::mutex mutex;
+    // Serialize only dedicated Balanced mapping reservation/release with the
+    // corresponding metadata insertion/reuse transition.
+    std::mutex balanced_mapping_metadata_mutex;
     std::mutex quarantine_maintenance_mutex;
     std::mutex quarantine_mutex;
     std::optional<policy::RuntimeConfig> config;
@@ -381,6 +388,11 @@ bool release_slot(AllocatorState& runtime,
     }
     const bool registry_managed = prior_fault_kind != platform::FaultRegionKind::none &&
         !slot.slab_backed && !slot.span_backed;
+    const bool balanced_dedicated_mapping = balanced_sharded &&
+        !slot.slab_backed && !slot.span_backed;
+    std::unique_lock<std::mutex> balanced_mapping_metadata_lock(
+        runtime.balanced_mapping_metadata_mutex, std::defer_lock);
+    if (balanced_dedicated_mapping) balanced_mapping_metadata_lock.lock();
 #if defined(MEMGUARD_ENABLE_FAULT_NOTIFICATIONS)
     if (registry_managed && !platform::clear_fault_region(owner_index)) return false;
 #endif
@@ -419,6 +431,7 @@ bool release_slot(AllocatorState& runtime,
         platform::emergency_report("MEMGUARD_FATAL: METADATA_CORRUPTION\n");
         platform::emergency_terminate(128 + SIGABRT);
     }
+    if (balanced_mapping_metadata_lock.owns_lock()) balanced_mapping_metadata_lock.unlock();
     if (!defer_return_slot) return_slot(runtime, owner_index);
     return true;
 }
@@ -761,6 +774,8 @@ void* allocate_locked(AllocatorState& runtime,
                       const bool zero_initialize,
                       Error* const error) noexcept {
     set_error(error, Error::none);
+    g_last_allocation_failure_site = benchmark_internal::AllocationFailureSite::none;
+    g_last_metadata_failure_diagnostics = {};
     if (!runtime.initialized || !runtime.config.has_value()) {
         set_error(error, Error::not_initialized);
         return nullptr;
@@ -779,6 +794,7 @@ void* allocate_locked(AllocatorState& runtime,
     const bool no_free_slots = balanced_sharded
         ? shard.free_slot_count == 0 : runtime.free_slot_count == 0;
     if (no_free_slots) {
+        g_last_allocation_failure_site = benchmark_internal::AllocationFailureSite::owner_slots;
         count_failure(runtime);
         set_error(error, Error::out_of_memory);
         return nullptr;
@@ -862,6 +878,8 @@ void* allocate_locked(AllocatorState& runtime,
     std::size_t mapping_size = 0;
     std::size_t accessible_offset = 0;
     std::size_t accessible_bytes = 0;
+    std::unique_lock<std::mutex> balanced_mapping_metadata_lock(
+        runtime.balanced_mapping_metadata_mutex, std::defer_lock);
     if (!guarded && alignment <= 64 && required_bytes <= SlabPool::kClassStrides.back()) {
         if (void* const block = allocate_slab_token(required_bytes, &slab_token);
             block != nullptr) {
@@ -904,7 +922,9 @@ void* allocate_locked(AllocatorState& runtime,
             set_error(error, Error::invalid_argument);
             return nullptr;
         }
+        if (balanced_sharded) balanced_mapping_metadata_lock.lock();
         if (!platform::reserve(reserved_bytes, &slot.region)) {
+            g_last_allocation_failure_site = benchmark_internal::AllocationFailureSite::virtual_reserve;
             return_uncommitted_slot();
             count_failure(runtime);
             set_error(error, Error::out_of_memory);
@@ -996,6 +1016,13 @@ void* allocate_locked(AllocatorState& runtime,
     record.lifecycle = meta::LifecycleState::allocated;
     meta::AllocationRecord committed_record{};
     if (!metadata.insert(record, &committed_record)) {
+        g_last_allocation_failure_site = benchmark_internal::AllocationFailureSite::metadata_insert;
+        const auto metadata_failure = metadata.last_insert_failure_diagnostics();
+        g_last_metadata_failure_diagnostics = {
+            metadata_failure.active_allocation_count,
+            metadata_failure.reusable_record_count,
+            metadata_failure.free_node_count,
+            metadata_failure.failure_reason};
         const bool released = slot.slab_backed
             ? release_slab_token(slot.slab_token)
             : slot.span_backed ? release_span_token(slot.span_token)
@@ -1011,6 +1038,7 @@ void* allocate_locked(AllocatorState& runtime,
     }
     slot.metadata_generation = committed_record.generation;
     record = committed_record;
+    if (balanced_mapping_metadata_lock.owns_lock()) balanced_mapping_metadata_lock.unlock();
 
     // The record is visible to observers only after this owner shard is
     // released. Balance zeroing with transaction publication so a concurrent
@@ -1313,6 +1341,7 @@ bool deallocate_balanced(AllocatorState& runtime,
         set_error(error, Error::metadata_corruption);
         return false;
     }
+
     if (can_quarantine) {
         meta::AllocationRecord released{};
         if (!metadata.find(pointer, &released) ||
@@ -1968,6 +1997,14 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
 }
 
 namespace benchmark_internal {
+
+AllocationFailureSite last_allocation_failure_site() noexcept {
+    return g_last_allocation_failure_site;
+}
+
+MetadataFailureDiagnostics last_metadata_failure_diagnostics() noexcept {
+    return g_last_metadata_failure_diagnostics;
+}
 
 bool usable_payload_capacity(void* const pointer, std::size_t* const capacity) noexcept {
     if (pointer == nullptr || capacity == nullptr) return false;

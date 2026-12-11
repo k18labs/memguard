@@ -41,6 +41,13 @@ struct MetadataStatistics {
     std::size_t capacity;
 };
 
+struct InsertFailureDiagnostics {
+    std::size_t active_allocation_count{0};
+    std::size_t reusable_record_count{0};
+    std::size_t free_node_count{0};
+    unsigned failure_reason{0};
+};
+
 // A fixed-size ownership index. It never allocates through the process allocator.
 // Active records are never evicted. Reusable stale-pointer history is retained
 // until the global pool needs a node, then the oldest reusable entry is recycled.
@@ -55,6 +62,7 @@ public:
     [[nodiscard]] bool insert(const AllocationRecord& record) noexcept;
     [[nodiscard]] bool insert(const AllocationRecord& record,
                               AllocationRecord* inserted_record) noexcept;
+    [[nodiscard]] InsertFailureDiagnostics last_insert_failure_diagnostics() const noexcept;
     [[nodiscard]] bool find(void* user_pointer, AllocationRecord* record) const noexcept;
     [[nodiscard]] bool mark_released(void* user_pointer) noexcept;
     [[nodiscard]] bool mark_released(void* user_pointer,
@@ -123,6 +131,7 @@ private:
     std::array<std::uint16_t, kMetadataShardCount> reusable_shard_head_{};
     std::array<std::uint16_t, kMetadataShardCount> reusable_shard_tail_{};
     mutable std::mutex pool_mutex_;
+    unsigned last_insert_failure_reason_{0};
 };
 
 [[nodiscard]] MetadataStore& global_metadata_store() noexcept;
