@@ -578,6 +578,8 @@ int benchmark_worker_command(const int argc, char** const argv) noexcept {
             static_cast<int>(request.workload.size()), request.workload.data(),
             static_cast<int>(request.allocator.size()), request.allocator.data(),
             measured ? 1 : 0, shutdown_ok ? 1 : 0, sqlite_shutdown_ok ? 1 : 0);
+        if (adapter->last_error != nullptr)
+            std::fprintf(stderr, "benchmark worker: allocator error=%s\n", adapter->last_error());
         return 1;
     }
 

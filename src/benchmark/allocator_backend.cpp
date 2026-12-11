@@ -189,7 +189,8 @@ bool memguard_shutdown(AllocatorMemoryStats* const statistics) noexcept {
     AllocatorMemoryStats snapshot{};
     const bool measured = statistics == nullptr || memguard_snapshot(&snapshot);
     if (statistics != nullptr) *statistics = snapshot;
-    return alloc::shutdown() && measured;
+    const bool shutdown_ok = alloc::shutdown(&g_last_memguard_error);
+    return shutdown_ok && measured;
 }
 
 constexpr AllocatorAdapter kAdapters[]{
