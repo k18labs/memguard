@@ -334,6 +334,61 @@ void test_capacity_and_reuse() {
     expect(full_store.find(cross_shard_extra, &found), "cross-shard replacement remains searchable");
 }
 
+void test_clustered_capacity_and_lifetime_churn() {
+    using memguard::meta::LifecycleState;
+    static memguard::meta::MetadataStore store;
+    constexpr std::uintptr_t base = 0x60000000;
+    constexpr std::uintptr_t stride = 256;
+    const auto target_shard = shard_for_test_pointer(reinterpret_cast<void*>(base));
+    std::vector<void*> clustered;
+    clustered.reserve(memguard::meta::kRecordsPerMetadataShard + 2);
+    for (std::size_t index = 0; clustered.size() < memguard::meta::kRecordsPerMetadataShard + 1 &&
+                                 index < 2'000'000; ++index) {
+        auto* pointer = reinterpret_cast<void*>(base + index * stride);
+        if (shard_for_test_pointer(pointer) == target_shard) clustered.push_back(pointer);
+    }
+    expect(clustered.size() == memguard::meta::kRecordsPerMetadataShard + 1,
+           "clustered fixture finds more than the former per-shard capacity");
+    for (auto* pointer : clustered) {
+        expect(store.insert(record_for(pointer)),
+               "one pointer shard can exceed the former 1,024-record limit");
+    }
+    for (auto* pointer : clustered) {
+        expect(store.mark_released(pointer) && store.mark_reusable(pointer),
+               "clustered allocation can become reusable");
+    }
+    memguard::meta::MetadataStatistics stats{};
+    expect(store.statistics(&stats) && stats.active_allocation_count == 0 &&
+               stats.reusable_record_count == clustered.size(),
+           "clustered reusable counters remain exact");
+
+    constexpr std::size_t churn_count = memguard::meta::kMaximumRecords * 2 + 64;
+    for (std::size_t index = 0; index < churn_count; ++index) {
+        auto* pointer = reinterpret_cast<void*>(0x70000000 + index * stride);
+        if (!store.insert(record_for(pointer)) || !store.mark_released(pointer) ||
+            !store.mark_reusable(pointer)) {
+            expect(false, "fixed metadata pool sustains repeated distinct-address churn");
+            break;
+        }
+    }
+    expect(store.statistics(&stats) && stats.active_allocation_count == 0 &&
+               stats.reusable_record_count <= memguard::meta::kMaximumRecords,
+           "lifetime churn keeps reusable accounting within global capacity");
+    memguard::meta::AllocationRecord evicted{};
+    expect(!store.find(reinterpret_cast<void*>(0x70000000 +
+                    (churn_count - memguard::meta::kMaximumRecords - 8) * stride), &evicted),
+           "the oldest stale address leaves the index when its node is recycled");
+    auto* recent = reinterpret_cast<void*>(0x70000000 +
+        (churn_count - 1) * stride);
+    expect(store.find(recent, &evicted) && evicted.lifecycle == LifecycleState::reusable,
+           "recent stale addresses remain indexed until pool pressure requires eviction");
+    auto* current = reinterpret_cast<void*>(0x7FFF0000);
+    auto next = record_for(current);
+    expect(store.insert(next) && store.find(current, &next) &&
+               next.lifecycle == LifecycleState::allocated,
+           "pool remains available for new active records after lifetime churn");
+}
+
 void test_concurrent_lifecycle() {
     constexpr std::size_t thread_count = 8;
     constexpr std::size_t allocations_per_thread = 512;
@@ -378,6 +433,7 @@ int main() {
     test_fast_release_to_reusable_transition();
     test_active_byte_totals_are_shard_local();
     test_capacity_and_reuse();
+    test_clustered_capacity_and_lifetime_churn();
     test_concurrent_lifecycle();
     if (failures != 0) {
         std::cerr << failures << " metadata assertion(s) failed\n";

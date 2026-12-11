@@ -51,6 +51,8 @@ bool release_active_bytes(std::size_t& counter,
 } // namespace
 
 MetadataStore::MetadataStore() {
+    reusable_shard_head_.fill(kNoNode);
+    reusable_shard_tail_.fill(kNoNode);
     for (std::size_t index = kMaximumRecords; index > 0; --index) {
         const auto node_id = static_cast<std::uint16_t>(index - 1);
         nodes_[node_id].next_free = free_head_;
@@ -115,15 +117,42 @@ void MetadataStore::return_free_node(const std::uint16_t node_id) noexcept {
 }
 
 void MetadataStore::push_reusable_node(const std::uint16_t node_id) noexcept {
-    nodes_[node_id].next_reusable = reusable_head_;
-    reusable_head_ = node_id;
+    nodes_[node_id].next_reusable = kNoNode;
+    nodes_[node_id].previous_reusable = reusable_tail_;
+    if (reusable_tail_ != kNoNode) nodes_[reusable_tail_].next_reusable = node_id;
+    else reusable_head_ = node_id;
+    reusable_tail_ = node_id;
+    const auto shard = shard_index(nodes_[node_id].record.user_pointer);
+    nodes_[node_id].previous_reusable_same_shard = reusable_shard_tail_[shard];
+    nodes_[node_id].next_reusable_same_shard = kNoNode;
+    if (reusable_shard_tail_[shard] != kNoNode)
+        nodes_[reusable_shard_tail_[shard]].next_reusable_same_shard = node_id;
+    else reusable_shard_head_[shard] = node_id;
+    reusable_shard_tail_[shard] = node_id;
 }
 
 void MetadataStore::remove_reusable_node(const std::uint16_t node_id) noexcept {
-    auto* link = &reusable_head_;
-    while (*link != kNoNode && *link != node_id) link = &nodes_[*link].next_reusable;
-    if (*link == node_id) *link = nodes_[node_id].next_reusable;
+    const auto previous = nodes_[node_id].previous_reusable;
+    const auto next = nodes_[node_id].next_reusable;
+    if (previous != kNoNode) nodes_[previous].next_reusable = next;
+    else if (reusable_head_ == node_id) reusable_head_ = next;
+    if (next != kNoNode) nodes_[next].previous_reusable = previous;
+    else if (reusable_tail_ == node_id) reusable_tail_ = previous;
     nodes_[node_id].next_reusable = kNoNode;
+    nodes_[node_id].previous_reusable = kNoNode;
+    const auto shard = shard_index(nodes_[node_id].record.user_pointer);
+    const auto previous_shard = nodes_[node_id].previous_reusable_same_shard;
+    const auto next_shard = nodes_[node_id].next_reusable_same_shard;
+    if (previous_shard != kNoNode)
+        nodes_[previous_shard].next_reusable_same_shard = next_shard;
+    else if (reusable_shard_head_[shard] == node_id)
+        reusable_shard_head_[shard] = next_shard;
+    if (next_shard != kNoNode)
+        nodes_[next_shard].previous_reusable_same_shard = previous_shard;
+    else if (reusable_shard_tail_[shard] == node_id)
+        reusable_shard_tail_[shard] = previous_shard;
+    nodes_[node_id].next_reusable_same_shard = kNoNode;
+    nodes_[node_id].previous_reusable_same_shard = kNoNode;
 }
 
 bool MetadataStore::insert(const AllocationRecord& input) noexcept {
@@ -158,82 +187,73 @@ bool MetadataStore::insert(const AllocationRecord& input,
         if (inserted_record) *inserted_record = next;
         return true;
     }
-    auto node_id = kNoNode;
-    for (auto candidate = reusable_head_; candidate != kNoNode; candidate = nodes_[candidate].next_reusable) {
+    for (auto candidate = reusable_shard_head_[shard_index(input.user_pointer)];
+         candidate != kNoNode; candidate = nodes_[candidate].next_reusable_same_shard) {
         if (nodes_[candidate].record.user_pointer != input.user_pointer) continue;
-        const auto old_generation = nodes_[candidate].record.generation;
-        if (old_generation == std::numeric_limits<std::uint64_t>::max() ||
+        const auto generation = nodes_[candidate].record.generation;
+        if (nodes_[candidate].record.lifecycle != LifecycleState::reusable ||
+            generation == std::numeric_limits<std::uint64_t>::max() ||
             shard.reusable_record_count == 0 ||
             !reserve_active_bytes(shard.active_requested_bytes, input.requested_size)) return false;
         remove_reusable_node(candidate);
         unlink_node(shard, candidate);
         --shard.reusable_record_count;
-        auto next = input; next.generation = old_generation + 1; next.lifecycle = LifecycleState::allocated;
+        auto next = input;
+        next.generation = generation + 1;
+        next.lifecycle = LifecycleState::allocated;
         nodes_[candidate].record = next;
-        if (!link_node(shard, candidate)) return false;
+        if (!link_node(shard, candidate)) {
+            release_active_bytes(shard.active_requested_bytes, input.requested_size);
+            return false;
+        }
         ++shard.active_allocation_count;
         if (inserted_record) *inserted_record = next;
         return true;
     }
-    node_id = take_free_node();
+    // The fixed table is global. Pointer shards own counters and lookup locks,
+    // but they do not partition the available node capacity.
+    auto node_id = take_free_node();
     if (node_id == kNoNode) {
-        // Reclaim a reusable record from any shard, keeping the pointer shard
-        // and global pool synchronized in canonical shard-lock order.
-        for (auto candidate = reusable_head_; candidate != kNoNode; candidate = nodes_[candidate].next_reusable) {
-            const auto victim_index = shard_index(nodes_[candidate].record.user_pointer);
-            if (victim_index == shard_index(input.user_pointer)) {
-                auto& victim = nodes_[candidate].record;
-                const auto generation = victim.generation;
-                const auto old_pointer = victim.user_pointer;
-                // Same-shard reuse preserves the existing node and generation history.
-                if (find_node(shard, old_pointer) == kNoNode || shard.reusable_record_count == 0) return false;
-                auto next = input; next.generation = generation + 1; next.lifecycle = LifecycleState::allocated;
-                if (generation == std::numeric_limits<std::uint64_t>::max()) {
-                    return false;
-                }
-                const auto previous_bytes = shard.active_requested_bytes;
-                if (!release_active_bytes(shard.active_requested_bytes, victim.requested_size) ||
-                    !reserve_active_bytes(shard.active_requested_bytes, input.requested_size)) {
-                    shard.active_requested_bytes = previous_bytes;
-                    return false;
-                }
-                remove_reusable_node(candidate);
-                unlink_node(shard, candidate);
-                next.requested_size = input.requested_size;
-                victim = next;
-                if (!link_node(shard, candidate)) return false;
-                --shard.reusable_record_count; ++shard.active_allocation_count;
-                if (inserted_record) *inserted_record = next;
-                return true;
-            }
-            auto& victim_shard = shards_[victim_index];
-            lock.unlock();
-            std::unique_lock<std::mutex> first, second;
-            const auto target_index = shard_index(input.user_pointer);
-            if (target_index < victim_index) {
-                first = std::unique_lock<std::mutex>(shards_[target_index].mutex);
-                second = std::unique_lock<std::mutex>(victim_shard.mutex);
-            } else {
-                first = std::unique_lock<std::mutex>(victim_shard.mutex);
-                second = std::unique_lock<std::mutex>(shards_[target_index].mutex);
-            }
-            if (nodes_[candidate].record.lifecycle != LifecycleState::reusable ||
-                find_node(shard, input.user_pointer) != kNoNode ||
-                victim_shard.reusable_record_count == 0) {
-                return false;
-            }
-            if (!reserve_active_bytes(shard.active_requested_bytes, input.requested_size)) return false;
-            remove_reusable_node(candidate);
-            unlink_node(victim_shard, candidate);
-            --victim_shard.reusable_record_count;
-            auto next = input; next.generation = 1; next.lifecycle = LifecycleState::allocated;
-            nodes_[candidate].record = next;
-            if (!link_node(shard, candidate)) return false;
-            ++shard.active_allocation_count;
-            if (inserted_record) *inserted_record = next;
-            return true;
+        // Recycle the oldest reusable record for a distinct address. This
+        // bounds stale-pointer history while keeping all live records indexed.
+        auto candidate = reusable_head_;
+        if (candidate == kNoNode) return false;
+        const auto victim_pointer = nodes_[candidate].record.user_pointer;
+        const auto victim_index = shard_index(victim_pointer);
+        const auto target_index = shard_index(input.user_pointer);
+        auto& victim_shard = shards_[victim_index];
+        lock.unlock();
+        std::unique_lock<std::mutex> first, second;
+        if (target_index < victim_index) {
+            first = std::unique_lock<std::mutex>(shards_[target_index].mutex);
+            second = std::unique_lock<std::mutex>(victim_shard.mutex);
+        } else if (target_index > victim_index) {
+            first = std::unique_lock<std::mutex>(victim_shard.mutex);
+            second = std::unique_lock<std::mutex>(shards_[target_index].mutex);
+        } else {
+            first = std::unique_lock<std::mutex>(shards_[target_index].mutex);
         }
-        return false;
+        auto& target_shard = shards_[target_index];
+        if (nodes_[candidate].record.lifecycle != LifecycleState::reusable ||
+            find_node(target_shard, input.user_pointer) != kNoNode ||
+            victim_shard.reusable_record_count == 0) return false;
+        if (!reserve_active_bytes(target_shard.active_requested_bytes, input.requested_size))
+            return false;
+        remove_reusable_node(candidate);
+        unlink_node(victim_shard, candidate);
+        --victim_shard.reusable_record_count;
+        auto next = input;
+        next.generation = 1;
+        next.lifecycle = LifecycleState::allocated;
+        nodes_[candidate].record = next;
+        if (!link_node(target_shard, candidate)) {
+            release_active_bytes(target_shard.active_requested_bytes, input.requested_size);
+            return_free_node(candidate);
+            return false;
+        }
+        ++target_shard.active_allocation_count;
+        if (inserted_record) *inserted_record = next;
+        return true;
     }
     if (!reserve_active_bytes(shard.active_requested_bytes, input.requested_size)) {
         return_free_node(node_id);

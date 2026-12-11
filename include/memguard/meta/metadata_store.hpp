@@ -10,6 +10,8 @@ namespace memguard::meta {
 
 inline constexpr std::size_t kMaximumRecords = 16'384;
 inline constexpr std::size_t kMetadataShardCount = 16;
+// Retained as a sizing reference for tests and reporting only. The global node
+// pool is shared across all pointer shards; this is not a per-shard limit.
 inline constexpr std::size_t kRecordsPerMetadataShard =
     kMaximumRecords / kMetadataShardCount;
 
@@ -40,6 +42,8 @@ struct MetadataStatistics {
 };
 
 // A fixed-size ownership index. It never allocates through the process allocator.
+// Active records are never evicted. Reusable stale-pointer history is retained
+// until the global pool needs a node, then the oldest reusable entry is recycled.
 class MetadataStore final {
 public:
     using RecordVisitor = bool (*)(const AllocationRecord&, void*) noexcept;
@@ -92,6 +96,9 @@ private:
         std::uint16_t bucket_next{std::numeric_limits<std::uint16_t>::max()};
         bool in_use{false};
         std::uint16_t next_reusable{std::numeric_limits<std::uint16_t>::max()};
+        std::uint16_t previous_reusable{std::numeric_limits<std::uint16_t>::max()};
+        std::uint16_t next_reusable_same_shard{std::numeric_limits<std::uint16_t>::max()};
+        std::uint16_t previous_reusable_same_shard{std::numeric_limits<std::uint16_t>::max()};
     };
 
     [[nodiscard]] static std::size_t shard_index(void* user_pointer) noexcept;
@@ -112,6 +119,9 @@ private:
     std::array<Node, kMaximumRecords> nodes_{};
     std::uint16_t free_head_{std::numeric_limits<std::uint16_t>::max()};
     std::uint16_t reusable_head_{std::numeric_limits<std::uint16_t>::max()};
+    std::uint16_t reusable_tail_{std::numeric_limits<std::uint16_t>::max()};
+    std::array<std::uint16_t, kMetadataShardCount> reusable_shard_head_{};
+    std::array<std::uint16_t, kMetadataShardCount> reusable_shard_tail_{};
     mutable std::mutex pool_mutex_;
 };
 

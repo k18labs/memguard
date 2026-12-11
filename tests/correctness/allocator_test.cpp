@@ -930,6 +930,50 @@ void test_balanced_guard_sampling_and_cross_thread_release_contract() {
     expect(alloc::shutdown(&error), "balanced runtime shuts down after mixed releases");
 }
 
+void test_balanced_shard_borrows_idle_slots() {
+    using namespace memguard;
+    policy::RuntimeConfig config{};
+    config.profile = policy::Profile::balanced;
+    config.guard_pages = policy::GuardPageMode::sampled;
+    config.redzones = true;
+    config.quarantine = true;
+    config.quarantine_max_bytes = 16 * 1024 * 1024;
+    config.stack_traces = policy::StackTraceMode::off;
+    config.allocation_tracking = false;
+    config.diagnostics_enabled = false;
+    alloc::Error error{};
+    expect(alloc::initialize(config, &error), "balanced borrowing fixture initializes");
+
+    constexpr std::size_t workers_count = 4;
+    constexpr std::size_t per_worker = 2400;
+    std::array<std::array<void*, per_worker>, workers_count> pointers{};
+    std::array<std::thread, workers_count> workers;
+    std::atomic<std::size_t> failures_seen{0};
+    for (std::size_t worker = 0; worker < workers_count; ++worker) {
+        workers[worker] = std::thread([worker, &pointers, &failures_seen] {
+            for (std::size_t index = 0; index < per_worker; ++index) {
+                alloc::Error local{};
+                auto* pointer = alloc::allocate(32, 16, false, &local);
+                if (pointer == nullptr || local != alloc::Error::none) ++failures_seen;
+                else pointers[worker][index] = pointer;
+            }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+    expect(failures_seen.load() == 0,
+           "balanced round-robin allocation uses aggregate shard capacity");
+    for (const auto& worker_pointers : pointers) {
+        for (auto* pointer : worker_pointers) {
+            if (pointer != nullptr) expect(alloc::deallocate(pointer, &error),
+                                           "round-robin balanced slot releases to its owner shard");
+        }
+    }
+    alloc::Statistics stats{};
+    expect(alloc::get_statistics(&stats, &error) && stats.live_allocations == 0,
+           "borrowed-slot release accounting returns to zero");
+    expect(alloc::shutdown(&error), "balanced borrowing fixture shuts down");
+}
+
 void test_balanced_mixed_allocations_keep_guard_cadence_and_quarantine_bound() {
     using namespace memguard;
     policy::RuntimeConfig config{};
@@ -1536,6 +1580,7 @@ int main(int argc, char** argv) {
     test_concurrent_allocation_lifecycle();
     test_performance_allocator_sharded_concurrency();
     test_balanced_guard_sampling_and_cross_thread_release_contract();
+    test_balanced_shard_borrows_idle_slots();
     test_balanced_mixed_allocations_keep_guard_cadence_and_quarantine_bound();
     test_virtual_memory_failure_fallbacks();
     test_initialization_failure_and_protection_degradation();
