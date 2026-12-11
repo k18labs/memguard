@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <mutex>
 
 namespace memguard::meta {
@@ -43,7 +44,7 @@ class MetadataStore final {
 public:
     using RecordVisitor = bool (*)(const AllocationRecord&, void*) noexcept;
 
-    MetadataStore() = default;
+    MetadataStore();
     MetadataStore(const MetadataStore&) = delete;
     MetadataStore& operator=(const MetadataStore&) = delete;
 
@@ -77,22 +78,41 @@ public:
 private:
     struct Shard {
         mutable std::mutex mutex;
-        std::array<AllocationRecord, kRecordsPerMetadataShard> records{};
+        std::array<std::uint16_t, kMaximumRecords> buckets{};
         std::size_t active_allocation_count{0};
         std::size_t active_requested_bytes{0};
         std::size_t reusable_record_count{0};
+        Shard() noexcept { buckets.fill(std::numeric_limits<std::uint16_t>::max()); }
+    };
+
+    struct Node {
+        AllocationRecord record{};
+        std::uint16_t next_free{std::numeric_limits<std::uint16_t>::max()};
+        std::uint16_t bucket_previous{std::numeric_limits<std::uint16_t>::max()};
+        std::uint16_t bucket_next{std::numeric_limits<std::uint16_t>::max()};
+        bool in_use{false};
+        std::uint16_t next_reusable{std::numeric_limits<std::uint16_t>::max()};
     };
 
     [[nodiscard]] static std::size_t shard_index(void* user_pointer) noexcept;
     [[nodiscard]] static std::size_t shard_hash(void* user_pointer) noexcept;
-    [[nodiscard]] static std::size_t find_slot(const Shard& shard,
-                                               void* user_pointer) noexcept;
+    [[nodiscard]] std::uint16_t find_node(const Shard& shard, void* user_pointer) const noexcept;
+    [[nodiscard]] bool link_node(Shard& shard, std::uint16_t node_id) noexcept;
+    void unlink_node(Shard& shard, std::uint16_t node_id) noexcept;
+    [[nodiscard]] std::uint16_t take_free_node() noexcept;
+    void return_free_node(std::uint16_t node_id) noexcept;
+    void push_reusable_node(std::uint16_t node_id) noexcept;
+    void remove_reusable_node(std::uint16_t node_id) noexcept;
     [[nodiscard]] bool mark_released_impl(void* user_pointer,
                                           bool check_identity,
                                           std::uint64_t expected_generation,
                                           std::size_t expected_owner_index) noexcept;
 
     std::array<Shard, kMetadataShardCount> shards_{};
+    std::array<Node, kMaximumRecords> nodes_{};
+    std::uint16_t free_head_{std::numeric_limits<std::uint16_t>::max()};
+    std::uint16_t reusable_head_{std::numeric_limits<std::uint16_t>::max()};
+    mutable std::mutex pool_mutex_;
 };
 
 [[nodiscard]] MetadataStore& global_metadata_store() noexcept;
