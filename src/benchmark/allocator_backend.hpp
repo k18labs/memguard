@@ -58,6 +58,7 @@ struct AllocatorAdapter {
                                     std::size_t* capacity) noexcept{};
     // Optional backend-native counters; sampled only by the fragmentation study.
     bool (*native_snapshot)(AllocatorNativeStats*) noexcept{};
+    const char* (*last_error)() noexcept{};
 };
 
 [[nodiscard]] std::span<const AllocatorAdapter> allocator_adapters() noexcept;
