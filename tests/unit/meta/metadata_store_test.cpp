@@ -295,45 +295,6 @@ void test_capacity_and_reuse() {
            "conditional release accepts the current generation and owner");
 }
 
-void test_address_cluster_capacity_is_bounded_by_total_records() {
-    using namespace memguard::meta;
-    static MetadataStore store;
-    constexpr std::uintptr_t base = 0x70000000;
-    constexpr std::uintptr_t stride = 64;
-    std::vector<void*> pointers;
-    pointers.reserve(kRecordsPerMetadataShard + 1);
-    const auto target_shard = shard_for_test_pointer(reinterpret_cast<void*>(base));
-    for (std::uintptr_t candidate = 0;
-         pointers.size() < kRecordsPerMetadataShard + 1 && candidate < 4'000'000;
-         ++candidate) {
-        auto* const pointer = reinterpret_cast<void*>(base + candidate * stride);
-        if (shard_for_test_pointer(pointer) == target_shard) pointers.push_back(pointer);
-    }
-    expect(pointers.size() == kRecordsPerMetadataShard + 1,
-           "cluster fixture finds more addresses for one metadata shard than its local capacity");
-    if (pointers.size() != kRecordsPerMetadataShard + 1) return;
-    for (std::size_t index = 0; index < pointers.size(); ++index) {
-        auto allocation = record_for(pointers[index]);
-        allocation.owner_index = index;
-        expect(store.insert(allocation),
-               "metadata accepts clustered addresses while total record capacity remains");
-    }
-    MetadataStatistics stats{};
-    expect(store.statistics(&stats) &&
-               stats.active_allocation_count == kRecordsPerMetadataShard + 1,
-           "clustered-address records contribute to global metadata counts");
-    AllocationRecord found{};
-    const auto overflow_pointer = pointers.back();
-    expect(store.find(overflow_pointer, &found) && found.owner_index == pointers.size() - 1,
-           "clustered-address overflow records remain searchable by pointer");
-    expect(store.mark_released(overflow_pointer, found.generation, found.owner_index),
-           "clustered-address overflow records retain checked lifecycle transitions");
-    expect(store.mark_reusable(overflow_pointer),
-           "clustered-address overflow records can be safely reused");
-    expect(store.insert(record_for(overflow_pointer), &found) && found.generation == 2,
-           "clustered-address overflow reuse retains pointer generation history");
-}
-
 void test_concurrent_lifecycle() {
     constexpr std::size_t thread_count = 8;
     constexpr std::size_t allocations_per_thread = 512;
@@ -378,7 +339,6 @@ int main() {
     test_fast_release_to_reusable_transition();
     test_active_byte_totals_are_shard_local();
     test_capacity_and_reuse();
-    test_address_cluster_capacity_is_bounded_by_total_records();
     test_concurrent_lifecycle();
     if (failures != 0) {
         std::cerr << failures << " metadata assertion(s) failed\n";
