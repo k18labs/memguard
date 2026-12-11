@@ -26,6 +26,26 @@
 namespace memguard::benchmark {
 namespace {
 
+thread_local alloc::Error g_last_memguard_error = alloc::Error::none;
+
+const char* memguard_last_error() noexcept {
+    switch (g_last_memguard_error) {
+    case alloc::Error::none: return "none";
+    case alloc::Error::invalid_argument: return "invalid_argument";
+    case alloc::Error::not_initialized: return "not_initialized";
+    case alloc::Error::already_initialized: return "already_initialized";
+    case alloc::Error::out_of_memory: return "out_of_memory";
+    case alloc::Error::limit_exceeded: return "limit_exceeded";
+    case alloc::Error::invalid_pointer: return "invalid_pointer";
+    case alloc::Error::double_free: return "double_free";
+    case alloc::Error::redzone_corruption: return "redzone_corruption";
+    case alloc::Error::metadata_corruption: return "metadata_corruption";
+    case alloc::Error::resource_failure: return "resource_failure";
+    case alloc::Error::busy: return "busy";
+    }
+    return "unknown";
+}
+
 #ifdef _WIN32
 // The Windows heap guarantee is stronger than alignof(std::max_align_t) on MSVC x64.
 constexpr std::size_t kNativeMallocAlignment = MEMORY_ALLOCATION_ALIGNMENT;
@@ -153,30 +173,31 @@ bool memguard_snapshot(AllocatorMemoryStats* const statistics) noexcept {
 }
 
 void* memguard_allocate(const std::size_t size, const std::size_t alignment) noexcept {
-    return alloc::allocate(size, alignment);
+    return alloc::allocate(size, alignment, false, &g_last_memguard_error);
 }
 
 bool memguard_deallocate(void* const pointer, std::size_t, std::size_t) noexcept {
-    return alloc::deallocate(pointer);
+    return alloc::deallocate(pointer, &g_last_memguard_error);
 }
 
 void* memguard_reallocate(void* const pointer, std::size_t, const std::size_t new_size,
                           std::size_t) noexcept {
-    return alloc::reallocate(pointer, new_size);
+    return alloc::reallocate(pointer, new_size, &g_last_memguard_error);
 }
 
 bool memguard_shutdown(AllocatorMemoryStats* const statistics) noexcept {
     AllocatorMemoryStats snapshot{};
     const bool measured = statistics == nullptr || memguard_snapshot(&snapshot);
     if (statistics != nullptr) *statistics = snapshot;
-    return alloc::shutdown() && measured;
+    const bool shutdown_ok = alloc::shutdown(&g_last_memguard_error);
+    return shutdown_ok && measured;
 }
 
 constexpr AllocatorAdapter kAdapters[]{
     {"system_malloc", system_version, system_initialize, system_allocate, system_deallocate, system_shutdown, nullptr, system_reallocate, {}, system_usable_payload_capacity, nullptr},
     {"memguard", memguard_version, memguard_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "performance", memguard_usable_payload_capacity, nullptr},
     {"memguard_thread_cache", memguard_version, memguard_thread_cache_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "performance", memguard_usable_payload_capacity, nullptr},
-    {"memguard_balanced", memguard_version, memguard_balanced_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "balanced", memguard_usable_payload_capacity, nullptr},
+    {"memguard_balanced", memguard_version, memguard_balanced_initialize, memguard_allocate, memguard_deallocate, memguard_shutdown, memguard_snapshot, memguard_reallocate, "balanced", memguard_usable_payload_capacity, nullptr, memguard_last_error},
 };
 #if defined(__linux__)
 // These worker-only adapter records call malloc/free after the selected replacement is preloaded.

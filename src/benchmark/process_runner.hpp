@@ -5,6 +5,7 @@
 #include <chrono>
 #include <filesystem>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace memguard::benchmark {
@@ -27,6 +28,6 @@ enum class WorkerLaunchResult {
 [[nodiscard]] WorkerLaunchResult launch_benchmark_worker(
     const std::filesystem::path& executable, const BenchmarkWorkerRequest& request,
     std::chrono::milliseconds timeout, std::span<const EnvironmentOverride> environment,
-    BenchmarkWorkerRecord* result);
+    BenchmarkWorkerRecord* result, std::string* child_diagnostic = nullptr);
 
 } // namespace memguard::benchmark

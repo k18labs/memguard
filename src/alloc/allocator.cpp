@@ -29,6 +29,10 @@
 namespace memguard::alloc {
 namespace {
 
+thread_local benchmark_internal::AllocationFailureSite g_last_allocation_failure_site =
+    benchmark_internal::AllocationFailureSite::none;
+thread_local benchmark_internal::MetadataFailureDiagnostics g_last_metadata_failure_diagnostics{};
+
 constexpr std::size_t kMaximumQuarantineEntries = 4096;
 constexpr std::size_t kRedzoneBytes = 16;
 constexpr unsigned char kRedzonePattern = 0xfa;
@@ -42,10 +46,11 @@ static_assert(kThreadCacheLaneCount * kThreadCacheTokensPerLane *
               kThreadCacheMaximumBlockBytes <= kThreadCacheMaximumRetainedBytes);
 constexpr std::size_t kFastSlotCount = meta::kMaximumRecords / 2;
 constexpr std::size_t kFastSlotsPerShard = kFastSlotCount / kFastShardCount;
+constexpr std::size_t kBalancedSlotsPerShard = meta::kMaximumRecords / kFastShardCount;
 constexpr std::size_t kFastMaximumSpanRequestBytes = 128 * 1024;
 static_assert(platform::kFaultRegionRegistryCapacity == meta::kMaximumRecords);
 static_assert(kFastSlotCount % kFastShardCount == 0);
-static_assert(FastSpanPool::kMaximumLeases >= kFastSlotsPerShard);
+static_assert(meta::kMaximumRecords % kFastShardCount == 0);
 
 struct AllocationSlot {
     platform::VirtualRegion region;
@@ -73,7 +78,7 @@ struct FastShard {
     std::mutex mutex;
     SlabPool slabs;
     FastSpanPool spans;
-    std::array<std::size_t, kFastSlotsPerShard> free_slots{};
+    std::array<std::size_t, kBalancedSlotsPerShard> free_slots{};
     std::size_t free_slot_count{0};
     struct CachedSlabToken { void* block{nullptr}; AllocationToken token{}; };
     struct ThreadCacheLane {
@@ -86,11 +91,22 @@ struct FastShard {
 struct QuarantineEntry {
     std::size_t owner_index{0};
     std::size_t bytes{0};
+    std::uint64_t generation{0};
+};
+
+struct QuarantinePopResult {
+    QuarantineEntry entry{};
+    bool available{false};
 };
 
 struct AllocatorState {
     std::shared_mutex lifecycle_mutex;
     std::mutex mutex;
+    // Serialize only dedicated Balanced mapping reservation/release with the
+    // corresponding metadata insertion/reuse transition.
+    std::mutex balanced_mapping_metadata_mutex;
+    std::mutex quarantine_maintenance_mutex;
+    std::mutex quarantine_mutex;
     std::optional<policy::RuntimeConfig> config;
     std::array<AllocationSlot, meta::kMaximumRecords> slots{};
     SlabPool slabs;
@@ -102,7 +118,7 @@ struct AllocatorState {
     std::size_t quarantine_start{0};
     std::size_t quarantine_count{0};
     std::size_t quarantine_bytes{0};
-    std::size_t guard_sequence{0};
+    std::atomic<std::size_t> guard_sequence{0};
     std::atomic<std::size_t> active_live_bytes{0};
     std::atomic<std::size_t> peak_live_bytes{0};
     std::atomic<std::size_t> failed_allocations{0};
@@ -294,8 +310,12 @@ void return_slot(AllocatorState& runtime, const std::size_t owner_index) noexcep
     slot.guarded = false;
     slot.leased = false;
     slot.fast_backed = false;
-    if (fast_backed && owner_index < kFastSlotCount) {
-        const std::size_t shard_index = owner_index / kFastSlotsPerShard;
+    const bool balanced_sharded = runtime.config.has_value() &&
+        runtime.config->profile == policy::Profile::balanced;
+    if ((fast_backed && owner_index < kFastSlotCount) || balanced_sharded) {
+        const std::size_t shard_index = balanced_sharded
+            ? owner_index / kBalancedSlotsPerShard
+            : owner_index / kFastSlotsPerShard;
         auto& shard = runtime.fast_shards[shard_index];
         if (shard.free_slot_count < shard.free_slots.size()) {
             shard.free_slots[shard.free_slot_count++] = owner_index;
@@ -346,28 +366,39 @@ bool release_slot(AllocatorState& runtime,
                   const platform::FaultRegionKind prior_fault_kind,
                   const bool owning_shard_locked = false,
                   const std::size_t cache_lane = kThreadCacheLaneCount,
-                  const meta::AllocationRecord* const fast_release_record = nullptr) noexcept {
+                  const meta::AllocationRecord* const fast_release_record = nullptr,
+                  const bool defer_return_slot = false) noexcept {
     if (owner_index >= runtime.slots.size()) {
         return false;
     }
-    std::unique_lock<std::mutex> shard_lock;
-    if (owner_index < kFastSlotCount && !owning_shard_locked) {
-        shard_lock = std::unique_lock<std::mutex>(
-            runtime.fast_shards[owner_index / kFastSlotsPerShard].mutex);
-    }
     auto& slot = runtime.slots[owner_index];
+    const bool balanced_sharded = runtime.config.has_value() &&
+        runtime.config->profile == policy::Profile::balanced;
+    const bool slot_is_sharded = (slot.fast_backed && owner_index < kFastSlotCount) ||
+        balanced_sharded;
+    const std::size_t shard_index = balanced_sharded
+        ? owner_index / kBalancedSlotsPerShard : owner_index / kFastSlotsPerShard;
+    std::unique_lock<std::mutex> shard_lock;
+    if (slot_is_sharded && !owning_shard_locked) {
+        shard_lock = std::unique_lock<std::mutex>(
+            runtime.fast_shards[shard_index].mutex);
+    }
     if (!slot.leased || slot.user_pointer != expected_pointer) {
         return false;
     }
     const bool registry_managed = prior_fault_kind != platform::FaultRegionKind::none &&
         !slot.slab_backed && !slot.span_backed;
+    const bool balanced_dedicated_mapping = balanced_sharded &&
+        !slot.slab_backed && !slot.span_backed;
+    std::unique_lock<std::mutex> balanced_mapping_metadata_lock(
+        runtime.balanced_mapping_metadata_mutex, std::defer_lock);
+    if (balanced_dedicated_mapping) balanced_mapping_metadata_lock.lock();
 #if defined(MEMGUARD_ENABLE_FAULT_NOTIFICATIONS)
     if (registry_managed && !platform::clear_fault_region(owner_index)) return false;
 #endif
     bool cached = false;
     if (cache_lane < kThreadCacheLaneCount && slot.fast_backed && slot.slab_backed &&
         slot.slab_token.capacity <= kThreadCacheMaximumBlockBytes) {
-        const auto shard_index = owner_index / kFastSlotsPerShard;
         auto& lane = runtime.fast_shards[shard_index].thread_cache[cache_lane / kFastShardCount];
         if (lane.count < lane.tokens.size()) {
             lane.tokens[lane.count++] = {slot.backing_base, slot.slab_token};
@@ -375,11 +406,11 @@ bool release_slot(AllocatorState& runtime,
         }
     }
     const bool released = cached || (slot.slab_backed
-        ? (slot.fast_backed
-            ? runtime.fast_shards[owner_index / kFastSlotsPerShard].slabs.release(slot.slab_token)
+        ? (slot.fast_backed || balanced_sharded
+            ? runtime.fast_shards[shard_index].slabs.release(slot.slab_token)
             : runtime.slabs.release(slot.slab_token))
-        : slot.span_backed ? (slot.fast_backed
-            ? runtime.fast_shards[owner_index / kFastSlotsPerShard].spans.release(slot.span_token)
+        : slot.span_backed ? (slot.fast_backed || balanced_sharded
+            ? runtime.fast_shards[shard_index].spans.release(slot.span_token)
             : runtime.spans.release(slot.span_token))
         : platform::release(&slot.region));
     if (!released) {
@@ -400,38 +431,79 @@ bool release_slot(AllocatorState& runtime,
         platform::emergency_report("MEMGUARD_FATAL: METADATA_CORRUPTION\n");
         platform::emergency_terminate(128 + SIGABRT);
     }
-    return_slot(runtime, owner_index);
+    if (balanced_mapping_metadata_lock.owns_lock()) balanced_mapping_metadata_lock.unlock();
+    if (!defer_return_slot) return_slot(runtime, owner_index);
     return true;
 }
 
 bool evict_oldest(AllocatorState& runtime,
-                  const bool owning_shard_locked = false) noexcept {
-    if (runtime.quarantine_count == 0) {
-        return false;
+                  const bool maintenance_locked = false) noexcept {
+    std::unique_lock<std::mutex> maintenance_lock(runtime.quarantine_maintenance_mutex,
+                                                   std::defer_lock);
+    if (!maintenance_locked) maintenance_lock.lock();
+    QuarantineEntry entry{};
+    {
+        std::lock_guard<std::mutex> queue_lock(runtime.quarantine_mutex);
+        if (runtime.quarantine_count == 0) return false;
+        entry = runtime.quarantine[runtime.quarantine_start];
     }
-    const auto entry = runtime.quarantine[runtime.quarantine_start];
     if (entry.owner_index >= runtime.slots.size()) {
         return false;
     }
-    const auto user_pointer = runtime.slots[entry.owner_index].user_pointer;
-    if (!release_slot(runtime, entry.owner_index, user_pointer,
-                      platform::FaultRegionKind::quarantined, owning_shard_locked)) {
+    auto& slot = runtime.slots[entry.owner_index];
+    const bool balanced_sharded = runtime.config.has_value() &&
+        runtime.config->profile == policy::Profile::balanced;
+    const std::size_t shard_index = balanced_sharded
+        ? entry.owner_index / kBalancedSlotsPerShard
+        : entry.owner_index / kFastSlotsPerShard;
+    std::unique_lock<std::mutex> shard_lock;
+    if (balanced_sharded) {
+        shard_lock = std::unique_lock<std::mutex>(runtime.fast_shards[shard_index].mutex);
+    }
+    meta::AllocationRecord record{};
+    if (!slot.leased || slot.metadata_generation != entry.generation ||
+        !meta::global_metadata_store().find(slot.user_pointer, &record) ||
+        record.generation != entry.generation || record.owner_index != entry.owner_index ||
+        record.lifecycle != meta::LifecycleState::quarantined) {
         return false;
     }
-    runtime.quarantine_start = (runtime.quarantine_start + 1) % runtime.quarantine.size();
-    --runtime.quarantine_count;
-    runtime.quarantine_bytes -= entry.bytes;
+    const auto user_pointer = runtime.slots[entry.owner_index].user_pointer;
+    // Keep maintenance ownership until the head is popped. For Balanced, defer
+    // putting the released owner index on the free list until queue accounting
+    // is done, so no allocation can reuse it while the old head is still live.
+    if (balanced_sharded && (!slot.leased || slot.user_pointer != user_pointer ||
+                             slot.metadata_generation != entry.generation)) return false;
+    if (!release_slot(runtime, entry.owner_index, user_pointer,
+                      platform::FaultRegionKind::quarantined, balanced_sharded,
+                      kThreadCacheLaneCount, nullptr, balanced_sharded)) {
+        return false;
+    }
+    {
+        std::lock_guard<std::mutex> queue_lock(runtime.quarantine_mutex);
+        if (runtime.quarantine_count == 0 ||
+            runtime.quarantine[runtime.quarantine_start].owner_index != entry.owner_index ||
+            runtime.quarantine[runtime.quarantine_start].generation != entry.generation) {
+            return false;
+        }
+        runtime.quarantine_start = (runtime.quarantine_start + 1) % runtime.quarantine.size();
+        --runtime.quarantine_count;
+        runtime.quarantine_bytes -= entry.bytes;
+    }
+    if (balanced_sharded) return_slot(runtime, entry.owner_index);
     return true;
 }
 
 bool flush_quarantine_locked(AllocatorState& runtime,
-                             const bool owning_shard_locked = false) noexcept {
-    while (runtime.quarantine_count != 0) {
-        if (!evict_oldest(runtime, owning_shard_locked)) {
+                             const bool maintenance_locked = false) noexcept {
+    for (;;) {
+        {
+            std::lock_guard<std::mutex> queue_lock(runtime.quarantine_mutex);
+            if (runtime.quarantine_count == 0) return true;
+        }
+        if (!evict_oldest(runtime, maintenance_locked)) {
             return false;
         }
     }
-    return true;
 }
 
 std::size_t current_fast_shard() noexcept {
@@ -446,6 +518,11 @@ std::size_t current_thread_cache_lane() noexcept {
     thread_local const std::size_t lane =
         next_lane.fetch_add(1, std::memory_order_relaxed) % kThreadCacheLaneCount;
     return lane;
+}
+
+std::size_t balanced_shard_for_thread() noexcept {
+    static std::atomic<std::size_t> next_shard{0};
+    return next_shard.fetch_add(1, std::memory_order_relaxed) % kFastShardCount;
 }
 
 // Returns true when the request was handled by the performance-profile fast path,
@@ -697,6 +774,8 @@ void* allocate_locked(AllocatorState& runtime,
                       const bool zero_initialize,
                       Error* const error) noexcept {
     set_error(error, Error::none);
+    g_last_allocation_failure_site = benchmark_internal::AllocationFailureSite::none;
+    g_last_metadata_failure_diagnostics = {};
     if (!runtime.initialized || !runtime.config.has_value()) {
         set_error(error, Error::not_initialized);
         return nullptr;
@@ -707,6 +786,19 @@ void* allocate_locked(AllocatorState& runtime,
     }
     alignment = std::max(alignment, alignof(std::max_align_t));
 
+    const bool balanced_sharded = runtime.config->profile == policy::Profile::balanced;
+    const std::size_t shard_index = balanced_sharded ? balanced_shard_for_thread() : 0;
+    auto& shard = runtime.fast_shards[shard_index];
+    std::unique_lock<std::mutex> shard_lock;
+    if (balanced_sharded) shard_lock = std::unique_lock<std::mutex>(shard.mutex);
+    const bool no_free_slots = balanced_sharded
+        ? shard.free_slot_count == 0 : runtime.free_slot_count == 0;
+    if (no_free_slots) {
+        g_last_allocation_failure_site = benchmark_internal::AllocationFailureSite::owner_slots;
+        count_failure(runtime);
+        set_error(error, Error::out_of_memory);
+        return nullptr;
+    }
     const auto max_tracked = runtime.config->max_tracked_bytes;
     if (!reserve_live_bytes(runtime, size, static_cast<std::size_t>(max_tracked))) {
         count_failure(runtime);
@@ -718,11 +810,6 @@ void* allocate_locked(AllocatorState& runtime,
     }
     LiveByteReservation live_reservation{runtime, size};
     auto& metadata = meta::global_metadata_store();
-    if (runtime.free_slot_count == 0) {
-        count_failure(runtime);
-        set_error(error, Error::out_of_memory);
-        return nullptr;
-    }
 
     const auto capabilities = platform::memory_capabilities();
     if (capabilities.page_size == 0) {
@@ -746,18 +833,41 @@ void* allocate_locked(AllocatorState& runtime,
     case policy::GuardPageMode::off:
         break;
     case policy::GuardPageMode::sampled:
-        guarded = runtime.guard_sequence % 16 == 0;
+        guarded = runtime.guard_sequence.fetch_add(1, std::memory_order_relaxed) % 16 == 0;
         break;
     case policy::GuardPageMode::increased:
-        guarded = runtime.guard_sequence % 4 == 0;
+        guarded = runtime.guard_sequence.fetch_add(1, std::memory_order_relaxed) % 4 == 0;
         break;
     case policy::GuardPageMode::all:
         guarded = true;
         break;
     }
-    ++runtime.guard_sequence;
+    if (runtime.config->guard_pages == policy::GuardPageMode::off ||
+        runtime.config->guard_pages == policy::GuardPageMode::all) {
+        runtime.guard_sequence.fetch_add(1, std::memory_order_relaxed);
+    }
 
-    const std::size_t owner_index = runtime.free_slots[--runtime.free_slot_count];
+    const std::size_t owner_index = balanced_sharded
+        ? shard.free_slots[--shard.free_slot_count]
+        : runtime.free_slots[--runtime.free_slot_count];
+    auto return_uncommitted_slot = [&]() noexcept {
+        if (balanced_sharded) shard.free_slots[shard.free_slot_count++] = owner_index;
+        else runtime.free_slots[runtime.free_slot_count++] = owner_index;
+    };
+    auto release_slab_token = [&](const AllocationToken& token) noexcept {
+        return balanced_sharded ? shard.slabs.release(token) : runtime.slabs.release(token);
+    };
+    auto release_span_token = [&](const SpanToken& token) noexcept {
+        return balanced_sharded ? shard.spans.release(token) : runtime.spans.release(token);
+    };
+    auto allocate_slab_token = [&](const std::size_t required, AllocationToken* token) noexcept {
+        return balanced_sharded ? shard.slabs.allocate(required, token)
+                                : runtime.slabs.allocate(required, token);
+    };
+    auto allocate_span_token = [&](const std::size_t required, SpanToken* token) noexcept {
+        return balanced_sharded ? shard.spans.allocate(required, token)
+                                : runtime.spans.allocate(required, token);
+    };
     auto& slot = runtime.slots[owner_index];
     bool slab_backed = false;
     bool span_backed = false;
@@ -768,8 +878,10 @@ void* allocate_locked(AllocatorState& runtime,
     std::size_t mapping_size = 0;
     std::size_t accessible_offset = 0;
     std::size_t accessible_bytes = 0;
+    std::unique_lock<std::mutex> balanced_mapping_metadata_lock(
+        runtime.balanced_mapping_metadata_mutex, std::defer_lock);
     if (!guarded && alignment <= 64 && required_bytes <= SlabPool::kClassStrides.back()) {
-        if (void* const block = runtime.slabs.allocate(required_bytes, &slab_token);
+        if (void* const block = allocate_slab_token(required_bytes, &slab_token);
             block != nullptr) {
             slab_backed = true;
             backing_base = block;
@@ -782,7 +894,7 @@ void* allocate_locked(AllocatorState& runtime,
     if (!guarded && !slab_backed && alignment <= 4096 &&
         required_bytes > SlabPool::kClassStrides.back() &&
         required_bytes <= 64 * 1024) {
-        if (void* const span = runtime.spans.allocate(required_bytes, &span_token);
+        if (void* const span = allocate_span_token(required_bytes, &span_token);
             span != nullptr) {
             span_backed = true;
             backing_base = span;
@@ -794,7 +906,7 @@ void* allocate_locked(AllocatorState& runtime,
 
     if (!slab_backed && !span_backed) {
         if (!round_up_to_page(required_bytes, capabilities.page_size, &accessible_bytes)) {
-            runtime.free_slots[runtime.free_slot_count++] = owner_index;
+            return_uncommitted_slot();
             count_failure(runtime);
             set_error(error, Error::invalid_argument);
             return nullptr;
@@ -805,20 +917,22 @@ void* allocate_locked(AllocatorState& runtime,
         if (guarded &&
             (!core::checked_multiply(capabilities.page_size, 2, &guard_bytes) ||
              !core::checked_add(accessible_bytes, guard_bytes, &reserved_bytes))) {
-            runtime.free_slots[runtime.free_slot_count++] = owner_index;
+            return_uncommitted_slot();
             count_failure(runtime);
             set_error(error, Error::invalid_argument);
             return nullptr;
         }
+        if (balanced_sharded) balanced_mapping_metadata_lock.lock();
         if (!platform::reserve(reserved_bytes, &slot.region)) {
-            runtime.free_slots[runtime.free_slot_count++] = owner_index;
+            g_last_allocation_failure_site = benchmark_internal::AllocationFailureSite::virtual_reserve;
+            return_uncommitted_slot();
             count_failure(runtime);
             set_error(error, Error::out_of_memory);
             return nullptr;
         }
         if (!platform::commit(slot.region, accessible_offset, accessible_bytes)) {
             if (platform::release(&slot.region)) {
-                runtime.free_slots[runtime.free_slot_count++] = owner_index;
+                return_uncommitted_slot();
             } else {
                 slot.leased = true;
             }
@@ -842,20 +956,20 @@ void* allocate_locked(AllocatorState& runtime,
                            &first_payload_address) ||
         !core::checked_add(first_payload_address, redzone_size, &first_payload_address) ||
         !core::checked_add(first_payload_address, alignment - 1, &aligned_candidate)) {
-        if (slab_backed) static_cast<void>(runtime.slabs.release(slab_token));
-        else if (span_backed) static_cast<void>(runtime.spans.release(span_token));
+        if (slab_backed) static_cast<void>(release_slab_token(slab_token));
+        else if (span_backed) static_cast<void>(release_span_token(span_token));
         else static_cast<void>(platform::release(&slot.region));
-        runtime.free_slots[runtime.free_slot_count++] = owner_index;
+        return_uncommitted_slot();
         count_failure(runtime);
         set_error(error, Error::invalid_argument);
         return nullptr;
     }
     absolute_payload_address = aligned_candidate & ~(alignment - 1);
     if (absolute_payload_address < base_address) {
-        if (slab_backed) static_cast<void>(runtime.slabs.release(slab_token));
-        else if (span_backed) static_cast<void>(runtime.spans.release(span_token));
+        if (slab_backed) static_cast<void>(release_slab_token(slab_token));
+        else if (span_backed) static_cast<void>(release_span_token(span_token));
         else static_cast<void>(platform::release(&slot.region));
-        runtime.free_slots[runtime.free_slot_count++] = owner_index;
+        return_uncommitted_slot();
         count_failure(runtime);
         set_error(error, Error::invalid_argument);
         return nullptr;
@@ -865,10 +979,10 @@ void* allocate_locked(AllocatorState& runtime,
         !core::checked_add(payload_offset, size, &payload_end) ||
         payload_offset < accessible_offset + redzone_size || payload_end > accessible_end ||
         redzone_size > accessible_end - payload_end) {
-        if (slab_backed) static_cast<void>(runtime.slabs.release(slab_token));
-        else if (span_backed) static_cast<void>(runtime.spans.release(span_token));
+        if (slab_backed) static_cast<void>(release_slab_token(slab_token));
+        else if (span_backed) static_cast<void>(release_span_token(span_token));
         else static_cast<void>(platform::release(&slot.region));
-        runtime.free_slots[runtime.free_slot_count++] = owner_index;
+        return_uncommitted_slot();
         count_failure(runtime);
         set_error(error, Error::invalid_argument);
         return nullptr;
@@ -890,6 +1004,7 @@ void* allocate_locked(AllocatorState& runtime,
     slot.redzone_size = redzone_size;
     slot.guarded = guarded;
     slot.leased = true;
+    slot.fast_backed = balanced_sharded;
 
     meta::AllocationRecord record{};
     record.user_pointer = slot.user_pointer;
@@ -899,10 +1014,18 @@ void* allocate_locked(AllocatorState& runtime,
     record.alignment = alignment;
     record.owner_index = owner_index;
     record.lifecycle = meta::LifecycleState::allocated;
-    if (!metadata.insert(record)) {
+    meta::AllocationRecord committed_record{};
+    if (!metadata.insert(record, &committed_record)) {
+        g_last_allocation_failure_site = benchmark_internal::AllocationFailureSite::metadata_insert;
+        const auto metadata_failure = metadata.last_insert_failure_diagnostics();
+        g_last_metadata_failure_diagnostics = {
+            metadata_failure.active_allocation_count,
+            metadata_failure.reusable_record_count,
+            metadata_failure.free_node_count,
+            metadata_failure.failure_reason};
         const bool released = slot.slab_backed
-            ? runtime.slabs.release(slot.slab_token)
-            : slot.span_backed ? runtime.spans.release(slot.span_token)
+            ? release_slab_token(slot.slab_token)
+            : slot.span_backed ? release_span_token(slot.span_token)
             : platform::release(&slot.region);
         if (released) {
             return_slot(runtime, owner_index);
@@ -913,6 +1036,14 @@ void* allocate_locked(AllocatorState& runtime,
         set_error(error, Error::out_of_memory);
         return nullptr;
     }
+    slot.metadata_generation = committed_record.generation;
+    record = committed_record;
+    if (balanced_mapping_metadata_lock.owns_lock()) balanced_mapping_metadata_lock.unlock();
+
+    // The record is visible to observers only after this owner shard is
+    // released. Balance zeroing with transaction publication so a concurrent
+    // free/realloc can never reclaim the slot while its payload is cleared.
+    if (zero_initialize) std::memset(slot.user_pointer, 0, size);
 
     if (slot.guarded && !publish_slot_fault_region(owner_index, slot,
                                                    platform::FaultRegionKind::guarded)) {
@@ -922,9 +1053,6 @@ void* allocate_locked(AllocatorState& runtime,
     }
 
     set_redzones(slot);
-    if (zero_initialize) {
-        std::memset(slot.user_pointer, 0, size);
-    }
     live_reservation.committed = true;
     emit(runtime, trace::EventType::ALLOC,
          trace::EventSeverity::info, trace::EventConfidence::confirmed,
@@ -995,12 +1123,19 @@ bool deallocate_locked(AllocatorState& runtime,
     const bool can_quarantine = runtime.config->quarantine &&
         runtime.config->quarantine_max_bytes != 0 &&
         retained_bytes <= runtime.config->quarantine_max_bytes;
+    std::unique_lock<std::mutex> quarantine_maintenance_lock(
+        runtime.quarantine_maintenance_mutex, std::defer_lock);
     if (can_quarantine) {
+        quarantine_maintenance_lock.lock();
         const std::size_t max_bytes = static_cast<std::size_t>(
             runtime.config->quarantine_max_bytes);
-        while (runtime.quarantine_count == runtime.quarantine.size() ||
-               runtime.quarantine_bytes > max_bytes - retained_bytes) {
-            if (!evict_oldest(runtime)) {
+        auto exceeds_quarantine_limit = [&runtime, max_bytes, retained_bytes]() noexcept {
+            std::lock_guard<std::mutex> queue_lock(runtime.quarantine_mutex);
+            return runtime.quarantine_count == runtime.quarantine.size() ||
+                runtime.quarantine_bytes > max_bytes - retained_bytes;
+        };
+        while (exceeds_quarantine_limit()) {
+            if (!evict_oldest(runtime, true)) {
                 emit(runtime, trace::EventType::PROTECTION_DEGRADED,
                      trace::EventSeverity::warning, trace::EventConfidence::confirmed,
                      trace::EventAction::record, record.generation, retained_bytes);
@@ -1020,7 +1155,7 @@ bool deallocate_locked(AllocatorState& runtime,
     if (runtime.config->secure_clear) {
         secure_clear(pointer, record.requested_size);
     }
-    if (!metadata.mark_released(pointer)) {
+    if (!metadata.mark_released(pointer, record.generation, record.owner_index)) {
         emit(runtime, trace::EventType::METADATA_CORRUPTION,
              trace::EventSeverity::critical, trace::EventConfidence::confirmed,
              trace::EventAction::terminate, record.generation);
@@ -1041,7 +1176,8 @@ bool deallocate_locked(AllocatorState& runtime,
             emit(runtime, trace::EventType::PROTECTION_DEGRADED,
                  trace::EventSeverity::warning, trace::EventConfidence::confirmed,
                  trace::EventAction::record, record.generation);
-        } else if (!metadata.mark_quarantined(pointer)) {
+        } else if (!metadata.mark_quarantined(pointer, record.generation,
+                                               record.owner_index)) {
             static_cast<void>(platform::protect(slot.region, slot.accessible_offset,
                                                 slot.accessible_size,
                                                 platform::PageAccess::read_write));
@@ -1057,29 +1193,37 @@ bool deallocate_locked(AllocatorState& runtime,
                      trace::EventSeverity::warning, trace::EventConfidence::confirmed,
                      trace::EventAction::record, record.generation);
             }
-            const std::size_t tail =
-                (runtime.quarantine_start + runtime.quarantine_count) % runtime.quarantine.size();
-            runtime.quarantine[tail] = QuarantineEntry{record.owner_index, retained_bytes};
-            ++runtime.quarantine_count;
-            runtime.quarantine_bytes += retained_bytes;
+            {
+                std::lock_guard<std::mutex> queue_lock(runtime.quarantine_mutex);
+                const std::size_t tail = (runtime.quarantine_start + runtime.quarantine_count) %
+                    runtime.quarantine.size();
+                runtime.quarantine[tail] = QuarantineEntry{record.owner_index, retained_bytes,
+                                                           record.generation};
+                ++runtime.quarantine_count;
+                runtime.quarantine_bytes += retained_bytes;
+            }
             emit(runtime, trace::EventType::FREE,
                  trace::EventSeverity::info, trace::EventConfidence::confirmed,
                  trace::EventAction::record, record.generation, record.requested_size);
             return true;
         }
     } else if (can_quarantine) {
-        if (!metadata.mark_quarantined(pointer)) {
+        if (!metadata.mark_quarantined(pointer, record.generation, record.owner_index)) {
             emit(runtime, trace::EventType::METADATA_CORRUPTION,
                  trace::EventSeverity::critical, trace::EventConfidence::confirmed,
                  trace::EventAction::terminate, record.generation);
             set_error(error, Error::metadata_corruption);
             return false;
         }
-        const std::size_t tail =
-            (runtime.quarantine_start + runtime.quarantine_count) % runtime.quarantine.size();
-        runtime.quarantine[tail] = QuarantineEntry{record.owner_index, retained_bytes};
-        ++runtime.quarantine_count;
-        runtime.quarantine_bytes += retained_bytes;
+        {
+            std::lock_guard<std::mutex> queue_lock(runtime.quarantine_mutex);
+            const std::size_t tail = (runtime.quarantine_start + runtime.quarantine_count) %
+                runtime.quarantine.size();
+            runtime.quarantine[tail] = QuarantineEntry{record.owner_index, retained_bytes,
+                                                       record.generation};
+            ++runtime.quarantine_count;
+            runtime.quarantine_bytes += retained_bytes;
+        }
         emit(runtime, trace::EventType::FREE,
              trace::EventSeverity::info, trace::EventConfidence::confirmed,
              trace::EventAction::record, record.generation, record.requested_size);
@@ -1102,6 +1246,185 @@ bool deallocate_locked(AllocatorState& runtime,
     emit(runtime, trace::EventType::FREE,
          trace::EventSeverity::info, trace::EventConfidence::confirmed,
          trace::EventAction::record, record.generation, record.requested_size);
+    return true;
+}
+
+bool deallocate_balanced(AllocatorState& runtime,
+                         void* const pointer,
+                         Error* const error) noexcept {
+    set_error(error, Error::none);
+    if (pointer == nullptr) return true;
+    if (!runtime.initialized || !runtime.config.has_value() ||
+        runtime.config->profile != policy::Profile::balanced) {
+        set_error(error, Error::not_initialized);
+        return false;
+    }
+    auto& metadata = meta::global_metadata_store();
+    meta::AllocationRecord record{};
+    if (!metadata.find(pointer, &record)) {
+        emit(runtime, trace::EventType::INVALID_FREE, trace::EventSeverity::critical,
+             trace::EventConfidence::confirmed, trace::EventAction::terminate);
+        set_error(error, Error::invalid_pointer);
+        return false;
+    }
+    if (record.lifecycle != meta::LifecycleState::allocated) {
+        emit(runtime, trace::EventType::DOUBLE_FREE, trace::EventSeverity::critical,
+             trace::EventConfidence::confirmed, trace::EventAction::terminate,
+             record.generation);
+        set_error(error, Error::double_free);
+        return false;
+    }
+    if (record.owner_index >= runtime.slots.size()) {
+        set_error(error, Error::metadata_corruption);
+        return false;
+    }
+    const std::size_t shard_index = record.owner_index / kBalancedSlotsPerShard;
+    auto& shard = runtime.fast_shards[shard_index];
+    std::unique_lock<std::mutex> shard_lock(shard.mutex);
+    auto& slot = runtime.slots[record.owner_index];
+    meta::AllocationRecord current{};
+    if (!metadata.find(pointer, &current)) {
+        set_error(error, Error::metadata_corruption);
+        return false;
+    }
+    if (current.generation != record.generation ||
+        current.lifecycle != meta::LifecycleState::allocated) {
+        if (current.lifecycle == meta::LifecycleState::released ||
+            current.lifecycle == meta::LifecycleState::quarantined ||
+            current.lifecycle == meta::LifecycleState::reusable) {
+            emit(runtime, trace::EventType::DOUBLE_FREE, trace::EventSeverity::critical,
+                 trace::EventConfidence::confirmed, trace::EventAction::terminate,
+                 record.generation);
+            set_error(error, Error::double_free);
+        } else {
+            set_error(error, Error::metadata_corruption);
+        }
+        return false;
+    }
+    if (!slot.leased || !slot.fast_backed || slot.user_pointer != pointer ||
+        slot.mapping_base != record.mapping_base || slot.mapping_size != record.mapping_size ||
+        slot.metadata_generation != record.generation) {
+        emit(runtime, trace::EventType::METADATA_CORRUPTION, trace::EventSeverity::critical,
+             trace::EventConfidence::confirmed, trace::EventAction::terminate,
+             record.generation);
+        set_error(error, Error::metadata_corruption);
+        return false;
+    }
+    if (!check_redzones(slot)) {
+        emit(runtime, trace::EventType::MEMORY_FAULT, trace::EventSeverity::critical,
+             trace::EventConfidence::confirmed, trace::EventAction::terminate,
+             record.generation, record.requested_size);
+        set_error(error, Error::redzone_corruption);
+        return false;
+    }
+    const std::size_t retained_bytes = slot.slab_backed ? slot.slab_token.capacity
+        : slot.span_backed ? slot.span_token.reserved_length : slot.region.size();
+    const bool can_quarantine = runtime.config->quarantine &&
+        runtime.config->quarantine_max_bytes != 0 &&
+        retained_bytes <= runtime.config->quarantine_max_bytes;
+    if (record.requested_size > runtime.active_live_bytes.load(std::memory_order_relaxed)) {
+        set_error(error, Error::metadata_corruption);
+        return false;
+    }
+    if (runtime.config->secure_clear) secure_clear(pointer, record.requested_size);
+    if (!metadata.mark_released(pointer, record.generation, record.owner_index) ||
+        !release_live_bytes(runtime, record.requested_size)) {
+        set_error(error, Error::metadata_corruption);
+        return false;
+    }
+
+    shard_lock.unlock();
+    std::unique_lock<std::mutex> maintenance_lock(runtime.quarantine_maintenance_mutex);
+    shard_lock.lock();
+    if (!slot.leased || !slot.fast_backed || slot.user_pointer != pointer ||
+        slot.metadata_generation != record.generation) {
+        set_error(error, Error::metadata_corruption);
+        return false;
+    }
+
+    if (can_quarantine) {
+        meta::AllocationRecord released{};
+        if (!metadata.find(pointer, &released) ||
+            released.generation != record.generation ||
+            released.owner_index != record.owner_index ||
+            released.lifecycle != meta::LifecycleState::released) {
+            set_error(error, Error::metadata_corruption);
+            return false;
+        }
+    }
+
+    if (can_quarantine) {
+        const std::size_t max_bytes = static_cast<std::size_t>(
+            runtime.config->quarantine_max_bytes);
+        for (;;) {
+            bool over_limit = false;
+            {
+                std::lock_guard<std::mutex> queue_lock(runtime.quarantine_mutex);
+                over_limit = runtime.quarantine_count == runtime.quarantine.size() ||
+                    runtime.quarantine_bytes > max_bytes - retained_bytes;
+            }
+            if (!over_limit) break;
+            shard_lock.unlock();
+            const bool evicted = evict_oldest(runtime, true);
+            shard_lock.lock();
+            meta::AllocationRecord released{};
+            if (!evicted || !slot.leased || slot.user_pointer != pointer ||
+                slot.metadata_generation != record.generation ||
+                !metadata.find(pointer, &released) ||
+                released.generation != record.generation ||
+                released.lifecycle != meta::LifecycleState::released) {
+                set_error(error, Error::resource_failure);
+                return false;
+            }
+        }
+        if (!slot.slab_backed && !slot.span_backed &&
+            !platform::protect(slot.region, slot.accessible_offset, slot.accessible_size,
+                               platform::PageAccess::no_access)) {
+            emit(runtime, trace::EventType::PROTECTION_DEGRADED, trace::EventSeverity::warning,
+                 trace::EventConfidence::confirmed, trace::EventAction::record,
+                 record.generation);
+        }
+        if (!metadata.mark_quarantined(pointer, record.generation, record.owner_index)) {
+            set_error(error, Error::metadata_corruption);
+            return false;
+        }
+        if (!slot.slab_backed && !slot.span_backed) {
+            if (!publish_slot_fault_region(record.owner_index, slot,
+                                           platform::FaultRegionKind::quarantined)) {
+                emit(runtime, trace::EventType::PROTECTION_DEGRADED, trace::EventSeverity::warning,
+                     trace::EventConfidence::confirmed, trace::EventAction::record,
+                     record.generation);
+            }
+        }
+        {
+            std::lock_guard<std::mutex> queue_lock(runtime.quarantine_mutex);
+            const std::size_t tail = (runtime.quarantine_start + runtime.quarantine_count) %
+                runtime.quarantine.size();
+            runtime.quarantine[tail] = QuarantineEntry{record.owner_index, retained_bytes,
+                                                       record.generation};
+            ++runtime.quarantine_count;
+            runtime.quarantine_bytes += retained_bytes;
+        }
+        emit(runtime, trace::EventType::FREE, trace::EventSeverity::info,
+             trace::EventConfidence::confirmed, trace::EventAction::record,
+             record.generation, record.requested_size);
+        return true;
+    }
+
+    if (runtime.config->quarantine) {
+        emit(runtime, trace::EventType::PROTECTION_DEGRADED, trace::EventSeverity::warning,
+             trace::EventConfidence::confirmed, trace::EventAction::record,
+             record.generation, retained_bytes);
+    }
+    const auto prior_fault_kind = slot.guarded
+        ? platform::FaultRegionKind::guarded : platform::FaultRegionKind::none;
+    if (!release_slot(runtime, record.owner_index, pointer, prior_fault_kind, true)) {
+        set_error(error, Error::resource_failure);
+        return false;
+    }
+    emit(runtime, trace::EventType::FREE, trace::EventSeverity::info,
+         trace::EventConfidence::confirmed, trace::EventAction::record,
+         record.generation, record.requested_size);
     return true;
 }
 
@@ -1230,13 +1553,21 @@ bool initialize(const policy::RuntimeConfig& config, Error* const error) noexcep
             runtime.free_slots[runtime.free_slot_count++] = meta::kMaximumRecords -
                 (index - kFastSlotCount) - 1;
         }
+    } else if (config.profile == policy::Profile::balanced) {
+        for (std::size_t shard_index = 0; shard_index < kFastShardCount; ++shard_index) {
+            auto& shard = runtime.fast_shards[shard_index];
+            for (std::size_t local = 0; local < kBalancedSlotsPerShard; ++local) {
+                shard.free_slots[shard.free_slot_count++] =
+                    shard_index * kBalancedSlotsPerShard + (kBalancedSlotsPerShard - local - 1);
+            }
+        }
     } else {
         for (std::size_t index = 0; index < meta::kMaximumRecords; ++index) {
             runtime.free_slots[runtime.free_slot_count++] = meta::kMaximumRecords - index - 1;
         }
     }
     runtime.initialized = true;
-    runtime.guard_sequence = 0;
+    runtime.guard_sequence.store(0, std::memory_order_relaxed);
     runtime.active_live_bytes.store(0, std::memory_order_relaxed);
     runtime.peak_live_bytes.store(0, std::memory_order_relaxed);
     runtime.failed_allocations.store(0, std::memory_order_relaxed);
@@ -1280,15 +1611,12 @@ bool initialize(const policy::RuntimeConfig& config, Error* const error) noexcep
 bool shutdown(Error* const error) noexcept {
     auto& runtime = state();
     std::unique_lock<std::shared_mutex> lifecycle_lock(runtime.lifecycle_mutex);
+    std::lock_guard<std::mutex> maintenance_lock(runtime.quarantine_maintenance_mutex);
     std::lock_guard<std::mutex> lock(runtime.mutex);
     set_error(error, Error::none);
     if (!runtime.initialized) {
         set_error(error, Error::not_initialized);
         return false;
-    }
-    std::array<std::unique_lock<std::mutex>, kFastShardCount> fast_locks{};
-    for (std::size_t index = 0; index < runtime.fast_shards.size(); ++index) {
-        fast_locks[index] = std::unique_lock<std::mutex>(runtime.fast_shards[index].mutex);
     }
     meta::MetadataStatistics current{};
     if (!meta::global_metadata_store().statistics(&current)) {
@@ -1306,6 +1634,10 @@ bool shutdown(Error* const error) noexcept {
     if (!flush_quarantine_locked(runtime, true)) {
         set_error(error, Error::resource_failure);
         return false;
+    }
+    std::array<std::unique_lock<std::mutex>, kFastShardCount> fast_locks{};
+    for (std::size_t index = 0; index < runtime.fast_shards.size(); ++index) {
+        fast_locks[index] = std::unique_lock<std::mutex>(runtime.fast_shards[index].mutex);
     }
     if (!runtime.slabs.clear()) {
         set_error(error, Error::resource_failure);
@@ -1350,6 +1682,9 @@ void* allocate(const std::size_t size,
                           &fast_result, error)) {
         return fast_result;
     }
+    if (runtime.config.has_value() && runtime.config->profile == policy::Profile::balanced) {
+        return allocate_locked(runtime, size, alignment, zero_initialize, error);
+    }
     std::lock_guard<std::mutex> lock(runtime.mutex);
     return allocate_locked(runtime, size, alignment, zero_initialize, error);
 }
@@ -1357,6 +1692,9 @@ void* allocate(const std::size_t size,
 bool deallocate(void* const pointer, Error* const error) noexcept {
     auto& runtime = state();
     std::shared_lock<std::shared_mutex> lifecycle_lock(runtime.lifecycle_mutex);
+    if (runtime.config.has_value() && runtime.config->profile == policy::Profile::balanced) {
+        return deallocate_balanced(runtime, pointer, error);
+    }
     bool fast_handled = false;
     const bool fast_success = try_deallocate_fast(runtime, pointer, error, &fast_handled);
     if (fast_handled) return fast_success;
@@ -1372,6 +1710,84 @@ void* reallocate(void* const pointer,
     }
     auto& runtime = state();
     std::shared_lock<std::shared_mutex> lifecycle_lock(runtime.lifecycle_mutex);
+    if (new_size > 0 && runtime.config.has_value() &&
+        runtime.config->profile == policy::Profile::balanced) {
+        std::unique_lock<std::mutex> lock(runtime.mutex);
+        set_error(error, Error::none);
+        meta::AllocationRecord record{};
+        if (!meta::global_metadata_store().find(pointer, &record)) {
+            set_error(error, Error::invalid_pointer);
+            return nullptr;
+        }
+        if (record.lifecycle != meta::LifecycleState::allocated) {
+            if (record.lifecycle == meta::LifecycleState::released ||
+                record.lifecycle == meta::LifecycleState::quarantined ||
+                record.lifecycle == meta::LifecycleState::reusable) {
+                emit(runtime, trace::EventType::DOUBLE_FREE, trace::EventSeverity::critical,
+                     trace::EventConfidence::confirmed, trace::EventAction::terminate,
+                     record.generation);
+                set_error(error, Error::double_free);
+            } else {
+                set_error(error, Error::invalid_pointer);
+            }
+            return nullptr;
+        }
+        if (record.owner_index >= runtime.slots.size()) {
+            emit(runtime, trace::EventType::METADATA_CORRUPTION,
+                 trace::EventSeverity::critical, trace::EventConfidence::confirmed,
+                 trace::EventAction::terminate, record.generation);
+            set_error(error, Error::metadata_corruption);
+            return nullptr;
+        }
+        auto& old_slot = runtime.slots[record.owner_index];
+        if (!old_slot.leased || old_slot.user_pointer != pointer ||
+            old_slot.metadata_generation != record.generation ||
+            old_slot.mapping_base != record.mapping_base ||
+            old_slot.mapping_size != record.mapping_size) {
+            emit(runtime, trace::EventType::METADATA_CORRUPTION,
+                 trace::EventSeverity::critical, trace::EventConfidence::confirmed,
+                 trace::EventAction::terminate, record.generation, record.requested_size);
+            set_error(error, Error::metadata_corruption);
+            return nullptr;
+        }
+        if (!check_redzones(old_slot)) {
+            emit(runtime, trace::EventType::MEMORY_FAULT, trace::EventSeverity::critical,
+                 trace::EventConfidence::confirmed, trace::EventAction::terminate,
+                 record.generation, record.requested_size);
+            set_error(error, Error::redzone_corruption);
+            return nullptr;
+        }
+        const std::size_t old_size = record.requested_size;
+        const std::size_t old_alignment = record.alignment;
+        void* const replacement = allocate_locked(runtime, new_size, old_alignment, false, error);
+        if (replacement == nullptr) return nullptr;
+        std::memcpy(replacement, pointer, std::min(old_size, new_size));
+        meta::AllocationRecord current{};
+        if (!meta::global_metadata_store().find(pointer, &current) ||
+            current.lifecycle != meta::LifecycleState::allocated ||
+            current.generation != record.generation) {
+            Error ignored{};
+            static_cast<void>(deallocate_locked(runtime, replacement, &ignored));
+            set_error(error, Error::double_free);
+            return nullptr;
+        }
+        lock.unlock();
+        if (!deallocate_balanced(runtime, pointer, error)) {
+            Error ignored{};
+            static_cast<void>(deallocate_balanced(runtime, replacement, &ignored));
+            return nullptr;
+        }
+        set_error(error, Error::none);
+        emit(runtime, trace::EventType::REALLOC, trace::EventSeverity::info,
+             trace::EventConfidence::confirmed, trace::EventAction::record,
+             record.generation, old_size, new_size);
+        return replacement;
+    }
+    if (new_size == 0 && runtime.config.has_value() &&
+        runtime.config->profile == policy::Profile::balanced) {
+        if (!deallocate_balanced(runtime, pointer, error)) return nullptr;
+        return nullptr;
+    }
     std::lock_guard<std::mutex> lock(runtime.mutex);
     set_error(error, Error::none);
     if (new_size == 0) {
@@ -1443,6 +1859,7 @@ void* reallocate(void* const pointer,
 bool validate_heap(Error* const error) noexcept {
     auto& runtime = state();
     std::shared_lock<std::shared_mutex> lifecycle_lock(runtime.lifecycle_mutex);
+    std::lock_guard<std::mutex> maintenance_lock(runtime.quarantine_maintenance_mutex);
     std::lock_guard<std::mutex> lock(runtime.mutex);
     set_error(error, Error::none);
     if (!runtime.initialized) {
@@ -1470,6 +1887,7 @@ bool validate_heap(Error* const error) noexcept {
 bool get_statistics(Statistics* const result, Error* const error) noexcept {
     auto& runtime = state();
     std::shared_lock<std::shared_mutex> lifecycle_lock(runtime.lifecycle_mutex);
+    std::lock_guard<std::mutex> maintenance_lock(runtime.quarantine_maintenance_mutex);
     std::lock_guard<std::mutex> lock(runtime.mutex);
     set_error(error, Error::none);
     if (result == nullptr) {
@@ -1549,8 +1967,13 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
             return false;
         }
     }
+    std::size_t quarantine_bytes = 0;
+    {
+        std::lock_guard<std::mutex> queue_lock(runtime.quarantine_mutex);
+        quarantine_bytes = runtime.quarantine_bytes;
+    }
     std::size_t accounted_payload_and_quarantine = 0;
-    if (!core::checked_add(metadata.active_requested_bytes, runtime.quarantine_bytes,
+    if (!core::checked_add(metadata.active_requested_bytes, quarantine_bytes,
                            &accounted_payload_and_quarantine) ||
         accounted_payload_and_quarantine > reserved_virtual_bytes) {
         set_error(error, Error::metadata_corruption);
@@ -1560,7 +1983,7 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
                          metadata.active_requested_bytes,
                          runtime.peak_live_bytes.load(std::memory_order_relaxed),
                          runtime.failed_allocations.load(std::memory_order_relaxed),
-                         runtime.quarantine_bytes,
+                         quarantine_bytes,
                          guarded_count,
                          runtime.events.dropped_count(),
                          small_slab_count,
@@ -1575,10 +1998,19 @@ bool get_statistics(Statistics* const result, Error* const error) noexcept {
 
 namespace benchmark_internal {
 
+AllocationFailureSite last_allocation_failure_site() noexcept {
+    return g_last_allocation_failure_site;
+}
+
+MetadataFailureDiagnostics last_metadata_failure_diagnostics() noexcept {
+    return g_last_metadata_failure_diagnostics;
+}
+
 bool usable_payload_capacity(void* const pointer, std::size_t* const capacity) noexcept {
     if (pointer == nullptr || capacity == nullptr) return false;
     auto& runtime = state();
     std::shared_lock<std::shared_mutex> lifecycle_lock(runtime.lifecycle_mutex);
+    std::lock_guard<std::mutex> maintenance_lock(runtime.quarantine_maintenance_mutex);
     std::lock_guard<std::mutex> lock(runtime.mutex);
     if (!runtime.initialized) return false;
 
@@ -1636,7 +2068,7 @@ bool try_read_event(trace::Event* const event) noexcept {
 namespace testing {
 std::size_t quarantine_entry_count() noexcept {
     auto& runtime = state();
-    std::lock_guard<std::mutex> lock(runtime.mutex);
+    std::lock_guard<std::mutex> lock(runtime.quarantine_mutex);
     return runtime.quarantine_count;
 }
 

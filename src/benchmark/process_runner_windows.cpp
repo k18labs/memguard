@@ -133,7 +133,7 @@ public:
 
     LPPROC_THREAD_ATTRIBUTE_LIST get() const { return list_; }
 
-    bool initialize(std::array<HANDLE, 2>& handles) {
+    bool initialize(std::array<HANDLE, 3>& handles) {
         return list_ != nullptr &&
             UpdateProcThreadAttribute(list_, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                                       handles.data(), sizeof(handles), nullptr, nullptr);
@@ -157,8 +157,9 @@ std::filesystem::path benchmark_executable_path() {
 WorkerLaunchResult launch_benchmark_worker(
     const std::filesystem::path& executable, const BenchmarkWorkerRequest& request,
     const std::chrono::milliseconds timeout, const std::span<const EnvironmentOverride> environment,
-    BenchmarkWorkerRecord* const result) {
+    BenchmarkWorkerRecord* const result, std::string* const child_diagnostic) {
     using Result = WorkerLaunchResult;
+    if (child_diagnostic != nullptr) child_diagnostic->clear();
     if (result == nullptr || executable.empty() || !valid_worker_request(request)) {
         return Result::launch_failed;
     }
@@ -181,19 +182,25 @@ WorkerLaunchResult launch_benchmark_worker(
     Handle input(pipe_input);
     Handle output(pipe_output);
     if (!SetHandleInformation(input.get(), HANDLE_FLAG_INHERIT, 0)) return Result::launch_failed;
+    HANDLE error_pipe_input = nullptr;
+    HANDLE error_pipe_output = nullptr;
+    if (!CreatePipe(&error_pipe_input, &error_pipe_output, &security, 0)) return Result::launch_failed;
+    Handle error_input(error_pipe_input);
+    Handle error_output(error_pipe_output);
+    if (!SetHandleInformation(error_input.get(), HANDLE_FLAG_INHERIT, 0)) return Result::launch_failed;
     Handle null_stream(CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                  &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
     if (null_stream.get() == INVALID_HANDLE_VALUE) return Result::launch_failed;
 
     HandleList attributes;
-    std::array<HANDLE, 2> child_handles{output.get(), null_stream.get()};
+    std::array<HANDLE, 3> child_handles{output.get(), error_output.get(), null_stream.get()};
     if (!attributes.initialize(child_handles)) return Result::launch_failed;
     STARTUPINFOEXW startup{};
     startup.StartupInfo.cb = sizeof(startup);
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     startup.StartupInfo.hStdInput = null_stream.get();
     startup.StartupInfo.hStdOutput = output.get();
-    startup.StartupInfo.hStdError = null_stream.get();
+    startup.StartupInfo.hStdError = error_output.get();
     startup.lpAttributeList = attributes.get();
 
     PROCESS_INFORMATION process{};
@@ -205,12 +212,34 @@ WorkerLaunchResult launch_benchmark_worker(
     ChildProcess child(process.hProcess);
     const Handle thread(process.hThread);
     output.close();
+    error_output.close();
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     std::array<char, sizeof(BenchmarkWorkerRecord) + 1> buffer{};
+    std::array<char, 2048> error_buffer{};
     std::size_t received = 0;
+    std::size_t error_received = 0;
     bool end_of_output = false;
+    bool end_of_error = false;
     for (;;) {
-        if (!child.check_exit() || (child.exited() && !child.succeeded())) return Result::child_failed;
+        if (!child.check_exit()) return Result::child_failed;
+        if (!end_of_error) {
+            DWORD available = 0;
+            if (!PeekNamedPipe(error_input.get(), nullptr, 0, nullptr, &available, nullptr)) {
+                if (GetLastError() == ERROR_BROKEN_PIPE) end_of_error = true;
+            } else if (available != 0 && error_received < error_buffer.size()) {
+                DWORD count = 0;
+                const auto to_read = std::min(available,
+                    static_cast<DWORD>(error_buffer.size() - error_received));
+                if (ReadFile(error_input.get(), error_buffer.data() + error_received,
+                              to_read, &count, nullptr) && count != 0) {
+                    error_received += count;
+                }
+            }
+        }
+        if (child.exited() && !child.succeeded()) {
+            if (child_diagnostic != nullptr) child_diagnostic->assign(error_buffer.data(), error_received);
+            return Result::child_failed;
+        }
         if (!end_of_output) {
             DWORD available = 0;
             if (!PeekNamedPipe(input.get(), nullptr, 0, nullptr, &available, nullptr)) {
@@ -227,9 +256,12 @@ WorkerLaunchResult launch_benchmark_worker(
                 continue;
             }
         }
-        if (end_of_output && child.exited()) break;
+        if (end_of_output && end_of_error && child.exited()) break;
         const auto now = std::chrono::steady_clock::now();
-        if (now >= deadline) return Result::timed_out;
+        if (now >= deadline) {
+            if (child_diagnostic != nullptr) child_diagnostic->assign(error_buffer.data(), error_received);
+            return Result::timed_out;
+        }
         std::this_thread::sleep_until(std::min(deadline, now + std::chrono::milliseconds(2)));
     }
 
