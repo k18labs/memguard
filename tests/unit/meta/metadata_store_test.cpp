@@ -424,6 +424,54 @@ void test_concurrent_lifecycle() {
            "concurrent released allocations are not left active");
 }
 
+void test_concurrent_full_pool_recycling() {
+    static memguard::meta::MetadataStore store;
+    constexpr std::size_t thread_count = 8;
+    constexpr std::size_t seed_count = memguard::meta::kMaximumRecords;
+    constexpr std::size_t churn_per_thread = 2'048;
+    constexpr std::uintptr_t base = 0x180000000ULL;
+    constexpr std::uintptr_t stride = 256;
+
+    for (std::size_t index = 0; index < seed_count; ++index) {
+        const auto address = base + index * stride;
+        if (!store.insert(record_for(reinterpret_cast<void*>(address)))) {
+            expect(false, "concurrent recycle fixture fills the global metadata pool");
+            return;
+        }
+    }
+    for (std::size_t index = 0; index < seed_count; ++index) {
+        auto* pointer = reinterpret_cast<void*>(base + index * stride);
+        if (!store.mark_released(pointer) || !store.mark_reusable(pointer)) {
+            expect(false, "concurrent recycle fixture makes the global pool reusable");
+            return;
+        }
+    }
+
+    std::atomic<int> worker_failures{0};
+    std::vector<std::thread> workers;
+    for (std::size_t thread_index = 0; thread_index < thread_count; ++thread_index) {
+        workers.emplace_back([&, thread_index] {
+            const auto worker_base = base + (seed_count + thread_index * churn_per_thread) * stride;
+            for (std::size_t index = 0; index < churn_per_thread; ++index) {
+                auto* pointer = reinterpret_cast<void*>(worker_base + index * stride);
+                if (!store.insert(record_for(pointer)) || !store.mark_released(pointer) ||
+                    !store.mark_reusable(pointer)) {
+                    worker_failures.fetch_add(1, std::memory_order_relaxed);
+                    break;
+                }
+            }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+
+    expect(worker_failures.load(std::memory_order_relaxed) == 0,
+           "concurrent cross-shard recycling succeeds at full metadata capacity");
+    memguard::meta::MetadataStatistics stats{};
+    expect(store.statistics(&stats) && stats.active_allocation_count == 0 &&
+               stats.reusable_record_count == memguard::meta::kMaximumRecords,
+           "concurrent full-pool recycling preserves exact reusable accounting");
+}
+
 } // namespace
 
 int main() {
@@ -435,6 +483,7 @@ int main() {
     test_capacity_and_reuse();
     test_clustered_capacity_and_lifetime_churn();
     test_concurrent_lifecycle();
+    test_concurrent_full_pool_recycling();
     if (failures != 0) {
         std::cerr << failures << " metadata assertion(s) failed\n";
         return 1;
